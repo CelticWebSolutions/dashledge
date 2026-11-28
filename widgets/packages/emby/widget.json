@@ -3,7 +3,7 @@
   "id": "emby",
   "title": "Emby",
   "description": "Active streams, playback controls and your media library.",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "category": "Music & media",
   "icon": "view/icon.svg",
   "view": {
@@ -18,9 +18,21 @@
     "test": [
       "Sessions"
     ],
-    "addressLabel": "Server URL",
-    "addressPlaceholder": "http://media.local:8096/emby/",
-    "credentialLabel": "Emby API key"
+    "setup": {
+      "intro": "Shows what is playing on your Emby server, with playback controls and your libraries.",
+      "steps": [
+        "Copy the address of your Emby server, such as http://media.local:8096/emby/.",
+        "In Emby’s dashboard, open API Keys under Advanced and choose New API Key.",
+        "Name it Dashledge and copy the key."
+      ],
+      "address": {
+        "label": "Server URL",
+        "placeholder": "http://media.local:8096/emby/"
+      },
+      "credential": {
+        "label": "API key"
+      }
+    }
   },
   "collector": {
     "entry": "collector/capture.mjs",
