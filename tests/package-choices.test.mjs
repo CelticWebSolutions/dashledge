@@ -65,6 +65,17 @@ test('a view offers options for its dynamic settings only', async () => {
   assert.equal((await command(plain.entry, plain.posted, 'settings.offer', {setting: 'accounts', options})).error, 'Unknown widget command');
 });
 
+test('camera names with _ travel from an offer to the saved settings unchanged', async () => {
+  localStorage.store = {};
+  const {entry, posted} = frameFor({permissions: ['settings', 'settings.choices'], source: 'nvr'});
+  const options = [{value: 'front_door', label: 'Front door'}, {value: 'back_yard', label: 'Back yard'}];
+  assert.equal((await command(entry, posted, 'settings.offer', {setting: 'accounts', options})).value, true);
+  const offered = readChoices('plans', 'nvr').accounts.map(o => o.value);
+  assert.deepEqual(offered, ['front_door', 'back_yard']);
+  const saved = {accounts: offered, names: {front_door: 'Porch'}};
+  assert.deepEqual(settingValues(schema, saved), saved);
+});
+
 test('offered options are cleaned and capped', () => {
   const many = Array.from({length: 80}, (_, i) => ({value: 'a' + i, label: 'A' + i}));
   assert.equal(cleanOptions(many).length, 64);
