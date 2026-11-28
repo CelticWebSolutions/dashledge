@@ -201,6 +201,8 @@ fn check(package: &[u8]) -> Result<String, String> {
         "sha256": catalog::sha256_hex(package),
         "size": package.len(),
         "grants": grants(&manifest),
+        // What Widget Studio's connection form shows for each connection type.
+        "connectionForms": manifest.sources.as_ref().map(|s| s.forms()).unwrap_or_default(),
     })))
 }
 

@@ -11,6 +11,7 @@
 //! Every package view runs in a sandboxed frame. Rust is the single validator: the
 //! settings UI receives the normalized manifest from the commands that read packages.
 
+use crate::setup::Setup;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -478,6 +479,9 @@ pub struct Sources {
     /// (SABnzbd, NZBGet or qBittorrent). A connection stores the type it was made for.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub types: Vec<SourceType>,
+    /// The connection form's instructions, help link and field texts (see `setup.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<Setup>,
 }
 
 /// One kind of server a widget's connection may be. Fields it leaves out come from
@@ -499,6 +503,9 @@ pub struct SourceType {
     pub credential_label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username_label: Option<String>,
+    /// This type's setup texts, over the widget's one field at a time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup: Option<Setup>,
 }
 
 impl Sources {
@@ -862,6 +869,7 @@ pub fn validate(raw: &Value, origin: Origin) -> Result<Manifest, String> {
             optional_text(&kind.credential_label, "Credential label", 40)?;
             optional_text(&kind.username_label, "Username label", 40)?;
         }
+        crate::setup::check(sources)?;
     }
     if let Some(display) = &manifest.display_name {
         let parts: Vec<_> = display.server_field.split('.').collect();

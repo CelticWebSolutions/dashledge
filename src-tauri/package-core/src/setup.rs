@@ -1,0 +1,516 @@
+//! What the connection form shows for a widget. A package's `sources.setup` (and each
+//! connection type's) adds instructions, a help link and the texts of the fields. Which
+//! fields appear follows the connection's auth, so a form never asks for a credential
+//! the widget doesn't send.
+//!
+//! In widget.json:
+//!
+//! ```json
+//! "setup": {
+//!   "intro": "Shows your upcoming episodes and Sonarr's queue.",
+//!   "steps": ["Copy the address you open Sonarr at.", "In Sonarr, open Settings → General and copy the API key."],
+//!   "link": {"label": "Sonarr's settings guide", "url": "https://wiki.servarr.com/sonarr/settings"},
+//!   "address": {"label": "Sonarr URL", "placeholder": "http://sonarr.local:8989/"},
+//!   "credential": {"label": "API key", "hint": "32 letters and digits."},
+//!   "name": false
+//! }
+//! ```
+
+use crate::manifest::{Auth, Sources};
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+/// A widget's or a connection type's setup texts. A type's fields replace the widget's
+/// one by one.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Setup {
+    /// One or two sentences at the top of the form: what connecting gives the user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intro: Option<String>,
+    /// Numbered steps: where to find the address and the credential.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<String>,
+    /// A page with more help, opened in the browser. Dashledge opens only this URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<Link>,
+    /// The connection's own name. `false` leaves it out of the form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<NameField>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<FieldText>,
+    /// Only for an auth that sends a username: `basic`, or a header format or sign-in
+    /// form that holds `{user}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<FieldText>,
+    /// Not for `"auth": "none"`, which sends no credential.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential: Option<CredentialText>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FieldText {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<String>,
+    /// A line under the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CredentialText {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placeholder: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    /// The server works without one. A new connection needs it otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub optional: Option<bool>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Link {
+    pub label: String,
+    pub url: String,
+}
+
+/// `false` hides the name field, `true` or the field's texts show it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NameField {
+    Hidden,
+    Shown(FieldText),
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum NameForm {
+    Flag(bool),
+    Text(FieldText),
+}
+impl Serialize for NameField {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            NameField::Hidden => NameForm::Flag(false),
+            NameField::Shown(text) => NameForm::Text(text.clone()),
+        }
+        .serialize(serializer)
+    }
+}
+impl<'de> Deserialize<'de> for NameField {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        Ok(match NameForm::deserialize(deserializer).map_err(|_| D::Error::custom("setup.name is false, true or {label, placeholder, hint}"))? {
+            NameForm::Flag(false) => NameField::Hidden,
+            NameForm::Flag(true) => NameField::Shown(FieldText::default()),
+            NameForm::Text(text) => NameField::Shown(text),
+        })
+    }
+}
+
+impl Auth {
+    /// Whether requests carry the saved credential.
+    pub fn uses_key(&self) -> bool {
+        !matches!(self, Auth::None)
+    }
+    /// Whether requests carry the saved username too.
+    pub fn uses_username(&self) -> bool {
+        match self {
+            Auth::Basic => true,
+            Auth::Header { format, .. } => format.as_deref().is_some_and(|f| f.contains("{user}")),
+            Auth::Login(login) => login.fields.values().any(|v| v.contains("{user}")),
+            _ => false,
+        }
+    }
+    fn credential_label(&self) -> &'static str {
+        match self {
+            Auth::Basic | Auth::Login(_) => "Password",
+            Auth::Bearer => "Access token",
+            Auth::PveToken => "API token",
+            _ => "API key",
+        }
+    }
+}
+
+/// The connection form for one connection type, or for a widget without types, as
+/// Widget Studio draws it. Hidden fields are `None`.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Form {
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub type_label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub intro: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<FormLink>,
+    pub name: Option<FieldText>,
+    pub address: FieldText,
+    pub username: Option<FieldText>,
+    pub credential: Option<CredentialText>,
+}
+
+/// The link as the form shows it: its label and the host it opens, never a URL the page
+/// could change.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FormLink {
+    pub label: String,
+    pub host: String,
+}
+
+/// One scope's texts: its `setup`, with the older flat labels where `setup` leaves a
+/// field out.
+struct Scope<'a> {
+    setup: Option<&'a Setup>,
+    address_label: &'a Option<String>,
+    address_placeholder: &'a Option<String>,
+    credential_label: &'a Option<String>,
+    username_label: &'a Option<String>,
+}
+
+impl Scope<'_> {
+    fn address(&self) -> FieldText {
+        let mut text = self.setup.and_then(|s| s.address.clone()).unwrap_or_default();
+        text.label = text.label.or_else(|| self.address_label.clone());
+        text.placeholder = text.placeholder.or_else(|| self.address_placeholder.clone());
+        text
+    }
+    fn username(&self) -> FieldText {
+        let mut text = self.setup.and_then(|s| s.username.clone()).unwrap_or_default();
+        text.label = text.label.or_else(|| self.username_label.clone());
+        text
+    }
+    fn credential(&self) -> CredentialText {
+        let mut text = self.setup.and_then(|s| s.credential.clone()).unwrap_or_default();
+        text.label = text.label.or_else(|| self.credential_label.clone());
+        text
+    }
+}
+
+fn over(top: FieldText, base: FieldText) -> FieldText {
+    FieldText { label: top.label.or(base.label), placeholder: top.placeholder.or(base.placeholder), hint: top.hint.or(base.hint) }
+}
+
+fn host(url: &str) -> String {
+    Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default()
+}
+
+impl Sources {
+    fn widget_scope(&self) -> Scope<'_> {
+        Scope {
+            setup: self.setup.as_ref(),
+            address_label: &self.address_label,
+            address_placeholder: &self.address_placeholder,
+            credential_label: &self.credential_label,
+            username_label: &self.username_label,
+        }
+    }
+
+    /// The form for each connection type in order, or one form without types.
+    pub fn forms(&self) -> Vec<Form> {
+        if self.types.is_empty() {
+            return vec![self.form(None)];
+        }
+        self.types.iter().map(|t| self.form(Some(t.id.as_str()))).collect()
+    }
+
+    /// The form for a connection of that type: the type's texts over the widget's, and
+    /// the fields its auth needs.
+    pub fn form(&self, type_id: Option<&str>) -> Form {
+        let base = self.widget_scope();
+        let kind = type_id.and(self.type_of(type_id));
+        let top = kind.map(|t| Scope {
+            setup: t.setup.as_ref(),
+            address_label: &t.address_label,
+            address_placeholder: &t.address_placeholder,
+            credential_label: &t.credential_label,
+            username_label: &t.username_label,
+        });
+        let pick = |f: fn(&Setup) -> Option<String>| top.as_ref().and_then(|t| t.setup.and_then(f)).or_else(|| base.setup.and_then(f));
+        let auth = self.auth_for(kind.map(|t| t.id.as_str()));
+
+        let steps = top.as_ref().and_then(|t| t.setup.filter(|s| !s.steps.is_empty())).or(base.setup).map(|s| s.steps.clone()).unwrap_or_default();
+        let link = top.as_ref().and_then(|t| t.setup.and_then(|s| s.link.as_ref())).or_else(|| base.setup.and_then(|s| s.link.as_ref()));
+        let name = top.as_ref().and_then(|t| t.setup.and_then(|s| s.name.clone())).or_else(|| base.setup.and_then(|s| s.name.clone()));
+
+        let mut address = over(top.as_ref().map(Scope::address).unwrap_or_default(), base.address());
+        address.label.get_or_insert_with(|| "Server URL".into());
+        address.placeholder.get_or_insert_with(|| "http://server.local".into());
+
+        let username = auth.uses_username().then(|| {
+            let mut text = over(top.as_ref().map(Scope::username).unwrap_or_default(), base.username());
+            text.label.get_or_insert_with(|| "Username".into());
+            text
+        });
+        let credential = auth.uses_key().then(|| {
+            let (t, b) = (top.as_ref().map(Scope::credential).unwrap_or_default(), base.credential());
+            CredentialText {
+                label: t.label.or(b.label).or_else(|| Some(auth.credential_label().into())),
+                placeholder: t.placeholder.or(b.placeholder),
+                hint: t.hint.or(b.hint),
+                optional: Some(t.optional.or(b.optional).unwrap_or(false)),
+            }
+        });
+
+        Form {
+            kind: kind.map(|t| t.id.clone()),
+            type_label: kind.map(|t| t.label.clone()),
+            intro: pick(|s| s.intro.clone()),
+            steps,
+            link: link.map(|l| FormLink { label: l.label.clone(), host: host(&l.url) }),
+            name: match name {
+                Some(NameField::Hidden) => None,
+                Some(NameField::Shown(text)) => Some(text),
+                None => Some(FieldText::default()),
+            },
+            address,
+            username,
+            credential,
+        }
+    }
+
+    /// The help link a connection of that type opens, if any.
+    pub fn setup_link(&self, type_id: Option<&str>) -> Option<&str> {
+        let own = type_id.and(self.type_of(type_id)).and_then(|t| t.setup.as_ref()?.link.as_ref());
+        own.or_else(|| self.setup.as_ref()?.link.as_ref()).map(|l| l.url.as_str())
+    }
+}
+
+fn fail<T>(message: impl Into<String>) -> Result<T, String> {
+    Err(message.into())
+}
+
+fn text(value: &str, field: &str, max: usize) -> Result<(), String> {
+    if value.trim().is_empty() || value.chars().count() > max || value.chars().any(char::is_control) {
+        return fail(format!("{field} must be 1–{max} characters."));
+    }
+    Ok(())
+}
+
+fn optional(value: &Option<String>, field: &str, max: usize) -> Result<(), String> {
+    value.as_deref().map_or(Ok(()), |v| text(v, field, max))
+}
+
+fn field_text(t: &FieldText, field: &str) -> Result<(), String> {
+    optional(&t.label, &format!("setup.{field}.label"), 40)?;
+    optional(&t.placeholder, &format!("setup.{field}.placeholder"), 120)?;
+    optional(&t.hint, &format!("setup.{field}.hint"), 240)
+}
+
+fn both(flat: &Option<String>, setup: Option<&String>, flat_name: &str, setup_name: &str) -> Result<(), String> {
+    if flat.is_some() && setup.is_some() {
+        return fail(format!("Set {setup_name} or {flat_name}, not both."));
+    }
+    Ok(())
+}
+
+/// Checks one scope's setup. `uses_key` and `uses_username` say whether any connection
+/// this setup describes sends a credential or a username.
+fn check_scope(scope: &Scope, uses_key: bool, uses_username: bool) -> Result<(), String> {
+    let Some(setup) = scope.setup else { return Ok(()) };
+    optional(&setup.intro, "setup.intro", 300)?;
+    if setup.steps.len() > 6 {
+        return fail("setup.steps holds at most 6 steps.");
+    }
+    for step in &setup.steps {
+        text(step, "Each setup step", 240)?;
+    }
+    if let Some(link) = &setup.link {
+        text(&link.label, "setup.link.label", 60)?;
+        let ok = link.url.len() <= 500
+            && Url::parse(&link.url).is_ok_and(|u| u.scheme() == "https" && u.username().is_empty() && u.password().is_none() && u.host_str().is_some());
+        if !ok {
+            return fail("setup.link.url must be an https URL without credentials, up to 500 characters.");
+        }
+    }
+    if let Some(NameField::Shown(t)) = &setup.name {
+        field_text(t, "name")?;
+    }
+    if let Some(t) = &setup.address {
+        field_text(t, "address")?;
+        both(scope.address_label, t.label.as_ref(), "addressLabel", "setup.address.label")?;
+        both(scope.address_placeholder, t.placeholder.as_ref(), "addressPlaceholder", "setup.address.placeholder")?;
+    }
+    if let Some(t) = &setup.username {
+        if !uses_username {
+            return fail("setup.username is only for an auth that sends a username: basic, or {user} in a header format or sign-in form.");
+        }
+        field_text(t, "username")?;
+        both(scope.username_label, t.label.as_ref(), "usernameLabel", "setup.username.label")?;
+    }
+    if let Some(t) = &setup.credential {
+        if !uses_key {
+            return fail("setup.credential is not for \"auth\": \"none\", which sends no credential.");
+        }
+        field_text(&FieldText { label: t.label.clone(), placeholder: t.placeholder.clone(), hint: t.hint.clone() }, "credential")?;
+        both(scope.credential_label, t.label.as_ref(), "credentialLabel", "setup.credential.label")?;
+    }
+    Ok(())
+}
+
+/// Validates the widget's and every type's setup.
+pub fn check(sources: &Sources) -> Result<(), String> {
+    let auths: Vec<Auth> = if sources.types.is_empty() {
+        vec![sources.auth.clone()]
+    } else {
+        sources.types.iter().map(|t| sources.auth_for(Some(&t.id))).collect()
+    };
+    check_scope(&sources.widget_scope(), auths.iter().any(Auth::uses_key), auths.iter().any(Auth::uses_username))?;
+    for t in &sources.types {
+        let auth = sources.auth_for(Some(&t.id));
+        let scope = Scope {
+            setup: t.setup.as_ref(),
+            address_label: &t.address_label,
+            address_placeholder: &t.address_placeholder,
+            credential_label: &t.credential_label,
+            username_label: &t.username_label,
+        };
+        check_scope(&scope, auth.uses_key(), auth.uses_username())?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::manifest::{validate, Origin};
+    use serde_json::{json, Value};
+
+    fn plugin(sources: Value) -> Value {
+        json!({
+            "apiVersion": 2, "id": "plugin.home-status", "title": "Home status",
+            "icon": "icon.png", "view": {"entry": "index.html"}, "sources": sources
+        })
+    }
+    fn forms(sources: Value) -> Result<Vec<Value>, String> {
+        let m = validate(&plugin(sources), Origin::Installed)?;
+        Ok(m.sources.unwrap().forms().into_iter().map(|f| serde_json::to_value(f).unwrap()).collect())
+    }
+
+    #[test]
+    fn the_fields_follow_the_auth() {
+        let none = &forms(json!({"min": 1, "max": 1, "auth": "none"})).unwrap()[0];
+        assert!(none["credential"].is_null() && none["username"].is_null(), "no credential for auth none: {none}");
+        assert_eq!(none["address"], json!({"label": "Server URL", "placeholder": "http://server.local"}));
+        assert_eq!(none["name"], json!({}), "the name shows by default");
+
+        let key = &forms(json!({"min": 1, "max": 1, "auth": {"header": "X-Api-Key"}})).unwrap()[0];
+        assert_eq!(key["credential"], json!({"label": "API key", "optional": false}));
+        assert!(key["username"].is_null());
+
+        let basic = &forms(json!({"min": 1, "max": 1, "auth": "basic"})).unwrap()[0];
+        assert_eq!((basic["username"]["label"].as_str(), basic["credential"]["label"].as_str()), (Some("Username"), Some("Password")));
+
+        let login = json!({"login": {"path": "login", "fields": {"u": "{user}", "p": "{key}"}, "session": "cookie"}});
+        assert!(!forms(json!({"min": 1, "max": 1, "auth": login})).unwrap()[0]["username"].is_null());
+        let key_only = json!({"login": {"path": "login", "fields": {"p": "{key}"}, "session": "cookie"}});
+        assert!(forms(json!({"min": 1, "max": 1, "auth": key_only})).unwrap()[0]["username"].is_null());
+        let header = json!({"header": "X-Auth", "format": "{user}:{key}"});
+        assert!(!forms(json!({"min": 1, "max": 1, "auth": header})).unwrap()[0]["username"].is_null());
+    }
+
+    #[test]
+    fn types_override_the_widget_field_by_field() {
+        let list = forms(json!({
+            "min": 1, "max": 4, "auth": "none",
+            "setup": {"intro": "Shows your downloads.", "steps": ["Copy the address."], "name": {"hint": "Shown in the widget."},
+                      "address": {"hint": "Include the port."}},
+            "types": [
+                {"id": "sab", "label": "SABnzbd", "auth": {"query": "apikey"}, "addressLabel": "SABnzbd URL",
+                 "setup": {"steps": ["Open Config → General.", "Copy the API key."], "link": {"label": "SABnzbd API", "url": "https://sabnzbd.org/wiki/configuration/4.3/general"},
+                           "credential": {"hint": "Not the NZB key."}}},
+                {"id": "nzb", "label": "NZBGet", "auth": "basic", "setup": {"intro": "NZBGet's own login.", "username": {"placeholder": "nzbget"}}},
+                {"id": "plain", "label": "Plain"}
+            ]
+        }))
+        .unwrap();
+        let (sab, nzb, plain) = (&list[0], &list[1], &list[2]);
+        assert_eq!((sab["type"].as_str(), sab["typeLabel"].as_str()), (Some("sab"), Some("SABnzbd")));
+        assert_eq!(sab["intro"], "Shows your downloads.", "a type without an intro uses the widget's");
+        assert_eq!(sab["steps"], json!(["Open Config → General.", "Copy the API key."]));
+        assert_eq!(sab["link"], json!({"label": "SABnzbd API", "host": "sabnzbd.org"}), "the form gets the host, not the URL");
+        assert_eq!(sab["address"], json!({"label": "SABnzbd URL", "placeholder": "http://server.local", "hint": "Include the port."}));
+        assert_eq!(sab["credential"], json!({"label": "API key", "hint": "Not the NZB key.", "optional": false}));
+        assert!(sab["username"].is_null());
+        assert_eq!(nzb["intro"], "NZBGet's own login.");
+        assert_eq!(nzb["steps"], json!(["Copy the address."]));
+        assert!(nzb["link"].is_null());
+        assert_eq!(nzb["username"], json!({"label": "Username", "placeholder": "nzbget"}));
+        assert!(plain["credential"].is_null(), "a type without auth uses the widget's none");
+        assert_eq!(plain["name"], json!({"hint": "Shown in the widget."}));
+
+        let m = validate(&plugin(json!({"min": 1, "max": 4, "auth": "none", "setup": {"link": {"label": "Help", "url": "https://example.com/help"}},
+            "types": [{"id": "a", "label": "A", "setup": {"link": {"label": "A help", "url": "https://a.example/help"}}}, {"id": "b", "label": "B"}]})), Origin::Installed).unwrap();
+        let s = m.sources.unwrap();
+        assert_eq!(s.setup_link(Some("a")), Some("https://a.example/help"));
+        assert_eq!(s.setup_link(Some("b")), Some("https://example.com/help"));
+        assert_eq!(s.setup_link(Some("gone")), Some("https://a.example/help"), "an unknown type is the first, as for auth");
+    }
+
+    #[test]
+    fn older_flat_labels_still_fill_the_form() {
+        let f = &forms(json!({"min": 1, "max": 1, "auth": "bearer", "addressLabel": "Worker URL", "addressPlaceholder": "http://worker.local:8188",
+            "credentialLabel": "Optional bearer token"}))
+        .unwrap()[0];
+        assert_eq!(f["address"], json!({"label": "Worker URL", "placeholder": "http://worker.local:8188"}));
+        assert_eq!(f["credential"]["label"], "Optional bearer token");
+    }
+
+    #[test]
+    fn a_credential_may_be_optional_and_the_name_hidden() {
+        let f = &forms(json!({"min": 1, "max": 1, "auth": "bearer", "setup": {"credential": {"label": "Token", "optional": true}, "name": false}})).unwrap()[0];
+        assert_eq!(f["credential"], json!({"label": "Token", "optional": true}));
+        assert!(f["name"].is_null());
+        assert!(!forms(json!({"min": 1, "max": 1, "auth": "bearer", "setup": {"name": true}})).unwrap()[0]["name"].is_null());
+    }
+
+    #[test]
+    fn setup_is_short_plain_text_with_an_https_link() {
+        let base = || json!({"min": 1, "max": 1, "auth": "bearer"});
+        let bad = [
+            json!({"intro": ""}),
+            json!({"intro": "x".repeat(301)}),
+            json!({"steps": ["a", "b", "c", "d", "e", "f", "g"]}),
+            json!({"steps": ["line\nbreak"]}),
+            json!({"link": {"label": "Help", "url": "http://example.com"}}),
+            json!({"link": {"label": "Help", "url": "https://user:pw@example.com"}}),
+            json!({"link": {"label": "Help", "url": "javascript:alert(1)"}}),
+            json!({"link": {"label": "", "url": "https://example.com"}}),
+            json!({"link": {"url": "https://example.com"}}),
+            json!({"address": {"label": "x".repeat(41)}}),
+            json!({"address": {"hint": "x".repeat(241)}}),
+            json!({"credential": {"optional": "yes"}}),
+            json!({"name": "hidden"}),
+            json!({"username": {"label": "User"}}),
+            json!({"extra": 1}),
+        ];
+        for setup in bad {
+            let mut s = base();
+            s["setup"] = setup.clone();
+            assert!(forms(s).is_err(), "{setup}");
+        }
+        let mut none = base();
+        none["auth"] = json!("none");
+        none["setup"] = json!({"credential": {"label": "Key"}});
+        assert!(forms(none).is_err(), "no credential text for auth none");
+        let mut twice = base();
+        twice["addressLabel"] = json!("URL");
+        twice["setup"] = json!({"address": {"label": "Server URL"}});
+        assert!(forms(twice).unwrap_err().contains("not both"));
+        let mut typed = json!({"min": 1, "max": 2, "auth": "none", "types": [{"id": "a", "label": "A", "auth": "bearer", "setup": {"username": {"label": "User"}}}]});
+        assert!(forms(typed.clone()).is_err(), "a bearer type sends no username");
+        typed["types"][0]["auth"] = json!("basic");
+        assert!(forms(typed.clone()).is_ok());
+        typed["setup"] = json!({"username": {"placeholder": "admin"}});
+        assert!(forms(typed).is_ok(), "the widget's username text is a default for the types that send one");
+    }
+}
