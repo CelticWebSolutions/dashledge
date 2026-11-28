@@ -3,7 +3,7 @@
   "id": "unraid",
   "title": "Unraid",
   "description": "Array health, containers, storage and server activity.",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "category": "Servers & storage",
   "icon": "view/unraid.svg",
   "view": {
@@ -19,9 +19,26 @@
       "system",
       "array"
     ],
-    "addressLabel": "Monitoring API URL",
-    "addressPlaceholder": "http://tower.local:8043/api/v1/",
-    "credentialLabel": "Monitoring API token"
+    "setup": {
+      "intro": "Shows array health, disks, containers and activity from the Unraid Management Agent.",
+      "steps": [
+        "In Unraid, open Apps, search for Unraid Management Agent and install it.",
+        "Enter its API address: your server on port 8043, ending in /api/v1/.",
+        "If you generated an API token under Settings → Utilities → Unraid Management Agent, paste it below."
+      ],
+      "link": {
+        "label": "Unraid Management Agent",
+        "url": "https://github.com/tinkerologie/unraid-management-agent"
+      },
+      "address": {
+        "label": "Agent API URL",
+        "placeholder": "http://tower.local:8043/api/v1/"
+      },
+      "credential": {
+        "label": "API token",
+        "optional": true
+      }
+    }
   },
   "collector": {
     "entry": "collector/capture.mjs",
