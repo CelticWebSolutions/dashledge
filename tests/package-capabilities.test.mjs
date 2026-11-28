@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 
 // A minimal browser surface for the host bridge.
@@ -120,6 +121,13 @@ test('a stream relays frames into the frame, binary ones by transfer, and closes
     assert.deepEqual([open.message.type, open.message.stream, open.message.event], ['stream', 41, 'open']);
     assert.equal(binary.message.event, 'binary');
     assert.equal(binary.transfer[0], segment, 'video segments move by transfer');
+    // The Edge's dashboard is a frame using its parent's Tauri Channel, so segments arrive
+    // as ArrayBuffers from another realm.
+    const foreign = vm.runInNewContext('new Uint8Array([0, 0, 0, 8, 109, 111, 111, 102]).buffer');
+    assert.equal(foreign instanceof ArrayBuffer, false);
+    channel.onmessage(foreign);
+    assert.equal(sent.at(-1).message.event, 'binary', 'a segment from the parent window’s realm is still binary');
+    assert.equal(sent.at(-1).transfer[0], foreign);
     await handleMessage(entry, {dashledge: 1, type: 'command', id: 2, name: 'stream.send', args: {stream: 41, text: '{"type":"mse"}'}});
     assert.deepEqual(calls.at(-1), ['package_stream_send', {id: 'pkg-3', viewer: 'v', stream: 41, text: '{"type":"mse"}'}]);
     await handleMessage(entry, {dashledge: 1, type: 'command', id: 3, name: 'stream.send', args: {stream: 99, text: 'x'}});
