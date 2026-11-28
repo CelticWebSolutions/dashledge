@@ -13,8 +13,13 @@ use std::{
 };
 use tauri::ipc::{Channel, InvokeResponseBody};
 
-/// Streams one feed may keep open, across its viewers.
-const PER_FEED: usize = 4;
+/// Streams one viewer (a placement's frame) may keep open.
+const PER_VIEWER: usize = 4;
+/// Streams one feed may keep open across all its viewers: every placement that shares the
+/// feed's kind, connections and revision, in every window (the Edge and the preview).
+const PER_FEED: usize = 16;
+/// Every limit error starts with this, so a view can fall back (to snapshots, say) on it.
+const LIMIT_PREFIX: &str = "Stream limit:";
 const MESSAGE_LIMIT: usize = 64 * 1024;
 
 struct Stream {
@@ -74,6 +79,20 @@ pub fn retain(keep: impl Fn(&str, &str) -> bool) {
     }
 }
 
+/// Count and register a stream under one lock, so two opens at once can't both pass.
+fn admit(socket: i64, feed: &str, viewer: &str, channel: Channel<InvokeResponseBody>) -> Result<(), String> {
+    let mut streams = STREAMS.lock().unwrap();
+    let on_feed = || streams.values().filter(|s| s.feed == feed);
+    if on_feed().filter(|s| s.viewer == viewer).count() >= PER_VIEWER {
+        return Err(format!("{LIMIT_PREFIX} this placement may keep at most {PER_VIEWER} streams open."));
+    }
+    if on_feed().count() >= PER_FEED {
+        return Err(format!("{LIMIT_PREFIX} this widget may keep at most {PER_FEED} streams open across its placements."));
+    }
+    streams.insert(socket, Stream { feed: feed.into(), viewer: viewer.into(), channel });
+    Ok(())
+}
+
 fn owned(id: &str, viewer: &str, stream: i64) -> Result<(), String> {
     let streams = STREAMS.lock().unwrap();
     streams.get(&stream).filter(|s| s.feed == id && s.viewer == viewer).map(|_| ()).ok_or_else(|| "That stream is closed.".to_string())
@@ -95,13 +114,7 @@ pub async fn package_stream_open(id: String, viewer: String, stream: String, par
     let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
     url.set_scheme(scheme).map_err(|_| "Invalid stream address")?;
     let socket = package_connector::next_socket();
-    {
-        let mut streams = STREAMS.lock().unwrap();
-        if streams.values().filter(|s| s.feed == id).count() >= PER_FEED {
-            return Err(format!("A widget may keep at most {PER_FEED} streams open."));
-        }
-        streams.insert(socket, Stream { feed: id.clone(), viewer: viewer.clone(), channel });
-    }
+    admit(socket, &id, &viewer, channel)?;
     let auth = manifest.auth_for(connection.source_type.as_deref());
     if let Err(error) = package_connector::open_socket(package_connector::STREAM_HANDLE, socket, &kind, Some(&target), &auth, url).await {
         STREAMS.lock().unwrap().remove(&socket);
@@ -174,5 +187,39 @@ mod tests {
         assert!(owned("pkg-7", "b", -202).is_err(), "closing the feed closes every viewer's streams");
         assert!(owned("pkg-8", "a", -203).is_ok());
         close_for("pkg-8", None);
+    }
+
+    fn sink() -> Channel<InvokeResponseBody> {
+        Channel::new(|_| Ok(()))
+    }
+
+    #[test]
+    fn a_placement_keeps_four_streams_and_a_widget_sixteen() {
+        // Its own feed and sockets: tests share STREAMS and run in parallel.
+        let feed = "pkg-cap";
+        for n in 0..4 {
+            assert!(admit(-301 - n, feed, "v0", sink()).is_ok());
+        }
+        let placement = admit(-305, feed, "v0", sink()).unwrap_err();
+        assert!(placement.starts_with(LIMIT_PREFIX) && placement.contains("this placement may keep at most 4"), "{placement}");
+        assert!(admit(-306, feed, "v1", sink()).is_ok(), "another placement on the same feed has its own four");
+        for (i, viewer) in ["v1", "v2", "v3"].iter().enumerate() {
+            let first = if *viewer == "v1" { 1 } else { 0 };
+            for n in first..4 {
+                assert!(admit(-310 - (i as i64) * 10 - n, feed, viewer, sink()).is_ok());
+            }
+        }
+        assert_eq!(STREAMS.lock().unwrap().values().filter(|s| s.feed == feed).count(), 16);
+        let widget = admit(-350, feed, "v4", sink()).unwrap_err();
+        assert!(widget.starts_with(LIMIT_PREFIX) && widget.contains("this widget may keep at most 16"), "{widget}");
+        assert_ne!(placement, widget);
+        assert!(admit(-351, "pkg-cap-other", "v4", sink()).is_ok(), "other feeds have their own sixteen");
+        // A closed stream frees its slot, for the feed and its viewer.
+        event(-301, "close", "1000");
+        assert!(admit(-352, feed, "v4", sink()).is_ok());
+        close(-352);
+        assert!(admit(-353, feed, "v0", sink()).is_ok());
+        close_for(feed, None);
+        close_for("pkg-cap-other", None);
     }
 }

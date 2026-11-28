@@ -190,7 +190,7 @@ declare namespace DashledgeView {
     image(path: string, options?: {fresh?: boolean} & ConnectionOption): Promise<string>;
     /** Requires the `stream` permission. */
     stream: {
-      /** Open a WebSocket route the manifest's `streams` declare, on the placement's connection, filling its {placeholders} from `params`. Dashledge adds the credential. At most 4 per widget. */
+      /** Open a WebSocket route the manifest's `streams` declare, on the placement's connection, filling its {placeholders} from `params`. Dashledge adds the credential. At most 4 per placement and 16 across a widget's placements; past either, it rejects with an Error whose message starts with `Stream limit:`. */
       open(id: string, params?: Record<string, string | number>, options?: ConnectionOption): Promise<Stream>;
     };
     /** Requires the `keyboard` permission. */

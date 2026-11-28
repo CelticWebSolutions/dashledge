@@ -11,6 +11,8 @@
 //   const player = playLive(document.getElementById('camera'), 'live', {camera: 'front_door'},
 //     {onState: state => status.textContent = state});
 //   player.stop();
+// States: connecting, live, reconnecting, paused, unavailable, limit (too many streams
+// open: fall back to snapshots; it keeps retrying in case a slot frees), unsupported, error.
 //
 // The view runs in a sandboxed frame with an opaque origin, where a blob: media URL
 // doesn't play. The MediaSource is attached with `video.srcObject` instead.
@@ -83,7 +85,8 @@
       try {
         current = await Dashledge.stream.open(streamId, params);
       } catch (error) {
-        onState('unavailable');
+        // Past the placement's or widget's stream limit: show snapshots until a slot frees.
+        onState(String(error?.message).startsWith('Stream limit:') ? 'limit' : 'unavailable');
         return restart();
       }
       if (stopped || paused) return current.close();
