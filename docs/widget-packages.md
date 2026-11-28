@@ -196,6 +196,12 @@ Live video (Frigate cameras through go2rtc) reaches a view as fragmented MP4 tha
 
 So: the view CSP stays as it is, the SDK's player attaches with `srcObject` (never a `blob:` URL), and the stream capability relays frames from Rust through the bridge with transfer lists.
 
+**On screen, not just playing.** The spike measured playback only. A second check on 2026-11-28 measured what the Edge shows. It used `screencapture -l` of the window on a XENEON EDGE at 2560 × 720, macOS 27.2. Two hosts ran it: a plain `WKWebView`, and tao 0.35.3 with wry 0.55.1, the versions Dashledge locks. Each copied the Edge window: built hidden and shown later, NSWindow level 25, `canJoinAllSpaces | stationary | fullScreenAuxiliary`, no shadow, black background. Each loaded the same nesting as the app: `edge.html` → scaled iframe → `index.html` → a `sandbox="allow-scripts"` frame under the view CSP, created late inside a hidden page, in a `.tile` with `border-radius`, `overflow: hidden` and the `arrive` animation.
+
+Under all of these, a `<video>` fed by `ManagedMediaSource` through `srcObject` showed its picture. So did a plain `<video src>` at every level, and 5120 × 1440 H.265. Other conditions made no difference either: a hide → show cycle, or a video that fades in on `playing` inside a rounded `isolation: isolate` box.
+
+Views can play live video in a `<video>`. They don't need to draw it on a canvas. If a view's video shows black while `readyState` ≥ 2 and `currentTime` advances, check the view's own CSS and state first, such as an `opacity: 0` it never lifts. The open question is a real-app report from the Frigate plugin. It said a `<video>` stayed black on the panel, while a canvas drawing the same frames showed. These captures don't show a hardware overlay that fails only on the physical panel. Settle it with a view-only package that plays `<video src="clip.mp4">` from its own files, placed on the Edge in the app and looked at on the panel.
+
 **Limits.** A placement may keep 4 streams open, and a widget 16 across all its placements and windows. Past either, `Dashledge.stream.open` rejects with an `Error` whose message starts with `Stream limit:`:
 
 - `Stream limit: this placement may keep at most 4 streams open.`
