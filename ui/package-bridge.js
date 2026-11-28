@@ -222,7 +222,12 @@ export function registerFrame(frame, {viewer, feed, kind = '', title = '', comma
 const connectionIndex = value => (Number.isInteger(value) && value >= 0 && value < 20 ? {connection: value} : {});
 
 // Bytes from a Tauri channel, whichever form the IPC delivered them in.
-const toBuffer = body => body instanceof ArrayBuffer ? body
+// A binary stream frame as an ArrayBuffer. On the Edge and in the preview the dashboard is
+// a frame that reaches Tauri through its parent (common.js), so the Channel, and every
+// ArrayBuffer it delivers, belong to the parent's realm: `instanceof ArrayBuffer` is false
+// for them, and checking that alone dropped every video segment. Check the type tag.
+const isArrayBuffer = body => Object.prototype.toString.call(body) === '[object ArrayBuffer]';
+const toBuffer = body => isArrayBuffer(body) ? body
   : ArrayBuffer.isView(body) ? body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength)
   : Array.isArray(body) ? new Uint8Array(body).buffer : null;
 
