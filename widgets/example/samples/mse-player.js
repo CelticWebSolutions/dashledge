@@ -16,14 +16,23 @@
 //
 // The view runs in a sandboxed frame with an opaque origin, where a blob: media URL
 // doesn't play. The MediaSource is attached with `video.srcObject` instead.
+//
+// Cameras send a keyframe every few seconds or less often, and WebKit won't evict the
+// group of pictures being played. So the player trims only behind the playhead, at most
+// every 5 seconds, measuring from the range being played (a trim can leave a 0.1 s sliver
+// of a keyframe behind as its own range). It restarts the stream when the playing range
+// passes 90 seconds anyway, and when no data arrives, or the picture stops moving, for
+// 12 seconds.
 (() => {
   const Source = window.ManagedMediaSource || window.MediaSource;
   // What go2rtc may send, best first. It picks the first one the stream can use.
   const CANDIDATES = ['avc1.640029', 'avc1.64002A', 'avc1.640033', 'hvc1.1.6.L153.B0', 'mp4a.40.2', 'mp4a.40.5', 'flac', 'opus'];
   const supported = () => CANDIDATES.filter(codec => Source?.isTypeSupported(`video/mp4; codecs="${codec}"`)).join(',');
+  const STALL = 12000, TRIM_EVERY = 5000, MAX_SPAN = 90;
 
   window.playLive = function playLive(video, streamId, params = {}, {onState = () => {}, maxBuffer = 10} = {}) {
     let stream = null, source = null, buffer = null, queue = [], stopped = false, paused = false, retry = 1000, timer = 0;
+    let watchdog = 0, lastData = 0, lastTrim = 0;
     video.muted = true;
     video.playsInline = true;
     video.disableRemotePlayback = true; // ManagedMediaSource needs this before attaching.
@@ -34,14 +43,33 @@
       if (source && video.srcObject === source) video.srcObject = null;
       source = null;
     };
-    // Append queued segments one at a time; trim old video and stay near the live edge.
+    // Append queued segments one at a time; stay near the live edge and trim old video.
+    // A trim can remove nothing (WebKit keeps the group of pictures being played), so it
+    // runs at most every 5 seconds: trimming on every pump would loop remove → updateend
+    // → remove and never append again, freezing the picture. A trim can also leave a 0.1 s
+    // sliver of a removed keyframe behind as its own range, so the buffer is measured from
+    // the range being played, and each trim takes old slivers with it.
     const pump = () => {
       if (!buffer || buffer.updating) return;
       const ranges = buffer.buffered;
       if (ranges.length) {
-        const start = ranges.start(0), end = ranges.end(ranges.length - 1);
-        if (end - start > maxBuffer * 1.5) { buffer.remove(start, end - maxBuffer); return; }
-        if (end - video.currentTime > 2) video.currentTime = end - 0.5;
+        const last = ranges.length - 1, end = ranges.end(last), oldest = ranges.start(0);
+        if (end - video.currentTime > 2.5) video.currentTime = end - 0.4;
+        const t = video.currentTime;
+        let playing = last;
+        for (let i = 0; i < ranges.length; i++) if (t >= ranges.start(i) - 0.1 && t <= ranges.end(i) + 0.1) playing = i;
+        const start = ranges.start(playing);
+        // A camera whose playing range really can't be trimmed (it rarely sends a keyframe)
+        // starts afresh before its buffer grows without bound.
+        if (end - start > MAX_SPAN) { onState('reconnecting'); return restart(); }
+        const now = Date.now();
+        if (now - lastTrim > TRIM_EVERY && (t - start > maxBuffer * 1.5 || playing > 0)) {
+          lastTrim = now;
+          const to = Math.max(oldest, t - maxBuffer);
+          if (to > oldest + 0.05) {
+            try { buffer.remove(oldest, to); return; } catch {}
+          }
+        }
       }
       const next = queue.shift();
       if (next) {
@@ -67,6 +95,7 @@
     const drop = () => {
       const current = stream;
       stream = null;
+      clearInterval(watchdog);
       current?.close();
       reset();
     };
@@ -91,9 +120,21 @@
       }
       if (stopped || paused) return current.close();
       stream = current;
+      lastData = Date.now();
+      // Restart when the server goes quiet, or when data arrives but the picture stops
+      // moving (a decoder that fell behind and dropped segments it needed).
+      let lastTime = -1, still = Date.now();
+      watchdog = setInterval(() => {
+        const now = Date.now();
+        if (now - lastData > STALL) { onState('reconnecting'); return restart(); }
+        if (!buffer || video.paused || document.hidden) { still = now; return; }
+        if (video.currentTime !== lastTime) { lastTime = video.currentTime; still = now; }
+        else if (now - still > STALL) { onState('reconnecting'); restart(); }
+      }, 3000);
       current.onopen = () => current.send(JSON.stringify({type: 'mse', value: supported()}));
       current.onmessage = ({data}) => {
         if (stream !== current) return;
+        lastData = Date.now();
         if (typeof data !== 'string') {
           queue.push(data);
           if (queue.length > 120) queue.splice(0, queue.length - 60); // fell behind: drop the oldest
