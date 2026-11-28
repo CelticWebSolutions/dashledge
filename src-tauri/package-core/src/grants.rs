@@ -62,7 +62,9 @@ pub fn grants(manifest: &Manifest) -> BTreeSet<Grant> {
         out.insert(grant("image", pattern.clone()));
     }
     for stream in &manifest.streams {
-        out.insert(grant("stream", format!("{} {}", stream.id, stream.path)));
+        // A WebSocket keeps its original form, so existing grants still match.
+        let transport = if stream.transport == crate::manifest::Transport::Http { " (http)" } else { "" };
+        out.insert(grant("stream", format!("{} {}{transport}", stream.id, stream.path)));
     }
     for permission in &manifest.permissions {
         out.insert(grant("permission", json(permission)));
@@ -109,14 +111,14 @@ mod tests {
             "actions": [{"id": "pause", "method": "POST", "path": "api/pause"}],
             "connector": {"entry": "connector.js", "hosts": ["https://api.example.com"], "commands": ["search"]},
             "images": ["api/cover/*.jpg"],
-            "streams": [{"id": "live", "path": "api/ws"}],
+            "streams": [{"id": "live", "path": "api/ws"}, {"id": "tv", "path": "proxy/{channel}", "transport": "http"}],
             "permissions": ["images", "stream", "keyboard"]
         }));
         let added: Vec<_> = added_grants(&old, &new).into_iter().map(|g| format!("{}={}", g.kind, g.value)).collect();
         for expected in [
             "connections=2", "auth=bearer", "connectionType=nzbget", "auth=nzbget: basic", "action=POST api/pause",
             "connector=", "host=https://api.example.com", "command=search", "image=api/cover/*.jpg",
-            "stream=live api/ws", "permission=images", "permission=stream", "permission=keyboard",
+            "stream=live api/ws", "stream=tv proxy/{channel} (http)", "permission=images", "permission=stream", "permission=keyboard",
         ] {
             assert!(added.contains(&expected.to_string()), "{expected} missing from {added:?}");
         }

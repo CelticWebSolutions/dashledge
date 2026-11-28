@@ -558,13 +558,33 @@ pub enum Method {
     Delete,
 }
 
-/// A WebSocket route on the connection, opened as ws/wss. `{name}` placeholders in the
-/// path or query are filled from the view's arguments, as for actions.
+/// A live route on the connection. `{name}` placeholders in the path or query are filled
+/// from the view's arguments, as for actions.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StreamRoute {
     pub id: String,
     pub path: String,
+    #[serde(default, skip_serializing_if = "Transport::is_websocket")]
+    pub transport: Transport,
+}
+
+/// How a stream reaches the server.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Transport {
+    /// A WebSocket, opened as ws/wss. Text and binary frames go both ways.
+    #[default]
+    Websocket,
+    /// A long-running HTTP GET whose body is live audio or video, such as an MPEG-TS or
+    /// fragmented MP4 channel. Its body reaches the view as binary chunks; it takes no messages.
+    Http,
+}
+
+impl Transport {
+    fn is_websocket(&self) -> bool {
+        *self == Transport::Websocket
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -1314,6 +1334,21 @@ mod tests {
         no_sources.as_object_mut().unwrap().remove("data");
         no_sources.as_object_mut().unwrap().remove("actions");
         assert!(validate(&no_sources, Origin::Installed).is_err());
+    }
+
+    #[test]
+    fn a_stream_may_be_a_live_http_body() {
+        let mut p = installed();
+        p["permissions"] = json!(["stream"]);
+        p["streams"] = json!([{"id": "tv", "path": "proxy/ts/stream/{channel}?output_format=fmp4&skip_redirect=true", "transport": "http"},
+                              {"id": "events", "path": "ws", "transport": "websocket"}, {"id": "camera", "path": "ws2"}]);
+        let streams = validate(&p, Origin::Installed).unwrap().streams;
+        assert_eq!(streams.iter().map(|s| s.transport).collect::<Vec<_>>(), [Transport::Http, Transport::Websocket, Transport::Websocket]);
+        // WebSocket is the default, and stays out of a written manifest so older apps still read it.
+        assert_eq!(serde_json::to_value(&streams[1]).unwrap(), json!({"id": "events", "path": "ws"}));
+        assert_eq!(serde_json::to_value(&streams[0]).unwrap()["transport"], "http");
+        p["streams"] = json!([{"id": "tv", "path": "live", "transport": "hls"}]);
+        assert!(validate(&p, Origin::Installed).is_err(), "only websocket and http");
     }
 
     #[test]

@@ -151,12 +151,14 @@ declare namespace DashledgeView {
   /** An open stream. Set the handlers right after `open()` resolves; events that arrived earlier follow. */
   interface Stream {
     readonly id: number;
-    onopen: ((event: {type: 'open'}) => void) | null;
-    /** Text frames arrive as strings, binary frames (such as fMP4 video segments) as ArrayBuffers. */
+    /** An HTTP stream's open carries its reply's `status` and `contentType`, such as `video/mp4` or `video/mp2t`. */
+    onopen: ((event: {type: 'open'; status?: number; contentType?: string}) => void) | null;
+    /** Text frames arrive as strings, binary frames (such as fMP4 video segments) and an HTTP stream's body as ArrayBuffers. */
     onmessage: ((event: {type: 'message'; data: string | ArrayBuffer}) => void) | null;
-    onerror: ((event: {type: 'error'; message: string}) => void) | null;
+    /** `status` is set when an HTTP stream's server refused it, such as 429 or 302. */
+    onerror: ((event: {type: 'error'; message: string; status?: number}) => void) | null;
     onclose: ((event: {type: 'close'; code: number}) => void) | null;
-    /** Send a text frame of up to 64 KiB. */
+    /** Send a text frame of up to 64 KiB. An HTTP stream takes none, and rejects. */
     send(text: string): Promise<unknown>;
     close(): Promise<unknown>;
   }
@@ -190,7 +192,7 @@ declare namespace DashledgeView {
     image(path: string, options?: {fresh?: boolean} & ConnectionOption): Promise<string>;
     /** Requires the `stream` permission. */
     stream: {
-      /** Open a WebSocket route the manifest's `streams` declare, on the placement's connection, filling its {placeholders} from `params`. Dashledge adds the credential. At most 4 per placement and 16 across a widget's placements; past either, it rejects with an Error whose message starts with `Stream limit:`. */
+      /** Open a route the manifest's `streams` declare (a WebSocket, or with `"transport": "http"` a live audio or video body), on the placement's connection, filling its {placeholders} from `params`. Dashledge adds the credential. At most 4 per placement and 16 across a widget's placements; past either, it rejects with an Error whose message starts with `Stream limit:`. */
       open(id: string, params?: Record<string, string | number>, options?: ConnectionOption): Promise<Stream>;
     };
     /** Requires the `keyboard` permission. */

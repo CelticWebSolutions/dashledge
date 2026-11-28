@@ -247,7 +247,8 @@ async function openStream(entry, args) {
     if (buffer) return post(entry, {type: 'stream', stream, event: 'binary', data: buffer}, [buffer]);
     if (!body || typeof body !== 'object') return;
     if (body.event === 'close') entry.streams.delete(stream);
-    post(entry, {type: 'stream', stream, event: String(body.event), text: body.text, message: body.message, code: body.code});
+    post(entry, {type: 'stream', stream, event: String(body.event), text: body.text, message: body.message, code: body.code,
+      status: body.status, contentType: body.contentType});
   };
   const channel = new Channel();
   channel.onmessage = body => (stream === null ? early.length < 256 && early.push(body) : forward(body));

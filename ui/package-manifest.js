@@ -30,7 +30,7 @@ const capabilityLines = {
   'mac.metrics': 'Reads this Mac’s CPU, GPU, memory and network activity.',
   reminders: 'Reads, checks off and adds your Apple Reminders, and can say them aloud when they’re due. Bundled widgets only.',
   images: 'Shows images from that connection, such as posters and camera snapshots.',
-  stream: 'Plays live streams from that connection, such as camera video.',
+  stream: 'Plays live streams from that connection, such as camera video or TV channels.',
   speech: 'Speak aloud: can say things in your Dashledge voice while it’s on screen.',
 };
 

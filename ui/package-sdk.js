@@ -130,15 +130,17 @@
       () => { if (images.get(key) === next) images.delete(key); });
     return next;
   };
-  // stream: a WebSocket the manifest's `streams` declare, opened by Dashledge on the
-  // connection. The handle works like a WebSocket: onopen, onmessage (data is a string
-  // or an ArrayBuffer), onerror, onclose, send(text) and close().
+  // stream: a route the manifest's `streams` declare, opened by Dashledge on the
+  // connection: a WebSocket, or an HTTP body of live audio or video. The handle works like
+  // a WebSocket: onopen, onmessage (data is a string or an ArrayBuffer), onerror, onclose,
+  // send(text) and close(). An HTTP stream's open and error events carry its `status`, and
+  // open its `contentType`; its body arrives as ArrayBuffers and it takes no messages.
   const streams = new Map(), waiting = new Map();
   function deliverStream(handle, m) {
-    if (m.event === 'open') handle.onopen?.({type: 'open'});
+    if (m.event === 'open') handle.onopen?.({type: 'open', ...(m.status ? {status: m.status, contentType: String(m.contentType || '')} : {})});
     else if (m.event === 'binary') handle.onmessage?.({type: 'message', data: m.data});
     else if (m.event === 'message') handle.onmessage?.({type: 'message', data: m.text});
-    else if (m.event === 'error') handle.onerror?.({type: 'error', message: m.message || 'Stream error'});
+    else if (m.event === 'error') handle.onerror?.({type: 'error', message: m.message || 'Stream error', ...(m.status ? {status: m.status} : {})});
     else if (m.event === 'close') { streams.delete(handle.id); handle.onclose?.({type: 'close', code: Number(m.code) || 1006}); }
   }
   function streamMessage(m) {
