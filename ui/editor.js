@@ -376,11 +376,14 @@ function syncSourceTables(){
 }
 syncSourceTables();
 // The connection form for each connection type, as Rust resolves it from the live
-// manifest: its instructions, link, field texts, and the fields its auth uses. A layout
-// entry without a live package (the JSON endpoint) gets one from its labels.
+// manifest: its instructions, link, field texts, and the fields its auth uses. Then the
+// copy in the layout entry, and for an entry without either (the JSON endpoint, a
+// package recorded before forms existed) one made from its labels.
 function connectionForms(kind){
   const live=packageInfo.get(kind)||installedPackages.get(kind);
   if(live?.connectionForms?.length)return live.connectionForms;
+  const recorded=config.plugins.find(p=>p.id===kind)?.connectionForms;
+  if(recorded?.length)return recorded;
   const [label,placeholder,credential,user]=sourceHelp[kind]||['Server URL','http://server.local','Credential',''];
   const legacy=type=>({type:type?.id,typeLabel:type?.label,name:{},
     address:{label:type?.addressLabel||label,placeholder:type?.addressPlaceholder||placeholder},
@@ -609,7 +612,7 @@ function widgetDetail(kind){
     button('Reload',async()=>{
       try{
         const next=await invoke('reload_unpacked_package',{id:kind});
-        change(()=>recordPackage(config,next),false);syncSourceTables();notice(next.title+' reloaded.');
+        installedPackages.set(next.id,next);change(()=>recordPackage(config,next),false);syncSourceTables();notice(next.title+' reloaded.');
       }catch(e){notice(e.message||String(e))}
     }),
     button('Submit to Marketplace…',async()=>{
@@ -670,6 +673,7 @@ function installSheet(info,install,after){
   fields.push(permissions);
   formDialog((old?'Update ':'Install ')+info.title,fields,async()=>{
     const installedInfo=await install();
+    installedPackages.set(installedInfo.id,installedInfo);
     const saved=change(()=>recordPackage(config,installedInfo),false);
     if(!saved)throw Error('Could not save this package.');
     syncSourceTables();loadMarketIds();
@@ -732,6 +736,7 @@ function plugins(){
     try{
       const info=await invoke('choose_unpacked_package');
       if(!info)return;
+      installedPackages.set(info.id,info);
       if(!change(()=>recordPackage(config,info),false))throw Error('Could not save this package.');
       syncSourceTables();notice(info.title+' loaded from its folder. Edits reload it.');
     }catch(e){notice(e.message||String(e))}finally{unpacked.disabled=false}
