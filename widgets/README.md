@@ -372,6 +372,7 @@ The Marketplace lists plugins that passed the registry's checks and a maintainer
 | "Response exceeds 8 MiB" | The route returns too much | Ask the server for a page, for example with `pageSize` |
 | `Dashledge.image` rejects | The path doesn't match an `images` pattern, or the reply isn't JPEG, PNG, GIF or WebP | Check the pattern (`*` is one segment) and strip a leading `/` |
 | Video stays black | The view used a `blob:` URL | Use `video.srcObject = mediaSource`, or `samples/mse-player.js` |
+| Live video freezes after 10–20 seconds | The player trims the buffer on every append, and WebKit won't evict the group of pictures being played | Trim only behind the playhead, at most every few seconds, as `samples/mse-player.js` does |
 | "Unknown widget command" in the view | The capability or command isn't declared | Add it to `permissions` or `connector.commands`, then **Reload** |
 | Changes to `widget.json` don't show | Manifest changes need a reload | Choose **Reload** on the widget's page |
 
