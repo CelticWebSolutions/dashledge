@@ -24,6 +24,7 @@ use tauri::Manager;
 
 pub use dashledge_package_core::archive::{check, extract, icon_data, read_folder, Files, MAX_PACKAGE};
 use dashledge_package_core::grants;
+use dashledge_package_core::setup::Form;
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -39,6 +40,13 @@ pub struct PackageInfo {
     /// Why this installed version doesn't run: the Marketplace pulled it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disabled: Option<String>,
+    /// The connection form for each connection type, as Widget Studio draws it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub connection_forms: Vec<Form>,
+}
+
+fn forms(manifest: &Manifest) -> Vec<Form> {
+    manifest.sources.as_ref().map(|s| s.forms()).unwrap_or_default()
 }
 
 /// `check`, plus the package's `minAppVersion` against this build. Listing what is
@@ -55,6 +63,7 @@ fn info(manifest: Manifest, origin: Origin, dir: &Path) -> PackageInfo {
         tier: manifest.tier(),
         origin: if origin == Origin::Bundled { "bundled" } else { "installed" },
         icon_data,
+        connection_forms: forms(&manifest),
         manifest,
         path: None,
         disabled: None,
@@ -314,6 +323,19 @@ pub fn is_bundled(id: &str) -> bool {
     lookup(id).is_some_and(|(p, _)| p.origin == "bundled")
 }
 
+/// Opens the help page a package's connection form links to. The page names only the
+/// package and connection type; the URL comes from the validated manifest.
+#[tauri::command]
+pub fn open_setup_link(window: tauri::WebviewWindow, id: String, source_type: Option<String>) -> Result<(), String> {
+    settings_only(&window)?;
+    let (info, _) = lookup(&id).ok_or("That widget isn't installed.")?;
+    let url = info.manifest.sources.as_ref().and_then(|s| s.setup_link(source_type.as_deref())).ok_or("This widget has no setup link.")?;
+    if !url.starts_with("https://") {
+        return Err("Setup links are https.".into());
+    }
+    std::process::Command::new("/usr/bin/open").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 pub(crate) fn settings_only(window: &tauri::WebviewWindow) -> Result<(), String> {
     if window.label() != "settings" {
         return Err("Open Widget Studio in Settings.".into());
@@ -352,7 +374,7 @@ pub(crate) fn lookup_installed(id: &str) -> Option<Manifest> {
 pub fn sheet_info(manifest: Manifest, files: &Files, installed: impl Fn(&str) -> Option<Manifest>) -> Result<Value, String> {
     let icon = icon_data(&manifest.icon, &files[&manifest.icon]).ok_or("The icon must be a PNG or SVG up to 256 KiB.")?;
     let added = installed(&manifest.id).map(|old| grants::added_grants(&old, &manifest));
-    let mut value = serde_json::to_value(PackageInfo { tier: manifest.tier(), origin: "installed", icon_data: Some(icon), manifest, path: None, disabled: None })
+    let mut value = serde_json::to_value(PackageInfo { tier: manifest.tier(), origin: "installed", icon_data: Some(icon), connection_forms: forms(&manifest), manifest, path: None, disabled: None })
         .map_err(|e| e.to_string())?;
     if let Some(added) = added {
         value["added"] = serde_json::to_value(added).map_err(|e| e.to_string())?;

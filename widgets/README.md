@@ -94,9 +94,12 @@ This builds a declarative widget for a Radarr server: the download queue with ea
     "min": 1, "max": 1,
     "auth": {"header": "X-Api-Key"},
     "test": ["api/v3/system/status"],
-    "addressLabel": "Radarr URL",
-    "addressPlaceholder": "http://radarr.local:7878/",
-    "credentialLabel": "API key"
+    "setup": {
+      "intro": "Shows the movies Radarr is downloading now.",
+      "steps": ["Copy the address you open Radarr at.", "In Radarr, open Settings → General and copy the API key."],
+      "address": {"label": "Radarr URL", "placeholder": "http://radarr.local:7878/"},
+      "credential": {"label": "API key"}
+    }
   },
   "displayName": {"serverField": "status.value.instanceName"},
   "data": [
@@ -110,7 +113,8 @@ This builds a declarative widget for a Radarr server: the download queue with ea
 
 What each part does:
 
-- **`sources`** asks the user for one connection. The connection form uses your labels. **Test** reads `api/v3/system/status` with the key, so the user knows the address and key work before they leave the form.
+- **`sources`** asks the user for one connection. **Test** reads `api/v3/system/status` with the key, so the user knows the address and key work before they leave the form.
+- **`setup`** is what the connection form tells the user: what connecting gives them, where to find the address and the key, and your field labels. See [Tell the user how to connect](#tell-the-user-how-to-connect).
 - **`auth: {"header": "X-Api-Key"}`** tells Dashledge how to send the key. See [Connecting to real servers](#connecting-to-real-servers) for the other forms.
 - **`data`** polls two routes, relative to the address the user typed, every 300 and 5 seconds.
 - **`displayName.serverField`** points at the server's own name inside your data. Dashledge shows the name the user gave the connection, else this field, else the host.
@@ -233,22 +237,47 @@ Set `sources.auth` to how the server expects its credential:
 | A custom header | `{"header": "X-Api-Key"}` | Radarr, Sonarr, Prowlarr, Lidarr |
 | A header with a format | `{"header": "Authorization", "format": "MediaBrowser Token=\"{key}\""}` | Jellyfin |
 | A key in the URL | `{"query": "apikey"}` | SABnzbd |
-| Basic auth | `"basic"`, with `"usernameLabel": "Username"` | NZBGet |
+| Basic auth | `"basic"` | NZBGet |
 | A sign-in form, then a cookie | `{"login": {"path": "api/v2/auth/login", "fields": {"username": "{user}", "password": "{key}"}, "session": "cookie"}}` | qBittorrent, Frigate on port 8971 |
 | A sign-in form, then a token | `{"login": {…, "body": "json", "session": {"token": "/access", "format": "Bearer {token}"}}}` | Dispatcharr |
 | Nothing | `"none"` | A server on your LAN without auth, public APIs |
 
-For sign-in forms, Dashledge signs in when it first needs to and keeps the session in memory. If the server answers 401 or 403 later, it signs in once more. Test always signs in fresh. Add `"usernameLabel"` whenever you use `{user}` or `basic`, so the connection form asks for it.
+For sign-in forms, Dashledge signs in when it first needs to and keeps the session in memory. If the server answers 401 or 403 later, it signs in once more. Test always signs in fresh. The connection form asks for a username on its own when the auth sends one: `basic`, or `{user}` in a header format or sign-in form.
+
+**Tell the user how to connect.** The connection form shows only what your auth uses: no credential field for `"none"`, a username only when the auth sends one. `sources.setup` writes the rest:
+
+```json
+"setup": {
+  "intro": "Shows your upcoming episodes and Sonarr's queue.",
+  "steps": [
+    "Copy the address you open Sonarr at, such as http://sonarr.local:8989/.",
+    "In Sonarr, open Settings → General and copy the API key under Security."
+  ],
+  "link": {"label": "Sonarr's settings guide", "url": "https://wiki.servarr.com/sonarr/settings"},
+  "address": {"label": "Sonarr URL", "placeholder": "http://sonarr.local:8989/"},
+  "credential": {"label": "API key", "hint": "32 letters and digits."}
+}
+```
+
+- `intro` sits at the top of the form: one or two sentences on what connecting gives the user.
+- `steps` are numbered: where to find the address and the credential, in the product's own words for its menus. Up to 6.
+- `link` opens one https page in the browser, such as the product's guide to API keys. The form shows its label and host.
+- `address`, `username` and `credential` each take a `label`, a `placeholder` and a `hint`, a line under the field. A credential is required for a new connection unless you add `"optional": true`.
+- `name` takes the same texts, or `false` to leave the connection's name out of the form. The name is optional either way: left blank, Dashledge shows the server's own name (`displayName.serverField`) or the address's host.
+
+Everything is plain text. `setup` needs Dashledge 0.10.0, so set `minAppVersion` to at least `0.10.0`. The older `addressLabel`, `addressPlaceholder`, `credentialLabel` and `usernameLabel` still work, but not beside the same text in `setup`. Run `dashledge-package check` on your ZIP to see the form each connection type gets in `connectionForms`.
 
 **Choose Test routes that prove the credential.** Test passes when every route answers 2xx with JSON. Pick a route the server refuses without a valid credential, and one that replies in JSON. SABnzbd answers `mode=version` without checking the key, so use `mode=queue`. qBittorrent's `app/version` replies in plain text, so use `transfer/info`.
 
-**One widget for several products.** A download-client widget can serve SABnzbd, NZBGet and qBittorrent. Declare `sources.types`, each with its own `auth`, `test` and labels. The connection form asks which product it is, and your code branches on `dashledge.connection.type` (connector) or `Dashledge.connectionType()` (view):
+**One widget for several products.** A download-client widget can serve SABnzbd, NZBGet and qBittorrent. Declare `sources.types`, each with its own `auth`, `test` and `setup`. The connection form asks which product it is and switches its instructions and fields with the choice. A type's `setup` replaces the widget's one text at a time, so shared texts such as the `intro` go on `sources.setup`. Your code branches on `dashledge.connection.type` (connector) or `Dashledge.connectionType()` (view):
 
 ```json
-"sources": {"min": 1, "max": 1, "auth": "none", "types": [
-  {"id": "sabnzbd", "label": "SABnzbd", "auth": {"query": "apikey"}, "test": ["api?mode=queue&output=json&limit=1"], "credentialLabel": "API key"},
-  {"id": "nzbget", "label": "NZBGet", "auth": "basic", "test": ["jsonrpc/version"], "usernameLabel": "Username", "credentialLabel": "Password"},
-  {"id": "qbittorrent", "label": "qBittorrent", "usernameLabel": "Username", "credentialLabel": "Password", "test": ["api/v2/transfer/info"],
+"sources": {"min": 1, "max": 1, "auth": "none", "setup": {"intro": "Shows what your download clients are doing."}, "types": [
+  {"id": "sabnzbd", "label": "SABnzbd", "auth": {"query": "apikey"}, "test": ["api?mode=queue&output=json&limit=1"],
+   "setup": {"steps": ["In SABnzbd, open Config → General and copy the API key."], "credential": {"label": "API key"}}},
+  {"id": "nzbget", "label": "NZBGet", "auth": "basic", "test": ["jsonrpc/version"],
+   "setup": {"steps": ["Use the username and password you sign in to NZBGet with."]}},
+  {"id": "qbittorrent", "label": "qBittorrent", "test": ["api/v2/transfer/info"],
    "auth": {"login": {"path": "api/v2/auth/login", "fields": {"username": "{user}", "password": "{key}"}, "session": "cookie"}}}
 ]}
 ```

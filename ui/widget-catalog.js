@@ -87,6 +87,9 @@ export function packageEntry(info){
       return out;
     });
   }
+  // The connection form Rust resolved, so a package installed or reloaded since the
+  // package list loaded still gets its instructions and fields.
+  if(info.connectionForms?.length)entry.connectionForms=JSON.parse(JSON.stringify(info.connectionForms));
   if(info.view?.viewport==='native')entry.viewport='native';
   if(info.view?.theme)entry.theme=true;
   if(info.actions?.length)entry.actions=info.actions.map(a=>a.id);

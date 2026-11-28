@@ -3,7 +3,7 @@
   "id": "proxmox",
   "title": "Proxmox",
   "description": "Cluster health, virtual machines and GPU telemetry.",
-  "version": "1.5.3",
+  "version": "1.6.0",
   "category": "Servers & storage",
   "icon": "view/icon.svg",
   "view": {
@@ -19,9 +19,29 @@
     "test": [
       "api2/json/cluster/resources"
     ],
-    "addressLabel": "Cluster URL (usually port 8006)",
-    "addressPlaceholder": "https://pve.local:8006",
-    "credentialLabel": "API token ID=secret"
+    "setup": {
+      "intro": "Shows your cluster’s nodes and guests, with GPU load for the VMs you add below.",
+      "steps": [
+        "In Proxmox, open Datacenter → Permissions → API Tokens and choose Add.",
+        "Pick a user such as root@pam, enter the token ID dashledge, and copy the secret it shows once.",
+        "Under Permissions, add an API Token Permission on / with the PVEAuditor role. Dashledge only reads.",
+        "Proxmox signs its own certificate unless you replaced it. Add its CA below: /etc/pve/pve-root-ca.pem on any node."
+      ],
+      "link": {
+        "label": "Proxmox API tokens",
+        "url": "https://pve.proxmox.com/wiki/User_Management#pveum_tokens"
+      },
+      "address": {
+        "label": "Cluster URL",
+        "placeholder": "https://pve.local:8006",
+        "hint": "Any node’s address, usually on port 8006."
+      },
+      "credential": {
+        "label": "API token",
+        "placeholder": "root@pam!dashledge=…",
+        "hint": "The user, token ID and secret together: user@realm!tokenid=secret."
+      }
+    }
   },
   "collector": {
     "entry": "collector/collect.mjs",

@@ -6,3 +6,4 @@ pub mod archive;
 pub mod catalog;
 pub mod grants;
 pub mod manifest;
+pub mod setup;

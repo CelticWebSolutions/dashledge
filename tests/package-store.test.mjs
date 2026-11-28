@@ -62,6 +62,15 @@ test('a package installed on disk but missing from the layout is recorded again'
   assert.equal(syncInstalled(config, [{...info, id: 'plugin.old'}]), 0, 'a version 1 entry is never replaced behind the user’s back');
 });
 
+test('the layout entry keeps the connection form Rust resolved', () => {
+  const forms = [{type: 'nzbget', typeLabel: 'NZBGet', steps: ['Use your NZBGet sign-in.'], name: {}, address: {label: 'NZBGet URL'},
+    username: {label: 'Username'}, credential: {label: 'Password', optional: false}}];
+  const entry = packageEntry({...info, sources: {min: 1, max: 1, auth: 'basic'}, connectionForms: forms});
+  assert.deepEqual(entry.connectionForms, forms);
+  assert.notEqual(entry.connectionForms, forms, 'a copy, not the package list’s object');
+  assert.equal(packageEntry(info).connectionForms, undefined);
+});
+
 test('connection types reach the catalog without their auth or Test routes', () => {
   const entry = packageEntry({...info, sources: {min: 1, max: 1, auth: 'none', types: [
     {id: 'sabnzbd', label: 'SABnzbd', auth: {query: 'apikey'}, test: ['api?mode=version'], credentialLabel: 'API key'},

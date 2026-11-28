@@ -3,7 +3,7 @@
   "id": "comfy",
   "title": "ComfyUI",
   "description": "Live render queues, worker activity and image previews.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "category": "AI & development",
   "icon": "view/comfy-icon.svg",
   "view": {
@@ -19,9 +19,23 @@
       "queue",
       "system_stats"
     ],
-    "addressLabel": "Worker URL",
-    "addressPlaceholder": "http://worker.local:8188",
-    "credentialLabel": "Optional bearer token"
+    "setup": {
+      "intro": "Follows ComfyUI’s render queue and worker activity, with previews of new images.",
+      "steps": [
+        "Enter the address you open ComfyUI at, usually on port 8188.",
+        "If ComfyUI runs on another machine, start it with --listen so this Mac can reach it.",
+        "Add a second worker as another connection."
+      ],
+      "address": {
+        "label": "Worker URL",
+        "placeholder": "http://worker.local:8188"
+      },
+      "credential": {
+        "label": "Bearer token",
+        "optional": true,
+        "hint": "Only when a proxy in front of ComfyUI asks for one."
+      }
+    }
   },
   "collector": {
     "entry": "collector/capture.mjs",

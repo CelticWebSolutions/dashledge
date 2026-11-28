@@ -23,6 +23,7 @@ Dashledge is moving every widget to a true plugin system. A plugin is a package 
 - **The platform gives plugins these pieces. Reuse them:**
   - **Auth forms:** `bearer`, a custom header with an optional format, a query key, `basic` with a username, `emby-token`, `pve-token`, and `login` sessions (cookie or token).
   - **`sources.types`:** one widget for several products, such as SABnzbd, NZBGet and qBittorrent, or Emby and Jellyfin, each with its own auth and Test.
+  - **`sources.setup`:** the connection form's intro, steps, help link and field texts, per widget or type. The fields themselves follow the auth. Every widget with a connection tells the user where to find its address and credential there, never in its view or README alone.
   - **Several connections per placement.**
   - **The `images` capability:** posters and snapshots.
   - **The `stream` capability:** a WebSocket relayed to the view. Play live MSE video with `video.srcObject`, never a `blob:` URL.

@@ -3,7 +3,7 @@
   "id": "omlx",
   "title": "oMLX",
   "description": "Live decode speed, loaded models and inference history.",
-  "version": "1.4.7",
+  "version": "1.5.0",
   "category": "AI & development",
   "icon": "view/omlx-icon.svg",
   "view": {
@@ -19,9 +19,26 @@
     "test": [
       "api/status"
     ],
-    "addressLabel": "Server URL",
-    "addressPlaceholder": "http://localhost:8000",
-    "credentialLabel": "oMLX API key"
+    "setup": {
+      "intro": "Shows live decode speed, loaded models and usage, with controls to load and unload models.",
+      "steps": [
+        "Enter the address oMLX serves on, usually http://localhost:8000 on this Mac.",
+        "Copy oMLX’s main API key: the one you set with omlx serve --api-key or in its Security settings."
+      ],
+      "link": {
+        "label": "oMLX",
+        "url": "https://github.com/jundot/omlx"
+      },
+      "address": {
+        "label": "Server URL",
+        "placeholder": "http://localhost:8000"
+      },
+      "credential": {
+        "label": "Main API key",
+        "optional": true,
+        "hint": "Live activity and model controls need it. Leave it blank only if authentication is off."
+      }
+    }
   },
   "collector": {
     "entry": "collector/collect.mjs",
