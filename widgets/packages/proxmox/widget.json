@@ -47,7 +47,8 @@
     "entry": "collector/collect.mjs",
     "outputs": [
       "snapshot.js"
-    ]
+    ],
+    "certificate": true
   },
   "displayName": {
     "serverField": "data.name"

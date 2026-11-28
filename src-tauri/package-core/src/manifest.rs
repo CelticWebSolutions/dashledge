@@ -606,6 +606,11 @@ pub struct Collector {
     /// stdin commands the view may send through the host.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<String>,
+    /// The collector trusts each connection's saved CA certificate (its setup's `ca`),
+    /// so the connection form offers one. Packages without a collector always do, since
+    /// Rust makes their requests.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub certificate: bool,
 }
 
 /// Where a manifest came from decides what it may declare.
@@ -1213,6 +1218,16 @@ mod tests {
         assert_eq!(m.connector.unwrap().storage, 64 * 1024);
         let b = validate(&bundled(), Origin::Bundled).unwrap();
         assert_eq!(b.tier(), Tier::Collector);
+        // A collector says whether it trusts a connection's CA certificate; most don't.
+        assert!(!b.collector.as_ref().unwrap().certificate);
+        assert!(serde_json::to_value(&b).unwrap()["collector"].get("certificate").is_none());
+        let trusting = |value: Value| {
+            let mut m = bundled();
+            m["collector"]["certificate"] = value;
+            validate(&m, Origin::Bundled)
+        };
+        assert!(trusting(json!(true)).unwrap().collector.unwrap().certificate);
+        assert!(trusting(json!("yes")).is_err());
         let mut declarative = installed();
         declarative.as_object_mut().unwrap().remove("connector");
         assert_eq!(validate(&declarative, Origin::Installed).unwrap().tier(), Tier::Declarative);

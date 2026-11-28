@@ -453,9 +453,9 @@ function sourceForm(widget,existing){
   const proxmox=kind==='proxmox'?proxmoxFields(existing):null;
   if(proxmox)extra.push(...proxmox.nodes);
   // A CA certificate, for a package whose requests Dashledge makes itself (no collector,
-  // so data, actions, connector, streams and images all trust it) or whose collector reads
-  // it (Proxmox). Offered for an https:// address on a form that signs in.
-  const certificate=(live&&!live.collector)||proxmox?certificateField(kind,existing):null;
+  // so data, actions, connector, streams and images all trust it) or whose collector says
+  // it trusts one. Offered for an https:// address on a form that signs in.
+  const certificate=live&&(!live.collector||live.collector.certificate)?certificateField(kind,existing):null;
   if(certificate){
     extra.push(certificate.node);
     const offer=()=>{const f=form();certificate.node.hidden=!(f.credential||f.username)||!/^https:/i.test(address.value.trim())};
