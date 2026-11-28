@@ -42,7 +42,11 @@ Every view runs isolated. It can't reach the network, other widgets, Dashledge's
   "icon": "icon.svg",
   "view": {"entry": "index.html", "viewport": "native"},
   "sources": {"min": 1, "max": 1, "auth": "bearer", "test": ["api/status"],
-              "addressLabel": "Server URL", "addressPlaceholder": "http://server.local/", "credentialLabel": "API token"},
+              "setup": {"intro": "Shows your server's services, with a restart button for each.",
+                        "steps": ["Open your server's settings and create an API token."],
+                        "link": {"label": "Creating a token", "url": "https://example.com/docs/tokens"},
+                        "address": {"label": "Server URL", "placeholder": "http://server.local/"},
+                        "credential": {"label": "API token"}}},
   "displayName": {"serverField": "status.value.hostname"},
   "data": [{"id": "status", "path": "api/status", "every": 10}],
   "actions": [{"id": "restart", "method": "POST", "path": "api/services/{service}/restart", "body": {"service": "{service}"}}],
@@ -82,14 +86,28 @@ Every view runs isolated. It can't reach the network, other widgets, Dashledge's
 
   `body` is `form` (the default) or `json`. A `cookie` session sends back what the reply set. A `token` session reads the JSON pointer and sends it in `header` (default `Authorization`), shaped by `format`. Dashledge signs in when it first needs to, keeps the session in memory, signs in again once when the server answers 401 or 403, and waits 15 seconds after a refused sign-in. Test always signs in afresh.
 
-  Add `"usernameLabel": "Username"` to ask for a username beside the key. One widget can talk to several products with `"types"`: each `{"id", "label"}` may bring its own `auth`, `test` and labels, the connection form asks which one, and your code reads it as `dashledge.connection.type` and `Dashledge.connectionType()`:
+  The connection form asks for what the auth sends: a credential unless it is `"none"`, and a username for `basic` or `{user}` in a header format or sign-in form. One widget can talk to several products with `"types"`: each `{"id", "label"}` may bring its own `auth`, `test` and `setup`, the connection form asks which one, and your code reads it as `dashledge.connection.type` and `Dashledge.connectionType()`:
 
   ```json
   "sources": {"min": 1, "max": 1, "auth": "none", "types": [
-    {"id": "sabnzbd", "label": "SABnzbd", "auth": {"query": "apikey"}, "test": ["api?mode=queue&output=json&limit=1"], "credentialLabel": "API key"},
-    {"id": "nzbget", "label": "NZBGet", "auth": "basic", "test": ["jsonrpc/version"], "usernameLabel": "Username", "credentialLabel": "Password"}
+    {"id": "sabnzbd", "label": "SABnzbd", "auth": {"query": "apikey"}, "test": ["api?mode=queue&output=json&limit=1"],
+     "setup": {"credential": {"label": "API key"}}},
+    {"id": "nzbget", "label": "NZBGet", "auth": "basic", "test": ["jsonrpc/version"]}
   ]}
   ```
+
+- **`sources.setup`** (Dashledge 0.10.0 and later) is what the connection form tells the user. All of it is optional plain text:
+
+  | Field | Shows | Limit |
+  | --- | --- | --- |
+  | `intro` | A sentence or two at the top: what connecting gives the user | 300 characters |
+  | `steps` | Numbered steps: where to find the address and the credential | 6 steps of 240 |
+  | `link` | `{"label", "url"}`: one https page the form opens in the browser, labelled with its host | label 60 |
+  | `address`, `username` | `{"label", "placeholder", "hint"}`, the hint a line under the field | 40, 120, 240 |
+  | `credential` | The same, plus `"optional": true` when the server works without one. Otherwise a new connection needs it. | 40, 120, 240 |
+  | `name` | The same texts, or `false` to leave the connection's name out. Left blank, the name comes from `displayName.serverField` or the host. | 40, 120, 240 |
+
+  A type's `setup` replaces the widget's one text at a time. `username` is refused for an auth that sends none, and `credential` for `"none"`. The older `addressLabel`, `addressPlaceholder`, `credentialLabel` and `usernameLabel` still work, but not beside the same text in `setup`. `dashledge-package check` prints the form each type gets as `connectionForms`.
 
   Your code never sees the username, the key or a sign-in session:
   - A package can't set the credential's header.
@@ -175,7 +193,7 @@ live.onmessage = ({data}) => typeof data === 'string' ? handshake(data) : append
 Frigate serves each camera through go2rtc as fragmented MP4 over a WebSocket (MSE). Declare the route and copy `samples/mse-player.js` into your view:
 
 ```json
-"sources": {"min": 1, "max": 1, "auth": "none", "addressLabel": "Frigate URL", "addressPlaceholder": "http://frigate.local:5000/"},
+"sources": {"min": 1, "max": 1, "auth": "none", "setup": {"address": {"label": "Frigate URL", "placeholder": "http://frigate.local:5000/"}}},
 "permissions": ["stream", "images"],
 "streams": [{"id": "live", "path": "live/mse/api/ws?src={camera}"}],
 "images": ["api/*/latest.jpg"]
