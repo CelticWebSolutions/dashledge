@@ -265,3 +265,13 @@
 .voice-points{margin:0;padding-left:18px;display:grid;gap:8px;line-height:1.45}
 .voice-code{margin:10px 0;padding:12px 14px;border-radius:10px;border:1px solid var(--border);background:#0b0e0d;color:var(--sub);font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .settings .panel > p{max-width:76ch;line-height:1.45}
+/* Connection form: the widget's own instructions above the fields it needs. */
+.connection-dialog {width:min(520px,92vw)}
+.connection-guide {display:grid;gap:8px;padding:12px 14px;border:1px solid #ffffff14;border-radius:10px;background:#ffffff08;line-height:1.45}
+.connection-guide[hidden],.field-hint[hidden] {display:none}
+.guide-steps {margin:0;padding-left:1.4em;display:grid;gap:5px}
+.guide-link {justify-self:start;display:inline-flex;align-items:center;gap:8px;min-height:44px}
+.guide-link small {color:var(--sub)}
+.field-hint {font-size:12px;line-height:1.4}
+.connection-more summary {cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--sub)}
+.connection-more[open] {display:grid;gap:10px}

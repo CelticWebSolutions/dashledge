@@ -375,33 +375,85 @@ function syncSourceTables(){
   for(const entry of config.plugins)if(entry.apiVersion===2&&entry.sources)describe(entry.id,entry.title,entry.sources);
 }
 syncSourceTables();
+// The connection form for each connection type, as Rust resolves it from the live
+// manifest: its instructions, link, field texts, and the fields its auth uses. A layout
+// entry without a live package (the JSON endpoint) gets one from its labels.
+function connectionForms(kind){
+  const live=packageInfo.get(kind)||installedPackages.get(kind);
+  if(live?.connectionForms?.length)return live.connectionForms;
+  const [label,placeholder,credential,user]=sourceHelp[kind]||['Server URL','http://server.local','Credential',''];
+  const legacy=type=>({type:type?.id,typeLabel:type?.label,name:{},
+    address:{label:type?.addressLabel||label,placeholder:type?.addressPlaceholder||placeholder},
+    username:(type?.usernameLabel||user)?{label:type?.usernameLabel||user}:null,
+    credential:{label:type?.credentialLabel||credential,optional:true}});
+  return sourceTypes[kind]?sourceTypes[kind].map(legacy):[legacy(null)];
+}
+function hostOf(address){try{return new URL(address).hostname}catch{return ''}}
+// A form field with a hint line under the control, read with it by screen readers.
+let hintCount=0;
+function hintedField(control){
+  const f=field('',control),hint=el('small','sub field-hint');
+  hint.id='field-hint-'+(++hintCount);control.setAttribute('aria-describedby',hint.id);f.append(hint);
+  return {field:f,set(text,label){f.firstChild.textContent=label;hint.textContent=text?.hint||'';hint.hidden=!text?.hint}};
+}
 function sourceForm(widget,existing){
-  const kind=widgetInfo(config,widget).feed,name=input(existing?.name),address=input(existing?.address,'url'),secret=input('','password');
-  address.required=true;name.placeholder='Automatic (from server)';name.maxLength=60;secret.autocomplete='new-password';secret.placeholder=existing?'Leave blank to keep saved credential':'Optional';
-  const addressField=field('',address),secretField=field('',secret);
-  // A manifest's usernameLabel asks for a username beside the credential (Basic auth, sign-in forms).
-  const username=input(''),usernameField=field('',username);
-  username.autocomplete='off';username.maxLength=256;username.placeholder=existing?'Leave blank to keep saved username':'';
-  // A widget with connection types (SABnzbd, NZBGet…) asks which one first; its labels follow.
-  const types=sourceTypes[kind],typePicker=el('select');
-  for(const type of types||[]){const option=el('option','',type.label);option.value=type.id;typePicker.append(option)}
-  typePicker.value=types?.some(t=>t.id===existing?.type)?existing.type:types?.[0]?.id||'';
-  const typeField=field('Server type',typePicker);typeField.hidden=!types;
-  const describe=()=>{const [label,hint,credential,user]=sourceHelp[kind],type=types?.find(t=>t.id===typePicker.value)||{};
-    addressField.firstChild.textContent=type.addressLabel||label;address.placeholder=type.addressPlaceholder||hint;secretField.firstChild.textContent=type.credentialLabel||credential;
-    const username=type.usernameLabel||user;usernameField.firstChild.textContent=username||'';usernameField.hidden=!username};
-  typePicker.onchange=describe;
+  const info=widgetInfo(config,widget),kind=info.feed,forms=connectionForms(kind);
+  const live=packageInfo.get(kind)||installedPackages.get(kind),serverField=live?.displayName?.serverField||info.serverField;
+  const name=input(existing?.name),address=input(existing?.address,'url'),secret=input('','password'),username=input('');
+  address.required=true;name.maxLength=60;secret.autocomplete='new-password';username.autocomplete='off';username.maxLength=256;
+  const nameRow=hintedField(name),addressRow=hintedField(address),usernameRow=hintedField(username),secretRow=hintedField(secret);
+  // A widget with connection types (SABnzbd, NZBGet…) asks which one first; the rest follows it.
+  const typed=forms.some(f=>f.type),typePicker=el('select');
+  for(const f of typed?forms:[]){const option=el('option','',f.typeLabel||f.type);option.value=f.type;typePicker.append(option)}
+  typePicker.value=forms.some(f=>f.type&&f.type===existing?.type)?existing.type:forms[0]?.type||'';
+  const typeField=field('Server type',typePicker);typeField.hidden=!typed;
+  // The widget's own instructions: what connecting gives, where to find the address and key.
+  const guide=el('div','connection-guide');
+  const form=()=>forms.find(f=>f.type===typePicker.value)||forms[0];
+  const nameHint=()=>{name.placeholder=serverField?'From the server':hostOf(address.value)||'From the address'};
+  const describe=()=>{
+    const f=form();
+    guide.replaceChildren();
+    if(f.intro)guide.append(el('p','guide-intro',f.intro));
+    if(f.steps?.length){const steps=el('ol','guide-steps');for(const step of f.steps)steps.append(el('li','',step));guide.append(steps)}
+    if(f.link){
+      const open=button('',()=>invoke('open_setup_link',{id:kind,sourceType:f.type||null}).catch(e=>notice(e.message||String(e))),'guide-link');
+      const arrow=el('span','guide-arrow','↗');arrow.setAttribute('aria-hidden','true');
+      open.append(el('span','',f.link.label),el('small','',f.link.host),arrow);
+      open.setAttribute('aria-label',f.link.label+', opens '+f.link.host+' in your browser');guide.append(open);
+    }
+    guide.hidden=!guide.childElementCount;
+    addressRow.set(f.address,f.address.label||'Server URL');address.placeholder=f.address.placeholder||'';
+    usernameRow.field.hidden=!f.username;
+    if(f.username){usernameRow.set(f.username,f.username.label||'Username');username.placeholder=existing?'Leave blank to keep the saved username':f.username.placeholder||'';username.required=!existing}
+    else username.required=false;
+    secretRow.field.hidden=!f.credential;
+    if(f.credential){
+      const optional=f.credential.optional;
+      secretRow.set(f.credential,(f.credential.label||'Credential')+(optional?' (optional)':''));
+      secret.placeholder=existing?'Leave blank to keep the saved one':f.credential.placeholder||'';secret.required=!existing&&!optional;
+    }else secret.required=false;
+    nameRow.field.hidden=!f.name;
+    if(f.name){nameRow.set(f.name,(f.name.label||'Name')+' (optional)');nameHint();if(f.name.placeholder)name.placeholder=f.name.placeholder}
+  };
+  typePicker.onchange=describe;address.addEventListener('input',()=>{if(!form().name?.placeholder)nameHint()});
   describe();
   // ComfyUI: optional SSH access to the worker for GPU load when Crystools isn't installed.
   const sshTarget=input(existing?.gpuSsh?.target||''),sshKey=input(existing?.gpuSsh?.identityFile||'');
-  sshTarget.placeholder='user@worker.local (optional)';sshKey.placeholder='~/.ssh/id_ed25519 (optional)';
-  const extra=kind==='comfy'?[el('p','sub','GPU load comes from the Crystools node when it’s installed, or from this Mac when ComfyUI runs here. Otherwise add SSH access to the worker.'),field('GPU telemetry over SSH',sshTarget),field('SSH key file',sshKey)]:[];
+  sshTarget.placeholder='user@worker.local';sshKey.placeholder='~/.ssh/id_ed25519 (optional)';
+  const extra=[];
+  if(kind==='comfy'){
+    const more=el('details','connection-more');more.open=!!existing?.gpuSsh;
+    more.append(el('summary','','GPU load over SSH'),el('p','sub','GPU load comes from the Crystools node when it’s installed, or from this Mac when ComfyUI runs here. Otherwise add SSH access to the worker.'),field('SSH destination',sshTarget),field('SSH key file',sshKey));
+    extra.push(more);
+  }
   const proxmox=kind==='proxmox'?proxmoxFields(existing):null;
   if(proxmox)extra.push(...proxmox.nodes);
-  const dialog=formDialog(existing?'Edit connection':'Add connection',[field('Connection name',name),typeField,addressField,usernameField,secretField,...extra],async()=>{
+  const title=existing?'Edit '+connectionLabel(existing):'Connect '+(info.title||sourceNames[kind]||'a server');
+  const dialog=formDialog(title,[typeField,guide,addressRow.field,usernameRow.field,secretRow.field,nameRow.field,...extra],async()=>{
     const u=new URL(address.value);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash)throw Error('Use an HTTP(S) URL without embedded credentials or query');
-    const obj={id:existing?.id||id(),name:name.value.trim(),kind,address:u.href};
-    if(types)obj.type=typePicker.value;
+    const f=form(),obj={id:existing?.id||id(),name:f.name?name.value.trim():existing?.name||'',kind,address:u.href};
+    if(typed)obj.type=typePicker.value;
     if(existing?.widgets)obj.widgets=existing.widgets;
     if(existing?.owner||(!existing&&kind==='json'))obj.owner=existing?.owner||widget;
     if(proxmox){const guests=proxmox.guests();if(Object.keys(guests).length)obj.gpuGuests=guests}
@@ -412,14 +464,15 @@ function sourceForm(widget,existing){
       if(identityFile&&!/^(~|\/)[^\0]*$/.test(identityFile))throw Error('Enter the full path of the SSH key file');
       obj.gpuSsh=identityFile?{target,identityFile}:{target};
     }
-    const user=usernameField.hidden?'':username.value.trim();
-    if(secret.value||user)await invoke('set_secret',{kind:obj.kind,address:obj.address,secret:secret.value,...(user?{user}:{})});
+    const user=f.username?username.value.trim():'',key=f.credential?secret.value:'';
+    if(key||user)await invoke('set_secret',{kind:obj.kind,address:obj.address,secret:key,...(user?{user}:{})});
     if(proxmox)await proxmox.saveCertificate(obj.address);
     change(()=>{if(existing)config.sources[config.sources.findIndex(item=>item.id===existing.id)]=obj;else config.sources.push(obj);
       if(connectionsFor(config,widget).length===1)useDefault(config,widget,obj.id);
     },false);
-  });
-  if(extra.length)dialog.classList.add('wide-dialog');
+  },existing?'Save':'Connect');
+  dialog.classList.add('connection-dialog');
+  if(proxmox)dialog.classList.add('wide-dialog');
 }
 // Proxmox connection extras: the GPU guests Dashledge reads over SSH, and the CA
 // certificate for a self-signed cluster. Both apply only when the form is saved.
