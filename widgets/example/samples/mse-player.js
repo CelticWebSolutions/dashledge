@@ -19,8 +19,10 @@
 //
 // Cameras send a keyframe every few seconds or less often, and WebKit won't evict the
 // group of pictures being played. So the player trims only behind the playhead, at most
-// every 5 seconds; restarts the stream when the buffer passes 90 seconds anyway; and
-// restarts when no data arrives, or the picture stops moving, for 12 seconds.
+// every 5 seconds, measuring from the range being played (a trim can leave a 0.1 s sliver
+// of a keyframe behind as its own range). It restarts the stream when the playing range
+// passes 90 seconds anyway, and when no data arrives, or the picture stops moving, for
+// 12 seconds.
 (() => {
   const Source = window.ManagedMediaSource || window.MediaSource;
   // What go2rtc may send, best first. It picks the first one the stream can use.
@@ -44,20 +46,29 @@
     // Append queued segments one at a time; stay near the live edge and trim old video.
     // A trim can remove nothing (WebKit keeps the group of pictures being played), so it
     // runs at most every 5 seconds: trimming on every pump would loop remove → updateend
-    // → remove and never append again, freezing the picture.
+    // → remove and never append again, freezing the picture. A trim can also leave a 0.1 s
+    // sliver of a removed keyframe behind as its own range, so the buffer is measured from
+    // the range being played, and each trim takes old slivers with it.
     const pump = () => {
       if (!buffer || buffer.updating) return;
       const ranges = buffer.buffered;
       if (ranges.length) {
-        const start = ranges.start(0), end = ranges.end(ranges.length - 1);
+        const last = ranges.length - 1, end = ranges.end(last), oldest = ranges.start(0);
         if (end - video.currentTime > 2.5) video.currentTime = end - 0.4;
-        // A camera that rarely sends a keyframe can't be trimmed at all: start afresh
-        // before its buffer grows without bound.
+        const t = video.currentTime;
+        let playing = last;
+        for (let i = 0; i < ranges.length; i++) if (t >= ranges.start(i) - 0.1 && t <= ranges.end(i) + 0.1) playing = i;
+        const start = ranges.start(playing);
+        // A camera whose playing range really can't be trimmed (it rarely sends a keyframe)
+        // starts afresh before its buffer grows without bound.
         if (end - start > MAX_SPAN) { onState('reconnecting'); return restart(); }
         const now = Date.now();
-        if (video.currentTime - start > maxBuffer * 1.5 && now - lastTrim > TRIM_EVERY) {
+        if (now - lastTrim > TRIM_EVERY && (t - start > maxBuffer * 1.5 || playing > 0)) {
           lastTrim = now;
-          try { buffer.remove(start, video.currentTime - maxBuffer); return; } catch {}
+          const to = Math.max(oldest, t - maxBuffer);
+          if (to > oldest + 0.05) {
+            try { buffer.remove(oldest, to); return; } catch {}
+          }
         }
       }
       const next = queue.shift();
