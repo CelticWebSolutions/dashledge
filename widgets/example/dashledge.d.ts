@@ -18,7 +18,7 @@ declare namespace DashledgeView {
 
   /** An option a view offers for a dynamic setting. */
   interface Choice {
-    /** 1–128 letters, digits or `._:@/-`; `*` is reserved. */
+    /** 1–128 ASCII letters, digits, `.`, `_`, `:`, `@`, `/` or `-`, such as `front_door`; `*` is reserved. A `names` setting uses the same values as keys. */
     value: string;
     /** Shown in the settings list (up to 64 characters). */
     label: string;

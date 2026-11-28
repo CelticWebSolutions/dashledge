@@ -35,6 +35,8 @@ test('saved accounts and names survive when nothing is offered right now', () =>
   const saved = {accounts: ['claude:work', 'codex:local'], names: {'claude:work': 'Work', 'codex:gone': 'Old laptop'}};
   assert.deepEqual(settingValues(schema, saved), saved, 'dynamic values are checked by shape, not by what is offered');
   assert.deepEqual(settingValues(schema, {}), {accounts: ['*'], names: {}});
+  const cameras = {accounts: ['front_door', 'back_yard'], names: {front_door: 'Front door'}};
+  assert.deepEqual(settingValues(schema, cameras), cameras, 'values and names keys may use _, as camera names do');
   assert.deepEqual(settingValues(schema, {accounts: []}).accounts, [], 'an empty choice is kept, and the view says so');
   for (const bad of ['claude:main', ['*', 'a'], ['a', 'a'], ['has space'], [3]])
     assert.deepEqual(settingValues(schema, {accounts: bad}).accounts, ['*'], JSON.stringify(bad));
@@ -63,12 +65,25 @@ test('a view offers options for its dynamic settings only', async () => {
   assert.equal((await command(plain.entry, plain.posted, 'settings.offer', {setting: 'accounts', options})).error, 'Unknown widget command');
 });
 
+test('camera names with _ travel from an offer to the saved settings unchanged', async () => {
+  localStorage.store = {};
+  const {entry, posted} = frameFor({permissions: ['settings', 'settings.choices'], source: 'nvr'});
+  const options = [{value: 'front_door', label: 'Front door'}, {value: 'back_yard', label: 'Back yard'}];
+  assert.equal((await command(entry, posted, 'settings.offer', {setting: 'accounts', options})).value, true);
+  const offered = readChoices('plans', 'nvr').accounts.map(o => o.value);
+  assert.deepEqual(offered, ['front_door', 'back_yard']);
+  const saved = {accounts: offered, names: {front_door: 'Porch'}};
+  assert.deepEqual(settingValues(schema, saved), saved);
+});
+
 test('offered options are cleaned and capped', () => {
   const many = Array.from({length: 80}, (_, i) => ({value: 'a' + i, label: 'A' + i}));
   assert.equal(cleanOptions(many).length, 64);
   assert.deepEqual(cleanOptions([{value: '*', label: 'x'}, {value: 'ok', label: 'L\u0007abel', detail: 'd'.repeat(200)}, {value: 'ok', label: 'dup'}, {value: 'a b'}]),
     [{value: 'ok', label: 'Label', detail: 'd'.repeat(120)}]);
   assert.deepEqual(cleanOptions([{value: 'x'}]), [{value: 'x', label: 'x', detail: ''}]);
+  assert.deepEqual(cleanOptions([{value: 'front_door', label: 'Front door'}, {value: 'a.b:c@d/e-f_g', label: 'All'}]).map(o => o.value),
+    ['front_door', 'a.b:c@d/e-f_g'], 'every allowed punctuation mark, _ included, is kept');
   assert.throws(() => cleanOptions(null));
 });
 

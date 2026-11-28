@@ -452,6 +452,15 @@ function sourceForm(widget,existing){
   }
   const proxmox=kind==='proxmox'?proxmoxFields(existing):null;
   if(proxmox)extra.push(...proxmox.nodes);
+  // A CA certificate, for a package whose requests Dashledge makes itself (no collector,
+  // so data, actions, connector, streams and images all trust it) or whose collector says
+  // it trusts one. Offered for an https:// address on a form that signs in.
+  const certificate=live&&(!live.collector||live.collector.certificate)?certificateField(kind,existing):null;
+  if(certificate){
+    extra.push(certificate.node);
+    const offer=()=>{const f=form();certificate.node.hidden=!(f.credential||f.username)||!/^https:/i.test(address.value.trim())};
+    address.addEventListener('input',offer);typePicker.addEventListener('change',offer);offer();
+  }
   const title=existing?'Edit '+connectionLabel(existing):'Connect '+(info.title||sourceNames[kind]||'a server');
   const dialog=formDialog(title,[typeField,guide,addressRow.field,usernameRow.field,secretRow.field,nameRow.field,...extra],async()=>{
     const u=new URL(address.value);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash)throw Error('Use an HTTP(S) URL without embedded credentials or query');
@@ -469,7 +478,7 @@ function sourceForm(widget,existing){
     }
     const user=f.username?username.value.trim():'',key=f.credential?secret.value:'';
     if(key||user)await invoke('set_secret',{kind:obj.kind,address:obj.address,secret:key,...(user?{user}:{})});
-    if(proxmox)await proxmox.saveCertificate(obj.address);
+    if(certificate&&!certificate.node.hidden)await certificate.save(obj.address);
     change(()=>{if(existing)config.sources[config.sources.findIndex(item=>item.id===existing.id)]=obj;else config.sources.push(obj);
       if(connectionsFor(config,widget).length===1)useDefault(config,widget,obj.id);
     },false);
@@ -477,8 +486,8 @@ function sourceForm(widget,existing){
   dialog.classList.add('connection-dialog');
   if(proxmox)dialog.classList.add('wide-dialog');
 }
-// Proxmox connection extras: the GPU guests Dashledge reads over SSH, and the CA
-// certificate for a self-signed cluster. Both apply only when the form is saved.
+// Proxmox connection extras: the GPU guests Dashledge reads over SSH. They apply only
+// when the form is saved.
 function proxmoxFields(existing){
   const list=el('div','guest-rows'),rows=[];
   function addRow(value={vmid:'',target:'',identityFile:''}){
@@ -497,9 +506,15 @@ function proxmoxFields(existing){
   const guests=el('div','field');
   guests.append(el('span','','GPU guests'),el('small','sub','For each VM with a GPU, the SSH destination Dashledge uses to read nvidia-smi. ComfyUI workers on the same host pick these up too.'),list,button('Add GPU guest',()=>addRow()));
 
-  // CA certificate: paste PEM text or choose a file. Saving an empty field keeps the saved one.
+  return {nodes:[guests],guests:()=>parseGuests(rows)};
+}
+// A connection's CA certificate, for a server whose certificate this Mac doesn't trust
+// (self-signed, or from a private CA): paste PEM text or choose a file. It is kept with
+// the connection's credential under its own kind and address, and applies when the form
+// is saved; saving an empty field keeps the saved one.
+function certificateField(kind,existing){
   const pem=el('textarea');pem.rows=4;pem.placeholder='-----BEGIN CERTIFICATE-----';pem.spellcheck=false;
-  const status=el('small','sub certificate-status',existing?'Checking for a saved certificate…':'No certificate. Proxmox must use a publicly trusted one.');
+  const status=el('small','sub certificate-status',existing?'Checking for a saved certificate…':'No certificate. The server must use one this Mac trusts.');
   const file=input('','file');file.accept='.pem,.crt,.cer';file.hidden=true;
   file.onchange=async()=>{const f=file.files[0];if(f&&f.size<=65536){pem.value=await f.text();remove=false;status.textContent='Selected '+f.name+'. Save to use it.'}else if(f)notice('Certificate files must be 64 KiB or smaller.');file.value=''};
   let remove=false,saved=null;
@@ -508,14 +523,13 @@ function proxmoxFields(existing){
   const removeButton=button('Remove certificate',()=>{remove=true;pem.value='';status.textContent='The saved certificate will be removed when you save.';removeButton.hidden=true});
   removeButton.hidden=true;
   if(existing)invoke('certificate_info',{kind:existing.kind,address:existing.address}).then(info=>{saved=info;status.textContent=describe(info);removeButton.hidden=!info}).catch(e=>status.textContent=String(e));
-  const certificate=el('div','field');
-  certificate.append(el('span','','CA certificate'),status,pem,row(button('Choose file…',()=>file.click()),removeButton,file));
+  const node=el('div','field');
+  node.append(el('span','','CA certificate'),el('small','sub','Only for a server with a self-signed or private certificate.'),status,pem,row(button('Choose file…',()=>file.click()),removeButton,file));
   return {
-    nodes:[guests,certificate],
-    guests:()=>parseGuests(rows),
-    async saveCertificate(address){
-      if(pem.value.trim())await invoke('set_certificate',{kind:'proxmox',address,pem:pem.value});
-      else if(remove)await invoke('set_certificate',{kind:'proxmox',address,pem:null});
+    node,
+    async save(address){
+      if(pem.value.trim())await invoke('set_certificate',{kind,address,pem:pem.value});
+      else if(remove)await invoke('set_certificate',{kind,address,pem:null});
       else if(existing&&saved&&address!==existing.address)notice('The CA certificate stays with the old address. Choose it again for the new one.');
     },
   };

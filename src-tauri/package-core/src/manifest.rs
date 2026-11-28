@@ -163,7 +163,8 @@ pub struct Setting {
 /// The most options a view may offer for one dynamic setting, and a multi value's length.
 pub const MAX_CHOICES: usize = 64;
 
-/// A value a view may offer for a dynamic setting: 1–128 letters, digits or `._:@/-`.
+/// A value a view may offer for a dynamic setting, and a `names` key: 1–128 ASCII
+/// letters, digits, `.`, `_`, `:`, `@`, `/` or `-`, so `front_door` and `user@host` fit.
 /// `*` is reserved for "every option" in a multi value.
 pub fn choice_value(value: &str) -> bool {
     (1..=128).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:@/-".contains(&b))
@@ -605,6 +606,11 @@ pub struct Collector {
     /// stdin commands the view may send through the host.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<String>,
+    /// The collector trusts each connection's saved CA certificate (its setup's `ca`),
+    /// so the connection form offers one. Packages without a collector always do, since
+    /// Rust makes their requests.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub certificate: bool,
 }
 
 /// Where a manifest came from decides what it may declare.
@@ -1212,6 +1218,16 @@ mod tests {
         assert_eq!(m.connector.unwrap().storage, 64 * 1024);
         let b = validate(&bundled(), Origin::Bundled).unwrap();
         assert_eq!(b.tier(), Tier::Collector);
+        // A collector says whether it trusts a connection's CA certificate; most don't.
+        assert!(!b.collector.as_ref().unwrap().certificate);
+        assert!(serde_json::to_value(&b).unwrap()["collector"].get("certificate").is_none());
+        let trusting = |value: Value| {
+            let mut m = bundled();
+            m["collector"]["certificate"] = value;
+            validate(&m, Origin::Bundled)
+        };
+        assert!(trusting(json!(true)).unwrap().collector.unwrap().certificate);
+        assert!(trusting(json!("yes")).is_err());
         let mut declarative = installed();
         declarative.as_object_mut().unwrap().remove("connector");
         assert_eq!(validate(&declarative, Origin::Installed).unwrap().tier(), Tier::Declarative);
@@ -1532,7 +1548,7 @@ mod tests {
     #[test]
     fn multi_and_names_defaults_fit_their_shape() {
         let multi = |default: Value| dynamic(json!([{"id": "a", "label": "A", "type": "multi", "dynamic": true, "default": default}]));
-        assert!(multi(json!(["claude:main", "codex:work_2"])).is_ok());
+        assert!(multi(json!(["claude:main", "codex:work_2", "front_door"])).is_ok());
         for bad in [json!("claude:main"), json!(["a", "a"]), json!(["*", "a"]), json!(["has space"]), json!([""])] {
             assert!(multi(bad.clone()).is_err(), "{bad}");
         }
@@ -1549,6 +1565,7 @@ mod tests {
         assert_eq!(ok.settings[1].max_length, Some(48));
         assert_eq!(serde_json::to_value(&ok).unwrap()["settings"][1]["for"], json!("a"));
         assert!(names(json!({"default": {"claude:main": "Work"}})).is_ok());
+        assert!(names(json!({"default": {"front_door": "Front door"}})).is_ok());
         assert!(names(json!({"default": {"bad key": "Work"}})).is_err());
         assert!(names(json!({"maxLength": 4, "default": {"a": "Too long"}})).is_err());
         assert!(names(json!({"for": "missing"})).is_err());
@@ -1561,7 +1578,7 @@ mod tests {
 
     #[test]
     fn choice_values_are_plain_identifiers() {
-        for ok in ["claude:main", "codex:work_2", "user@example.com", "a/b.c-d"] {
+        for ok in ["claude:main", "codex:work_2", "front_door", "_", "user@example.com", "a/b.c-d"] {
             assert!(choice_value(ok), "{ok}");
         }
         for bad in ["", "*", "has space", "line\nbreak", &"x".repeat(129)] {

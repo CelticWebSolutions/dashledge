@@ -160,9 +160,9 @@ fn http() -> &'static Client {
 }
 pub(crate) fn validate_ca(bytes: &[u8]) -> Result<Vec<reqwest::Certificate>, String> {
     let certs = reqwest::Certificate::from_pem_bundle(bytes)
-        .map_err(|_| "Invalid Proxmox CA certificate")?;
+        .map_err(|_| "Invalid CA certificate")?;
     if certs.is_empty() {
-        return Err("Missing Proxmox CA certificate".into());
+        return Err("Missing CA certificate".into());
     }
     Ok(certs)
 }
@@ -178,7 +178,7 @@ pub(crate) fn service_client(kind: &str, base: &Url) -> Result<Client, String> {
             }
             builder
                 .build()
-                .map_err(|_| "Could not load Proxmox CA certificate".into())
+                .map_err(|_| "Could not load the CA certificate".into())
         }
         None => Ok(http().clone()),
     }
