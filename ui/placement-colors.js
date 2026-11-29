@@ -74,3 +74,27 @@ export function applyTileColors(box, slot) {
   }
   box.toggleAttribute('data-colors', !!(primary || accent));
 }
+
+// A placement draft edits a snapshot of the saved slot, its `base`. When the slot is saved
+// from elsewhere meanwhile (the gear on the Edge, say), rebase the draft onto the new
+// values: what the draft changed from its base stays, everything else takes the saved
+// value. Saving then never writes back a value the user didn't touch here.
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+function rebaseValues(draft, base, saved) {
+  if (!saved || typeof saved !== 'object') return saved ?? null;
+  const out = {...saved};
+  for (const key of new Set([...Object.keys(draft || {}), ...Object.keys(base || {})]))
+    if (!same(draft?.[key], base?.[key])) {
+      if (draft && key in draft) out[key] = draft[key];
+      else delete out[key];
+    }
+  return out;
+}
+export function rebaseDraft(draft, saved) {
+  if (same(draft.base, saved)) return draft;
+  draft.colors = rebaseValues(draft.colors, draft.base?.colors, saved.colors);
+  draft.packageSettings = saved.packageSettings == null ? null
+    : rebaseValues(draft.packageSettings, draft.base?.packageSettings, saved.packageSettings);
+  draft.base = structuredClone(saved);
+  return draft;
+}

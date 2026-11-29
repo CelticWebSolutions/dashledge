@@ -1,7 +1,7 @@
 import './helpers/bundled-packages.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {followsColors, placementOverride, placementColors, applyTileColors, writePreview, readPreview, clearPreview, PREVIEW_KEY, HIGHLIGHTS, TEXTS} from '../ui/placement-colors.js';
+import {followsColors, placementOverride, placementColors, applyTileColors, writePreview, readPreview, clearPreview, rebaseDraft, PREVIEW_KEY, HIGHLIGHTS, TEXTS} from '../ui/placement-colors.js';
 import {packageInfo} from '../ui/packages.js';
 import {packageEntry} from '../ui/widget-catalog.js';
 
@@ -86,4 +86,29 @@ test('the curated palettes are valid colors with names', () => {
     assert.deepEqual(placementOverride({accent: value}, general), value === general.accent ? null : {accent: value});
   }
   assert.equal(new Set(HIGHLIGHTS.map(([, v]) => v)).size, HIGHLIGHTS.length, 'no duplicate swatches');
+});
+
+test('a placement draft rebases onto a save made elsewhere instead of reverting it', () => {
+  const saved = {colors: {primary: null, accent: '#c4f38f'}, packageSettings: {units: 'metric', refresh: 30}};
+  const draft = {slot: 's1', kind: 'k', base: structuredClone(saved), ...structuredClone(saved)};
+  // In the editor the user changes the refresh only.
+  draft.packageSettings.refresh = 60;
+  // Meanwhile the Edge's gear saves new units and an accent.
+  const fromGear = {colors: {primary: null, accent: '#7cc4ff'}, packageSettings: {units: 'imperial', refresh: 30}};
+  rebaseDraft(draft, fromGear);
+  assert.deepEqual(draft.packageSettings, {units: 'imperial', refresh: 60}, 'the gear’s units stay; the draft’s refresh stays');
+  assert.deepEqual(draft.colors, {primary: null, accent: '#7cc4ff'}, 'colors the draft never touched follow the save');
+  assert.deepEqual(draft.base, fromGear);
+
+  // An untouched draft simply becomes the new saved values, so it isn't dirty.
+  const idle = {base: structuredClone(saved), ...structuredClone(saved)};
+  rebaseDraft(idle, fromGear);
+  assert.deepEqual({colors: idle.colors, packageSettings: idle.packageSettings}, fromGear);
+
+  // A color the user picked here survives a gear save of settings.
+  const picked = {base: structuredClone(saved), ...structuredClone(saved)};
+  picked.colors.primary = '#e3edf7';
+  rebaseDraft(picked, {...saved, packageSettings: {units: 'imperial', refresh: 30}});
+  assert.equal(picked.colors.primary, '#e3edf7');
+  assert.equal(picked.packageSettings.units, 'imperial');
 });

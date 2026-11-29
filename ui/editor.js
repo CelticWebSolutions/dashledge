@@ -10,7 +10,7 @@ import {catalogGroups,widgetInfo,installed,connectionsFor,defaultSource,useDefau
 import {packageFacts, permissionSummary} from './package-manifest.js';
 import {settingsForm,settingValues} from './package-settings.js';
 import {savedDefaults,defaultValues,differences,setDefaults,applyEverywhere} from './setting-defaults.js';
-import {HIGHLIGHTS,TEXTS,followsColors,placementOverride,writePreview,clearPreview} from './placement-colors.js';
+import {HIGHLIGHTS,TEXTS,followsColors,placementOverride,writePreview,clearPreview,rebaseDraft} from './placement-colors.js';
 import {connectionLabel} from './display-name.js';
 import {guestRows,parseGuests} from './proxmox-guests.js';
 import {general,loadGeneral,updateGeneral,dimensions,onGeneral,defaults as generalDefaults} from './general.js';
@@ -229,11 +229,14 @@ function placementPanel(p,i,s,assign,vertical){
   const colors=followsColors(s.kind,{slack:!!slackWidgets[s.kind],custom,bundled:packageInfo.get(s.kind)});
   const own=custom?.apiVersion===2?custom:packageInfo.get(s.kind),pkg=own?.settings?.length?own:null;
   if(!colors&&!pkg){discardDraft();return box}
+  // What the slot holds now; the draft keeps the snapshot it started from as its base.
+  const savedValues=slot=>({colors:{primary:slot.colors?.primary||null,accent:slot.colors?.accent||null},
+    packageSettings:pkg?settingValues(pkg.settings,slot.packageSettings):null});
   if(placementDraft?.slot!==s.id||placementDraft.kind!==s.kind){
     discardDraft();
-    placementDraft={slot:s.id,kind:s.kind,colors:{primary:s.colors?.primary||null,accent:s.colors?.accent||null},
-      packageSettings:pkg?settingValues(pkg.settings,s.packageSettings):null};
-  }
+    const base=savedValues(s);
+    placementDraft={slot:s.id,kind:s.kind,base:structuredClone(base),...base};
+  }else rebaseDraft(placementDraft,savedValues(s)); // Saved elsewhere since, such as from the Edge's gear.
   const draft=placementDraft,gen=general(),pickers={},last={};
   const values=v=>JSON.stringify([placementOverride(v.colors,gen),pkg?settingValues(pkg.settings,v.packageSettings):null]);
   const dirty=()=>values(draft)!==values(s);
@@ -263,6 +266,9 @@ function placementPanel(p,i,s,assign,vertical){
   const save=()=>{
     // The Mac's color panel may not have reported the last choice yet.
     for(const [key,picker] of Object.entries(pickers))if(last[key]==='custom'&&HEX.test(picker.value))draft.colors[key]=picker.value.toLowerCase();
+    // Keep only this draft's own changes on top of what's stored now.
+    const stored=state().pages.find(v=>v.id===p.id)?.slots.find(v=>v.id===s.id);
+    if(stored?.kind===s.kind)rebaseDraft(draft,savedValues(stored));
     const next={};
     if(colors)next.colors=placementOverride(draft.colors,gen);
     if(pkg)next.packageSettings=settingValues(pkg.settings,draft.packageSettings);
