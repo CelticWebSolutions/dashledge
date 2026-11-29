@@ -436,13 +436,48 @@ async fn start_playback(
     Ok(())
 }
 
+const DEVICES: &str = "https://api.spotify.com/v1/me/player/devices";
+/// How long a freshly opened Spotify app gets to appear as a Connect device.
+const LAUNCH_WAIT: Duration = Duration::from_secs(15);
+
 async fn idle_target(http: &Client, token: &str, saved: &SavedDevice) -> Result<String, String> {
-    let devices = player_request(
-        http.get("https://api.spotify.com/v1/me/player/devices"),
-        token,
-    )
-    .await?;
-    choose_device(&devices, saved, computer_name()).map(str::to_owned)
+    let local = computer_name();
+    let before = player_request(http.get(DEVICES), token).await?;
+    if let Some(id) = preferred_device(&before, saved, local) {
+        return Ok(id.to_owned());
+    }
+    // Neither the saved device nor this Mac is listed: open Spotify here and wait for it.
+    let mut latest = before.clone();
+    if open_spotify().await {
+        let deadline = Instant::now() + LAUNCH_WAIT;
+        while Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(750)).await;
+            latest = player_request(http.get(DEVICES), token).await?;
+            if let Some(id) =
+                preferred_device(&latest, saved, local).or_else(|| new_computer(&before, &latest))
+            {
+                return Ok(id.to_owned());
+            }
+        }
+    }
+    choose_device(&latest, saved, local).map(str::to_owned)
+}
+
+/// Opens Spotify on this Mac in the background. False when it was already running,
+/// isn't installed, or couldn't start, so there is nothing new to wait for.
+async fn open_spotify() -> bool {
+    tauri::async_runtime::spawn_blocking(|| {
+        let run = |cmd: &str, args: &[&str]| {
+            std::process::Command::new(cmd)
+                .args(args)
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        !run("/usr/bin/pgrep", &["-xq", "Spotify"])
+            && run("/usr/bin/open", &["-g", "-a", "Spotify"])
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// This Mac's name as Spotify's desktop app reports it for Connect.
@@ -464,44 +499,70 @@ fn same_name(a: &str, b: &str) -> bool {
     fold(a) == fold(b)
 }
 
-/// Where to start playback when Spotify has no active device: the device the user
-/// picked last, then the Spotify app on this Mac, then the only device available.
-fn choose_device<'a>(
-    devices: &'a Value,
-    saved: &SavedDevice,
-    local: Option<&str>,
-) -> Result<&'a str, String> {
-    let available: Vec<&Value> = devices["devices"]
+fn playable(devices: &Value) -> Vec<&Value> {
+    devices["devices"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|d| d["is_restricted"] != true && d["id"].as_str().is_some_and(|id| !id.is_empty()))
-        .collect();
-    fn name<'v>(d: &&'v Value) -> &'v str {
-        d["name"].as_str().unwrap_or_default()
-    }
-    let found = saved
+        .collect()
+}
+
+fn device_name(device: &Value) -> &str {
+    device["name"].as_str().unwrap_or_default()
+}
+
+/// The device the user picked last, else the Spotify app on this Mac.
+fn preferred_device<'a>(
+    devices: &'a Value,
+    saved: &SavedDevice,
+    local: Option<&str>,
+) -> Option<&'a str> {
+    let available = playable(devices);
+    saved
         .id
         .as_deref()
         .and_then(|id| available.iter().find(|d| d["id"] == id))
         .or_else(|| {
             let wanted = saved.name.as_deref()?;
-            available.iter().find(|d| same_name(name(d), wanted))
+            available.iter().find(|d| same_name(device_name(d), wanted))
         })
         .or_else(|| {
             let mac = local?;
             available
                 .iter()
-                .find(|d| d["type"] == "Computer" && same_name(name(d), mac))
+                .find(|d| d["type"] == "Computer" && same_name(device_name(d), mac))
         })
-        .or_else(|| (available.len() == 1).then(|| &available[0]));
-    match found {
-        Some(device) => Ok(device["id"].as_str().unwrap_or_default()),
-        None if available.is_empty() => Err(
+        .and_then(|d| d["id"].as_str())
+}
+
+/// A computer that joined Connect after Spotify was opened here is this Mac, even when
+/// Spotify names it differently from the macOS computer name.
+fn new_computer<'a>(before: &Value, after: &'a Value) -> Option<&'a str> {
+    let known: Vec<&Value> = playable(before).iter().map(|d| &d["id"]).collect();
+    playable(after)
+        .into_iter()
+        .find(|d| d["type"] == "Computer" && !known.contains(&&d["id"]))
+        .and_then(|d| d["id"].as_str())
+}
+
+/// Where to start playback when Spotify has no active device: the preferred device,
+/// then the only device available.
+fn choose_device<'a>(
+    devices: &'a Value,
+    saved: &SavedDevice,
+    local: Option<&str>,
+) -> Result<&'a str, String> {
+    if let Some(id) = preferred_device(devices, saved, local) {
+        return Ok(id);
+    }
+    match playable(devices)[..] {
+        [only] => Ok(only["id"].as_str().unwrap_or_default()),
+        [] => Err(
             "No Spotify Connect device is available. Open Spotify on this Mac or start a playback device, then try again."
                 .into(),
         ),
-        None => Err(
+        _ => Err(
             "Open Spotify on this Mac or choose a playback device, then try playback again.".into(),
         ),
     }
@@ -775,6 +836,25 @@ mod tests {
                 .unwrap_err()
                 .starts_with("No Spotify Connect device")
         );
+    }
+
+    #[test]
+    fn a_computer_that_joins_after_opening_spotify_is_this_mac() {
+        let before = json!({"devices":[
+            {"id":"den","name":"Den Speaker","type":"Speaker"},
+            {"id":"office","name":"Office iMac","type":"Computer"}
+        ]});
+        let after = json!({"devices":[
+            {"id":"den","name":"Den Speaker","type":"Speaker"},
+            {"id":"office","name":"Office iMac","type":"Computer"},
+            {"id":"phone","name":"Pixel","type":"Smartphone"},
+            {"id":"here","name":"MacBook Pro","type":"Computer"}
+        ]});
+        assert_eq!(new_computer(&before, &after), Some("here"));
+        assert_eq!(new_computer(&before, &before), None);
+        // Another computer already on the account is never mistaken for this Mac.
+        let mac = Some("Alex's MacBook Pro");
+        assert_eq!(preferred_device(&after, &SavedDevice::default(), mac), None);
     }
 
     #[test]
