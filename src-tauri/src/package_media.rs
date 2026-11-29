@@ -6,7 +6,7 @@
 //!
 //! Images live 10 minutes in memory. A view that knows how long an image stays right,
 //! such as a matchup card for tonight's game, passes `keepUntil`: Dashledge then keeps
-//! the image, in memory and on disk, until that moment (at most 48 hours ahead), so the
+//! the image, in memory and on disk, until that moment (at most 8 days ahead), so the
 //! server is asked once however often the view or the app restarts.
 use crate::package_connector::{self, Request, Target};
 use crate::package_manifest::{self, Permission};
@@ -21,8 +21,8 @@ use tauri::Manager;
 
 const CACHE_LIMIT: usize = 64 * 1024 * 1024;
 const CACHE_AGE: Duration = Duration::from_secs(600);
-/// The furthest ahead a view may ask to keep an image.
-const KEEP_LIMIT: Duration = Duration::from_secs(48 * 3600);
+/// The furthest ahead a view may ask to keep an image: a week's fixture plus its day.
+const KEEP_LIMIT: Duration = Duration::from_secs(8 * 24 * 3600);
 /// Disk space for kept images, per package.
 const KEPT_LIMIT: u64 = 64 * 1024 * 1024;
 

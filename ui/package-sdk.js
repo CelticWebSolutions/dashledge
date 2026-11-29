@@ -118,7 +118,7 @@
   // images: an image the manifest's `images` patterns allow, from the connection or a
   // declared host. Resolves with a blob: URL for <img src> or CSS. The same path reuses
   // its URL; `{fresh: true}` fetches again (a camera snapshot) and revokes the old one.
-  // `{keepUntil}` (a Date or epoch milliseconds, at most 48 hours ahead) keeps the image
+  // `{keepUntil}` (a Date or epoch milliseconds, at most 8 days ahead) keeps the image
   // on disk until then, so the server is asked once across reloads and restarts.
   const images = new Map();
   const kept = new Map(); // key → the longest keepUntil sent for it
