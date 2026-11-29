@@ -7,7 +7,7 @@ import {renderGoogle} from './google-desk.js';
 import {renderAppleMusic} from './apple-music.js';
 import {renderSpotify} from './spotify.js';
 import {mountDmd} from './rundmd/player.js';
-import {appendPage,assignWidget,pickWidget} from './page-actions.js';
+import {appendPage,assignWidget,pickWidget,slotsNeedingFix} from './page-actions.js';
 import {renderPageCards,cardKeys} from './page-switcher.js';
 import {general,loadGeneral,onGeneral} from './general.js';
 import {instrumentKinds,renderInstrument} from './instruments.js';
@@ -244,12 +244,18 @@ function mount(){
   for(const key of feeds.keys())if(!usedFeeds.has(key))feeds.delete(key);
 }
 function switchPage(next){activate(next);mount();if($('#picker').open)$('#picker').close()}
+// A bundled widget whose manifest asks for a connection shows nothing until it has one.
+const bundledNeedsSource=slot=>!!packageInfo.get(slot.kind)?.sources&&!widgetSources(slot.kind,slot.source,config.sources).length;
+const fixes=p=>slotsNeedingFix(config,p,bundledNeedsSource);
 // The page selector: one card per page, fitted to the screen.
 let stopFitting=null;
 function renderPages(){
   stopFitting?.();
   $('#page-count').textContent=config.pages.length===1?'1 page':config.pages.length+' pages';
-  stopFitting=renderPageCards($('#page-list'),{config,currentId:page.id,vertical:prefs.vertical,choose:switchPage});
+  const here=fixes(page);
+  $('#picker-note').textContent=here?page.name+' has '+here+(here===1?' tile that needs':' tiles that need')+' a fix. Tap the tile to fix it.':'';
+  $('#picker-settings').setAttribute('aria-label','Edit '+page.name+' on Mac');
+  stopFitting=renderPageCards($('#page-list'),{config,currentId:page.id,vertical:prefs.vertical,choose:switchPage,fixes});
 }
 function openPages(){
   if($('#picker').open)return;
@@ -263,7 +269,8 @@ $('#picker').addEventListener('close',()=>{stopFitting?.();stopFitting=null});
 cardKeys($('#page-list'));
 $('#add-page').onclick=()=>{const latest=state();const added=appendPage(latest);save(latest);switchPage(added)};
 $('#widget-pages').onclick=openPages;
-$('#picker-settings').onclick=()=>invoke('open_settings');
+// Opens Pages & layouts on the Mac at the page the Edge is showing.
+$('#picker-settings').onclick=()=>{$('#picker').close();openSettingsAt({tab:'Layouts',page:page.id}).catch(()=>{})};
 $('#dismiss').onclick=()=>$('#picker').close();
 window.addEventListener('edgepageswipe',({detail:step})=>{
   if(document.querySelector('dialog[open]')||config.pages.length<2)return;

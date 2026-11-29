@@ -8,7 +8,8 @@ const now = 1_800_000_000_000;
 const stored = route => JSON.stringify({at: now - 1000, ...route});
 
 test('a stored route is checked before Settings follows it', () => {
-  assert.deepEqual(readRoute(stored({tab: 'Voice'}), now), {tab: 'Voice', widget: undefined, slot: undefined, connect: false});
+  assert.deepEqual(readRoute(stored({tab: 'Voice'}), now), {tab: 'Voice', widget: undefined, slot: undefined, page: undefined, connect: false});
+  assert.equal(readRoute(stored({page: 'p1'}), now).page, 'p1', 'a page alone is a route');
   assert.equal(readRoute(stored({tab: 'Voice', at: now - 31000}), now), null, 'a route left behind is ignored');
   assert.equal(readRoute(stored({tab: 'Voice', at: now + 5000}), now), null, 'so is one from the future');
   assert.equal(readRoute(stored({tab: 'Secrets'}), now), null, 'an unknown tab leads nowhere');
@@ -43,5 +44,7 @@ test('routes reach a placement, a widget page, the Marketplace or a tab', () => 
   assert.deepEqual(settingsTarget(config, {tab: 'Widget Studio', widget: 'plugin.gone'}), {tab: 'Widget Studio'}, 'a removed widget opens its tab');
   assert.deepEqual(settingsTarget(config, {tab: 'Layouts', slot: 'slot-gone'}), {tab: 'Layouts'}, 'a removed section opens Pages & layouts');
   assert.equal(settingsTarget(config, {slot: 'slot-gone'}), null, 'nowhere to go: Settings opens as usual');
+  assert.deepEqual(settingsTarget(config, {tab: 'Layouts', page: config.pages[0].id}), {tab: 'Layouts', page: config.pages[0].id, index: 0}, 'the Edge picker’s Edit this page');
+  assert.deepEqual(settingsTarget(config, {tab: 'Layouts', page: 'page-gone'}), {tab: 'Layouts'}, 'a removed page opens Pages & layouts');
   assert.equal(settingsTarget(config, null), null);
 });

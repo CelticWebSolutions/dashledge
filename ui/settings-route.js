@@ -11,7 +11,7 @@ const TABS = ['General', 'Layouts', 'Widget Studio', 'Marketplace', 'Voice'];
 const FRESH = 30000;
 const text = value => typeof value === 'string' && value && value.length <= 200 ? value : undefined;
 
-// `route`: {tab, widget, slot, connect}. See settingsTarget for where each one leads.
+// `route`: {tab, widget, slot, page, connect}. See settingsTarget for where each one leads.
 export function openSettingsAt(route) {
   try { localStorage.setItem(ROUTE_KEY, JSON.stringify({...route, at: Date.now()})); } catch {}
   return invoke('open_settings');
@@ -22,8 +22,8 @@ export function readRoute(stored, now = Date.now()) {
   let route;
   try { route = JSON.parse(stored); } catch { return null; }
   if (!route || typeof route !== 'object' || !(now - route.at >= 0 && now - route.at < FRESH)) return null;
-  const out = {tab: TABS.includes(route.tab) ? route.tab : undefined, widget: text(route.widget), slot: text(route.slot), connect: route.connect === true};
-  return out.tab || out.widget || out.slot ? out : null;
+  const out = {tab: TABS.includes(route.tab) ? route.tab : undefined, widget: text(route.widget), slot: text(route.slot), page: text(route.page), connect: route.connect === true};
+  return out.tab || out.widget || out.slot || out.page ? out : null;
 }
 
 export function takeSettingsRoute() {
@@ -36,6 +36,7 @@ export function takeSettingsRoute() {
 // - Marketplace with a widget: that package's Marketplace page.
 // - A widget to connect with no saved connection: its widget page, with the connection form open.
 // - A placement (`slot`): that section in Pages & layouts, where its connection and settings are.
+// - A page: that page in Pages & layouts, its first section selected.
 // - A widget: its widget page. A tab alone: that tab.
 export function settingsTarget(config, route) {
   if (!route) return null;
@@ -45,6 +46,7 @@ export function settingsTarget(config, route) {
   const placement = route.slot ? findSlot(config, route.slot) : null;
   if (placement && !unconnected) return {tab: 'Layouts', page: placement.page, index: placement.index};
   if (known) return {tab: 'Widget Studio', widget: route.widget, connect: unconnected};
+  if (route.page && config.pages.some(page => page.id === route.page)) return {tab: 'Layouts', page: route.page, index: 0};
   return route.tab ? {tab: route.tab} : null;
 }
 
