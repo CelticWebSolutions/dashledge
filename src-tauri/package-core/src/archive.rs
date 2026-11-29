@@ -88,9 +88,36 @@ pub fn extract(bytes: &[u8]) -> Result<(Value, Files), String> {
             return Err(format!("Packages may contain at most {MAX_FILES} files."));
         }
     }
+    distinct_ignoring_case(&files)?;
     let manifest = serde_json::from_slice(files.get("widget.json").ok_or("Missing widget.json")?)
         .map_err(|_| "Invalid widget.json")?;
     Ok((manifest, files))
+}
+
+/// Refuse names that differ only in case, and a file that shares a folder's name that
+/// way. A Mac's disk ignores case, so `view/App.js` and `view/app.js` would land as one
+/// file holding whichever was written last, not the one a reviewer read.
+fn distinct_ignoring_case(files: &Files) -> Result<(), String> {
+    let mut seen: BTreeMap<String, String> = BTreeMap::new();
+    for name in files.keys() {
+        let mut path = String::new();
+        for part in name.split('/') {
+            if !path.is_empty() {
+                path.push('/');
+            }
+            path.push_str(part);
+            match seen.get(&path.to_ascii_lowercase()) {
+                Some(first) if *first != path => {
+                    return Err(format!("“{first}” and “{path}” differ only in capitals. A Mac would keep only one of them."));
+                }
+                Some(_) => {}
+                None => {
+                    seen.insert(path.to_ascii_lowercase(), path.clone());
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Validate an installed package's manifest and check the files it names exist.
@@ -146,6 +173,7 @@ pub fn read_folder(root: &Path) -> Result<(Value, Files), String> {
     }
     let mut files = Files::new();
     walk(root, root, &mut files, &mut 0)?;
+    distinct_ignoring_case(&files)?;
     let raw = serde_json::from_slice(files.get("widget.json").ok_or("The folder has no widget.json.")?)
         .map_err(|e| format!("Invalid widget.json: {e}"))?;
     Ok((raw, files))
@@ -196,5 +224,36 @@ mod tests {
         let (raw, read) = extract(&packed).unwrap();
         assert_eq!(read, files);
         assert_eq!(check(&raw, &read).unwrap().id, "plugin.alice.queue");
+    }
+
+    #[test]
+    fn names_that_differ_only_in_capitals_are_refused() {
+        let base = || {
+            let mut files = Files::new();
+            files.insert("widget.json".into(), br#"{"apiVersion": 2, "id": "plugin.alice.queue", "title": "Queue", "icon": "icon.svg", "view": {"entry": "view/index.html"}}"#.to_vec());
+            files.insert("icon.svg".into(), b"<svg xmlns='http://www.w3.org/2000/svg'/>".to_vec());
+            files.insert("view/index.html".into(), b"<script src='App.js'></script>".to_vec());
+            files
+        };
+        let mut twins = base();
+        twins.insert("view/App.js".into(), b"// reviewed".to_vec());
+        twins.insert("view/app.js".into(), b"// shipped".to_vec());
+        let error = extract(&pack(&twins).unwrap()).unwrap_err();
+        assert!(error.contains("view/App.js") && error.contains("view/app.js"), "{error}");
+
+        // A file named like a folder, and folders that differ only in case.
+        let mut folder = base();
+        folder.insert("View/extra.js".into(), b"".to_vec());
+        assert!(extract(&pack(&folder).unwrap()).is_err());
+        let mut file_and_folder = base();
+        file_and_folder.insert("lib".into(), b"".to_vec());
+        file_and_folder.insert("LIB/x.js".into(), b"".to_vec());
+        assert!(distinct_ignoring_case(&file_and_folder).is_err());
+
+        // Distinct names stay fine, however they're cased.
+        let mut fine = base();
+        fine.insert("view/App.js".into(), b"".to_vec());
+        fine.insert("view/Other.js".into(), b"".to_vec());
+        assert!(extract(&pack(&fine).unwrap()).is_ok());
     }
 }
