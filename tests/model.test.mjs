@@ -75,3 +75,25 @@ test('removing an installed widget clears its placements, retains credentials an
   const legacy={id:'legacy',kind:'json'};config.sources.push(legacy);page.slots[2]={...page.slots[2],kind:'plugin.custom',source:'legacy'};
   assert.ok(connectionsFor(config,'plugin.custom').includes(legacy));assert.ok(!connectionsFor(config,'plugin.another').includes(legacy));
 });
+
+test('pages reorder and duplicate with fresh IDs',async()=>{
+  const {movePage,duplicatePage,split}=await import('../ui/model.js');
+  const config=initial();
+  const [a,b,c]=config.pages;
+  movePage(config,a.id,2);
+  assert.deepEqual(config.pages.slice(0,3).map(p=>p.id),[b.id,c.id,a.id],'a page takes the drop target’s place');
+  movePage(config,a.id,-5);assert.equal(config.pages[0].id,a.id,'clamped to the start');
+  assert.throws(()=>movePage(config,'gone',0));
+
+  split(a,0,'row');a.slots[0].volume='/Volumes/Keep';
+  const copy=duplicatePage(config,a);
+  assert.equal(config.pages[1],copy,'right after the original');
+  assert.equal(copy.name,a.name+' copy');
+  assert.notEqual(copy.id,a.id);
+  assert.deepEqual(copy.slots.map(s=>s.kind),a.slots.map(s=>s.kind));
+  assert.equal(copy.slots[0].volume,'/Volumes/Keep');
+  assert.ok(copy.slots.every((s,i)=>s.id!==a.slots[i].id),'new section IDs');
+  const leaves=JSON.stringify(copy.divisions);
+  assert.ok(copy.slots.every(s=>leaves.includes(s.id))&&!a.slots.some(s=>leaves.includes(s.id)),'the split layout names the copies');
+  assert.equal(duplicatePage(config,a).name,a.name+' copy 2');
+});

@@ -17,7 +17,7 @@ import {icon} from './admin-icons.js';
 import {renderMarketplace,submissionFields} from './marketplace.js';
 import {widgetState,widgetTrust,NEEDS_YOU,ATTENTION} from './widget-state.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
-import {presets,titles,id,resize,split,removeSection,layout,plugin} from './model.js';
+import {presets,titles,id,resize,split,removeSection,layout,plugin,movePage,duplicatePage} from './model.js';
 import {addBundledDmdPage,ensure,state,current,activate,save,invoke,el,button,field,select} from './common.js';
 import {loadPackages,packageInfo,installedPackages} from './packages.js';
 await loadPackages();
@@ -129,6 +129,7 @@ function pageControls(p){
   options.append(row(
     button('Rename',()=>nameDialog('Rename page',p.name,name=>change(()=>p.name=name))),
     button('Move left',()=>move(-1)),button('Move right',()=>move(1)),
+    button('Duplicate',()=>change(()=>{const copy=duplicatePage(config,p);chosen=copy.id;index=0;activate(copy)})),
     button('Delete',()=>{if(config.pages.length===1)return notice('Keep at least one page.');formDialog('Delete '+p.name+'?',[el('p','sub','Undo can restore this page.')],()=>change(()=>{config.pages.splice(config.pages.indexOf(p),1);chosen=config.pages[0].id;index=0;activate(page())}))}),
     ));
   const undoButton=decorated('Undo',()=>{config=JSON.parse(undo.pop());save(config);chosen=page().id;index=0;activate(page());render()},'undo');
@@ -336,12 +337,31 @@ function layouts(){
   const p=page();index=Math.min(index,p.slots.length-1);
   const pages=el('div','page-tabs'),strip=el('div','page-strip');
   strip.setAttribute('role','group');strip.setAttribute('aria-label','Pages');
-  for(const item of config.pages){
-    const active=item.id===p.id;
-    const tab=button(item.name,()=>{chosen=item.id;index=0;activate(item);render()},active?'selected':'');
+  // Each page as a small picture of its layout. Drag to reorder; double-click to rename.
+  const PAGE_TYPE='application/x-dashledge-page';
+  let draggedPage=-1;
+  config.pages.forEach((item,position)=>{
+    const active=item.id===p.id,tab=button('',()=>{chosen=item.id;index=0;activate(item);render()},'page-card'+(active?' selected':''));
+    const mini=el('span','page-mini');mini.setAttribute('aria-hidden','true');
+    for(const s of item.slots)mini.append(el('i',s.kind==='empty'?'':'filled'));
+    layout(mini,item.preset,item.regions,general().vertical);
+    tab.append(mini,el('span','page-name',item.name));
+    tab.title='Double-click to rename. Drag to reorder.';
     if(active)tab.setAttribute('aria-current','page');
+    tab.ondblclick=()=>nameDialog('Rename page',item.name,name=>change(()=>{item.name=name}));
+    tab.draggable=true;
+    // A dropped page takes this one's place: after it when moving right, before it when moving left.
+    tab.ondragstart=e=>{e.dataTransfer.setData(PAGE_TYPE,item.id);e.dataTransfer.effectAllowed='move';draggedPage=position};
+    tab.ondragend=()=>{draggedPage=-1};
+    tab.ondragover=e=>{if(!e.dataTransfer.types.includes(PAGE_TYPE)||draggedPage===position)return;e.preventDefault();tab.classList.add(draggedPage<position?'drop-after':'drop-before')};
+    tab.ondragleave=()=>tab.classList.remove('drop-after','drop-before');
+    tab.ondrop=e=>{
+      tab.classList.remove('drop-after','drop-before');
+      const moved=e.dataTransfer.getData(PAGE_TYPE);if(!moved||moved===item.id)return;
+      e.preventDefault();change(()=>movePage(config,moved,position));
+    };
     pages.append(tab);
-  }
+  });
   const add=button('+ Add page',()=>change(()=>{const next=appendPage(config);chosen=next.id;index=0;activate(next)}),'primary');
   strip.append(pages,add);
   // Edit the page as it is now: the layout may have been reloaded since this was drawn.

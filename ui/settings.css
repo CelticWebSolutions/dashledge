@@ -287,4 +287,11 @@
 .setup-steps li::before {content:counter(step);display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#2b3133;font-size:10.5px;font-weight:700}
 .setup-steps li.done {color:#add78d}.setup-steps li.done::before {content:"✓";background:#2f3d2a}
 .setup-steps li.current {color:var(--fg);border-color:var(--lime)}.setup-steps li.current::before {background:var(--lime);color:#1d2a16}
+/* Pages & layouts: each page as a small picture of its layout. */
+.settings .page-tabs .page-card {display:grid;justify-items:start;gap:5px;min-width:92px;padding:6px 9px}
+.page-mini {display:grid;gap:2px;width:76px;height:21px}
+.page-mini i {background:#39413c;border-radius:2px}.page-mini i.filled {background:#6f8a60}
+.settings .page-tabs .page-card.selected .page-mini i.filled {background:#b4ce9f}
+.page-name {max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
+.settings .page-tabs .page-card.drop-before {box-shadow:-3px 0 0 var(--lime)}.settings .page-tabs .page-card.drop-after {box-shadow:3px 0 0 var(--lime)}
 
