@@ -114,7 +114,7 @@ fn trim(dir: &Path, now: u64) {
     let open: HashSet<PathBuf> = TOKENS.lock().unwrap().values().map(|t| t.file.clone()).collect();
     for (bin, meta, until, size) in files {
         if until > now && total <= PACKAGE_LIMIT { break; }
-        if open.contains(&bin) && until > now { continue; } // playing right now
+        if open.contains(&bin) { continue; } // playing right now, even past its keep
         let _ = std::fs::remove_file(&bin);
         let _ = std::fs::remove_file(&meta);
         total = total.saturating_sub(size);
@@ -355,6 +355,9 @@ mod tests {
         let (status, headers, got) = serve("t1", Some("bytes=10-19"));
         assert_eq!((status, got.as_slice()), (206, &body[10..20]));
         assert!(headers.contains(&("Content-Range", format!("bytes 10-19/{size}"))));
+        for header in [("Content-Type", "video/mp4".to_string()), ("Accept-Ranges", "bytes".to_string()), ("Content-Length", "10".to_string())] {
+            assert!(headers.contains(&header), "{header:?} missing from {headers:?}");
+        }
         let (status, headers, got) = serve("t1", Some("bytes=0-"));
         assert_eq!((status, got.len() as u64), (206, RANGE_LIMIT), "each answer is capped");
         assert!(headers.contains(&("Content-Range", format!("bytes 0-{}/{size}", RANGE_LIMIT - 1))));
@@ -373,14 +376,72 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dashledge-media-trim-{}-{}", std::process::id(), now_ms()));
         std::fs::create_dir_all(&dir).unwrap();
         let now = 1_000_000_000_000;
-        for (name, until) in [("old", now - 1), ("soon", now + 10), ("late", now + 1000)] {
+        for (name, until) in [("old", now - 1), ("playing", now - 1), ("soon", now + 10), ("late", now + 1000)] {
             let c = cached(&dir, name);
             std::fs::write(&c.bin, b"x").unwrap();
             write_meta(&c.meta, until, "video/mp4");
         }
+        TOKENS.lock().unwrap().insert("trim-open".into(), Token { kind: "plugin.x".into(), feed: "f".into(), viewer: "v".into(),
+            file: cached(&dir, "playing").bin, mime: "video/mp4".into(), size: 1, used: Instant::now() });
         trim(&dir, now);
+        TOKENS.lock().unwrap().remove("trim-open");
         assert!(!cached(&dir, "old").bin.exists(), "expired goes");
+        assert!(cached(&dir, "playing").bin.exists(), "a clip a view has open stays, even past its keep");
         assert!(cached(&dir, "soon").bin.exists() && cached(&dir, "late").bin.exists(), "under the limit, kept files stay");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// A one-request HTTP server answering `head` then `body` as one chunk.
+    fn answer(head: &'static str, body: Vec<u8>) -> reqwest::Url {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = reqwest::Url::parse(&format!("http://{}/clips/a.mp4", listener.local_addr().unwrap())).unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0u8; 4096]);
+            let _ = stream.write_all(head.as_bytes());
+            if !body.is_empty() {
+                let _ = stream.write_all(format!("{:x}\r\n", body.len()).as_bytes());
+                let _ = stream.write_all(&body);
+                let _ = stream.write_all(b"\r\n");
+            }
+            let _ = stream.write_all(b"0\r\n\r\n");
+        });
+        url
+    }
+
+    #[test]
+    fn downloads_keep_only_real_clips_from_plain_answers() {
+        let dir = std::env::temp_dir().join(format!("dashledge-media-dl-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let chunked = |kind: &str| -> &'static str {
+            Box::leak(format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nTransfer-Encoding: chunked\r\n\r\n").into_boxed_str())
+        };
+        let get = |url, name: &str| {
+            let dest = dir.join(name);
+            let result = tauri::async_runtime::block_on(download("plugin.x", None, &crate::package_manifest::Auth::None, url, &dest));
+            (result, dest)
+        };
+        let mut mp4 = b"\0\0\0\x18ftypisom\0\0\x02\0isomiso2".to_vec();
+        mp4.extend(std::iter::repeat_n(7u8, 50_000));
+        let (result, dest) = get(answer(chunked("video/mp4"), mp4.clone()), "ok.bin");
+        assert_eq!(result.unwrap(), "video/mp4");
+        assert_eq!(std::fs::read(&dest).unwrap(), mp4, "the file lands whole");
+        assert!(!dest.with_extension("part").exists());
+
+        let (result, dest) = get(answer("HTTP/1.1 302 Found\r\nLocation: https://elsewhere/\r\nContent-Length: 0\r\n\r\n", vec![]), "moved.bin");
+        assert!(result.unwrap_err().contains("redirect"));
+        assert!(!dest.exists());
+        let (result, _) = get(answer(chunked("text/html"), b"<html>nope</html>".to_vec()), "page.bin");
+        assert!(result.unwrap_err().contains("isn’t audio or video"));
+        let (result, dest) = get(answer(chunked("video/mp4"), b"<!doctype html><html>error</html>".to_vec()), "lying.bin");
+        assert!(result.unwrap_err().contains("isn’t a video or audio file"), "the bytes decide, not the type");
+        assert!(!dest.exists() && !dest.with_extension("part").exists(), "a refused file leaves nothing behind");
+        let (result, _) = get(answer(chunked("application/vnd.apple.mpegurl"), b"#EXTM3U\n".to_vec()), "hls.bin");
+        assert!(result.is_err(), "HLS is refused");
+        let (result, _) = get(answer("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 300000000\r\n\r\n", vec![]), "big.bin");
+        assert!(result.unwrap_err().contains("larger than 256"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 }
