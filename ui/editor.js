@@ -1,6 +1,6 @@
-import {slackSettings,takeSlackSetup} from './slack.js';
+import {slackSettings} from './slack.js';
 import {slackWidgets,slackTarget} from './slack-catalog.js';
-import {googleSettings,takeGoogleSetup} from './google-desk.js';
+import {googleSettings} from './google-desk.js';
 import {mountDmd} from './rundmd/player.js';
 import {editWatchlist} from './market-watchlist.js';
 import {marketConnection,marketPicker} from './markets.js';
@@ -15,6 +15,7 @@ import {guestRows,parseGuests} from './proxmox-guests.js';
 import {general,loadGeneral,updateGeneral,dimensions,onGeneral} from './general.js';
 import {icon} from './admin-icons.js';
 import {renderMarketplace,submissionFields,isFirstParty} from './marketplace.js';
+import {ROUTE_KEY,takeSettingsRoute,settingsTarget} from './settings-route.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
 import {presets,titles,id,resize,split,removeSection,layout,plugin} from './model.js';
 import {addBundledDmdPage,ensure,state,current,activate,save,invoke,el,button,field,select} from './common.js';
@@ -1004,10 +1005,22 @@ function syncEditor(){
 }
 window.addEventListener('storage',e=>{if(e.key==='edge-workbench.layout.v1')syncEditor()});
 window.addEventListener('pagehide',clearPreview);
-window.addEventListener('storage',e=>{if(e.key==='edge.google.setup'&&takeGoogleSetup())widgetSettings('googledesk')});
-function openSlackSetup(){if(localStorage.getItem("edge.market.setup")){localStorage.removeItem("edge.market.setup");widgetSettings("markets");return true}const kind=takeSlackSetup();if(kind)widgetSettings(kind);return !!kind}
-window.addEventListener('storage',e=>{if(['edge.market.setup','edge.slack.setup'].includes(e.key))openSlackSetup()});
-if(!openSlackSetup()){if(takeGoogleSetup())widgetSettings('googledesk');else render()}
+// A tile on the Edge asked for the screen that fixes it (see settings-route.js).
+function followRoute(){
+  const route=takeSettingsRoute();if(!route)return false;
+  config=state();
+  const target=settingsTarget(config,route);if(!target)return false;
+  if(target.tab==='Marketplace'){marketState.detail=target.widget||null;go('Marketplace')}
+  else if(target.tab==='Layouts'){chosen=target.page;index=target.index;go('Layouts')}
+  else if(target.widget){
+    widgetSettings(target.widget);
+    if(target.connect&&Object.hasOwn(sourceNames,widgetInfo(config,target.widget)?.feed))sourceForm(target.widget);
+  }
+  else go(target.tab);
+  return true;
+}
+window.addEventListener('storage',e=>{if(e.key===ROUTE_KEY&&e.newValue)followRoute()});
+if(!followRoute())render();
 invoke('plugin:app|version').then(version=>{document.querySelector('#app-version').textContent='Version '+version}).catch(()=>{});
 loadGeneral().then(()=>{if(tab==='General'||tab==='Layouts')render()}).catch(e=>notice(String(e)));
 invoke('display_info').then(d=>{

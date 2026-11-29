@@ -3,6 +3,7 @@ import {titles} from './model.js';
 import {packageInfo,sourceLimit} from './packages.js';
 import {registerFrame} from './package-bridge.js';
 import {hostOf, connectionLabel} from './display-name.js';
+import {openSettingsAt} from './settings-route.js';
 
 // A placement's connections: the one it chose, then the kind's other saved connections
 // (one per address), up to `limit`.
@@ -54,6 +55,17 @@ export function widgetSources(kind, selected, sources) {
       }
       return source.type ? {name, address, gpuGuests, type: source.type} : {name, address, gpuGuests};
     });
+}
+
+// A placement without a connection says what it needs and opens Settings at the fix: the
+// connection form when none is saved yet, else this placement's connection choice.
+function needsConnection(status, message, slot, title, connections) {
+  const saved = connections.some(source => source.kind === slot.kind);
+  message.textContent = saved ? 'Choose which ' + title + ' connection this tile shows.' : 'Connect ' + title + ' to show it here.';
+  const action = button(saved ? 'Choose connection' : 'Connect ' + title, () => {
+    openSettingsAt({widget: slot.kind, slot: slot.id, connect: true}).catch(error => { message.textContent = String(error); });
+  });
+  status.append(action);
 }
 
 export function mountOriginal(box, slot, connections, {native = false, colors = null, openSettings = null} = {}) {
@@ -109,10 +121,7 @@ export function mountOriginal(box, slot, connections, {native = false, colors = 
     }
   }
   if (!info?.sources || sources.length) connect();
-  else {
-    message.textContent = 'Choose a ' + titles[slot.kind] + ' connection in Widget Studio.';
-    status.append(button('Settings', () => invoke('open_settings')));
-  }
+  else needsConnection(status, message, slot, titles[slot.kind], connections);
   const dispose = () => { closed = true; clearTimeout(timer); unregister(); release(feed); };
   // This placement's settings or colours changed: update the live view without reloading it.
   dispose.settings = next => { saved = next; unregister.settings?.(next); };
@@ -133,8 +142,7 @@ export function mountPackage(box, slot, entry, connections, {native = false, ope
   box.replaceChildren(status);
   const source = connections.find(s => s.kind === slot.kind && s.id === slot.source);
   if (entry.sources?.min && !source) {
-    message.textContent = 'Choose a ' + entry.title + ' connection in Widget Studio.';
-    status.append(button('Settings', () => invoke('open_settings')));
+    needsConnection(status, message, slot, entry.title, connections);
     return () => {};
   }
   async function connect() {

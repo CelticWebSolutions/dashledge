@@ -19,6 +19,7 @@ import {syncInstalled} from './widget-catalog.js';
 import {blurFrames,deliverMetrics} from './package-bridge.js';
 import {editPackageSettings,settingValues} from './package-settings.js';
 import {applyTileColors,readPreview,PREVIEW_KEY} from './placement-colors.js';
+import {openSettingsAt} from './settings-route.js';
 const $=s=>document.querySelector(s);
 await loadPackages();
 let config=ensure();
@@ -136,6 +137,7 @@ function renderTile(t){
   if(custom?.disabled){
     const note=el('div','package-disabled');
     note.append(el('strong','',title+' is turned off'),el('p','','The Marketplace pulled this version: '+custom.disabled+' Update or remove it in Settings › Marketplace.'));
+    note.append(button('Open in Marketplace',()=>openSettingsAt({tab:'Marketplace',widget:kind}).catch(e=>{note.querySelector('p').textContent=String(e)})));
     box.replaceChildren(note);return;
   }
   // A widget alone on its page renders at the display's real size if its manifest asks.
@@ -164,7 +166,7 @@ function renderTile(t){
       mount();
     }),'add-widget')];
   }
-  else {const src=config.sources.find(x=>x.id===s.source);nodes=src?remote(t,src,custom):[sub('Add a connection in Widget Studio'),button('Settings',()=>invoke('open_settings'))]}
+  else {const src=config.sources.find(x=>x.id===s.source);nodes=src?remote(t,src,custom):[sub('Connect '+title+' to show it here.'),button('Connect '+title,()=>openSettingsAt({widget:kind,slot:s.id,connect:true}))]}
   if(instrumentKinds.includes(kind)){
     nodes.forEach((node,i)=>{
       const current=box.children[i];
