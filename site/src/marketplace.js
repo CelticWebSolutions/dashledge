@@ -8,6 +8,8 @@ addEventListener('scroll', onScroll, {passive: true}); onScroll();
 
 const all = await listings().catch(() => []);
 const list = $('#mp-list');
+// The build rendered a plain copy of the list into the page; this one replaces it.
+if (all.length) list.replaceChildren();
 
 for (const l of all) {
   const article = document.createElement('article');
@@ -69,7 +71,7 @@ for (const l of all) {
 const filters = $('#filters');
 const cats = [...new Set(all.map(l => l.category).filter(Boolean))].sort();
 const options = [['All', () => true], ['By Dashledge', l => l.firstParty], ['Community', l => !l.firstParty],
-  ...cats.map(c => [c, l => l.category === c])];
+  ...cats.map(c => [c, l => l.category === c])].filter(([, test], i) => i === 0 || (all.some(test) && !all.every(test)));
 options.forEach(([label, test], i) => {
   const b = document.createElement('button');
   b.type = 'button'; b.className = 'chip'; b.role = 'tab'; b.textContent = label;

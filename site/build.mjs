@@ -132,3 +132,82 @@ console.log(`Built ${packages.length} widget packages into ${out}`);
     await writeFile(file, JSON.stringify(listings, null, 2));
   } catch {}
 }
+
+// 6. Search and sharing: JSON-LD on each page, the Marketplace list rendered into its HTML (the
+// script replaces it on load), and a sitemap.
+{
+  const SITE = 'https://dashledge.com';
+  // The released version, as /api/release reports it; left out offline rather than guessed.
+  const version = await fetch('https://api.github.com/repos/dgruhin-hrizn/dashledge/releases/latest',
+    {headers: {'user-agent': 'dashledge.com build', accept: 'application/vnd.github+json'}})
+    .then(r => r.ok ? r.json() : null).then(r => r?.tag_name?.replace(/^v/, '')).catch(() => undefined);
+  const today = new Date().toISOString().slice(0, 10);
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
+  const ld = data => `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`;
+  let listings = [];
+  try { listings = JSON.parse(await readFile(join(out, 'marketplace/listings.json'), 'utf8')); } catch {}
+  // The page's own order (market.js), so the prerender matches what the script shows.
+  const ORDER = [...((await readFile(join(here, 'src/market.js'), 'utf8')).match(/const ORDER = \[([^\]]*)\]/)?.[1] || '')
+    .matchAll(/'([^']+)'/g)].map(m => m[1]);
+  const rank = id => { const i = ORDER.indexOf(id); return i < 0 ? 1e3 : i; };
+  listings.sort((a, b) => rank(a.id) - rank(b.id) || a.title.localeCompare(b.title));
+  const byline = l => l.firstParty ? 'Dashledge' : l.publisher.replace(/-hrizn$/, '');
+
+  const org = {'@type': 'Organization', '@id': SITE + '/#org', name: 'Dashledge', url: SITE + '/',
+    logo: {'@type': 'ImageObject', url: SITE + '/icon-512.png', width: 512, height: 512},
+    sameAs: ['https://github.com/dgruhin-hrizn/dashledge']};
+  const site = {'@type': 'WebSite', '@id': SITE + '/#website', url: SITE + '/', name: 'Dashledge',
+    inLanguage: 'en-US', publisher: {'@id': SITE + '/#org'}};
+  const app = {'@type': 'SoftwareApplication', '@id': SITE + '/#app', name: 'Dashledge',
+    description: 'A touch dashboard for the CORSAIR XENEON EDGE on your Mac: music, live system stats, weather, mail and calendar, your homelab and more, with widgets from the Dashledge Marketplace.',
+    url: SITE + '/', applicationCategory: 'UtilitiesApplication', applicationSubCategory: 'Dashboard',
+    operatingSystem: 'macOS (Apple silicon)', ...(version ? {softwareVersion: version} : {}), downloadUrl: SITE + '/download',
+    installUrl: SITE + '/download', license: 'https://opensource.org/licenses/MIT', isAccessibleForFree: true,
+    image: SITE + '/og.png', screenshot: SITE + '/og.png',
+    offers: {'@type': 'Offer', price: '0', priceCurrency: 'USD', availability: 'https://schema.org/InStock'},
+    publisher: {'@id': SITE + '/#org'}, codeRepository: 'https://github.com/dgruhin-hrizn/dashledge'};
+  const home = {'@type': 'WebPage', '@id': SITE + '/#page', url: SITE + '/', name: 'Dashledge: Touch Dashboard for the CORSAIR XENEON EDGE on Mac',
+    isPartOf: {'@id': SITE + '/#website'}, about: {'@id': SITE + '/#app'}, inLanguage: 'en-US',
+    primaryImageOfPage: {'@type': 'ImageObject', url: SITE + '/og.png', width: 1200, height: 630}};
+  const plugin = l => ({'@type': 'SoftwareApplication', name: l.title, description: l.summary,
+    url: `${SITE}/marketplace#${encodeURIComponent(l.id)}`, applicationCategory: 'UtilitiesApplication',
+    applicationSubCategory: l.category || undefined, operatingSystem: 'macOS', softwareVersion: l.version,
+    image: l.previews?.[0] ? SITE + l.previews[0] : undefined, isAccessibleForFree: true,
+    offers: {'@type': 'Offer', price: '0', priceCurrency: 'USD'},
+    author: l.firstParty ? {'@id': SITE + '/#org'} : {'@type': 'Person', name: byline(l), url: `https://github.com/${l.publisher}`},
+    isPartOf: {'@id': SITE + '/#app'}, ...(l.homepage ? {sameAs: l.homepage} : {})});
+  const market = {'@type': 'CollectionPage', '@id': SITE + '/marketplace#page', url: SITE + '/marketplace',
+    name: 'Dashledge Marketplace: Widgets for the XENEON EDGE', isPartOf: {'@id': SITE + '/#website'}, inLanguage: 'en-US',
+    primaryImageOfPage: {'@type': 'ImageObject', url: SITE + '/og-marketplace.png', width: 1200, height: 630},
+    breadcrumb: {'@type': 'BreadcrumbList', itemListElement: [
+      {'@type': 'ListItem', position: 1, name: 'Dashledge', item: SITE + '/'},
+      {'@type': 'ListItem', position: 2, name: 'Marketplace', item: SITE + '/marketplace'}]},
+    mainEntity: {'@type': 'ItemList', numberOfItems: listings.length,
+      itemListElement: listings.map((l, i) => ({'@type': 'ListItem', position: i + 1, item: plugin(l)}))}};
+
+  const inject = async (file, graph) => {
+    const path = join(out, file);
+    const html = await readFile(path, 'utf8');
+    await writeFile(path, html.replace('<!-- build:jsonld -->', ld({'@context': 'https://schema.org', '@graph': graph})));
+  };
+  await inject('index.html', [org, site, app, home]);
+  await inject('marketplace.html', [org, site, market]);
+
+  // The Marketplace list in the HTML itself, for crawlers and for the first paint.
+  const items = listings.map(l => `<article class="mp-item" id="${esc(l.id)}"><div class="mp-shots"><div class="feature-device"><div class="feature-glass">${
+    l.previews?.[0] ? `<img class="on" src="${esc(l.previews[0])}" alt="${esc(l.title)} on the Edge" width="2560" height="720">` : ''}</div></div></div>` +
+    `<div class="mp-info"><div class="mp-head"><div><h2>${esc(l.title)}</h2><span class="badge${l.firstParty ? ' first' : ''}">by ${esc(byline(l))}</span></div></div>` +
+    `<p class="mp-sum">${esc(l.summary)}</p><p class="mp-how">Install it from <b>Settings › Marketplace</b> in Dashledge.</p>` +
+    (l.homepage ? `<a class="more dark" href="${esc(l.homepage)}">Source and docs</a>` : '') + `</div></article>`).join('');
+  const mp = join(out, 'marketplace.html');
+  await writeFile(mp, (await readFile(mp, 'utf8')).replace('<div class="mp-list" id="mp-list"></div>', `<div class="mp-list" id="mp-list">${items}</div>`));
+
+  await writeFile(join(out, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
+  <url><loc>${SITE}/</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority><image:image><image:loc>${SITE}/og.png</image:loc></image:image></url>
+  <url><loc>${SITE}/marketplace</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority><image:image><image:loc>${SITE}/og-marketplace.png</image:loc></image:image>${
+    listings.flatMap(l => (l.previews || []).slice(0, 1)).map(p => `<image:image><image:loc>${SITE}${esc(p)}</image:loc></image:image>`).join('')}</url>
+</urlset>
+`);
+  console.log(`SEO: JSON-LD on 2 pages, ${listings.length} plugins prerendered, sitemap written (v${version})`);
+}
