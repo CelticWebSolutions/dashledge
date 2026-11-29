@@ -19,6 +19,7 @@ import {renderMarketplace,submissionFields} from './marketplace.js';
 import {widgetState,widgetTrust,NEEDS_YOU,ATTENTION} from './widget-state.js';
 import {serverGroups,serverHealth,MAC_ACCESS,accessState,accessValue} from './connections-view.js';
 import {needsYou,overviewCounts} from './overview.js';
+import {TOUCH_TEST_KEY,TOUCH_RESULT_KEY,requestTest,describe as describeTap} from './touch-test.js';
 import {ROUTE_KEY,takeSettingsRoute,settingsTarget} from './settings-route.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
 import {presets,titles,id,resize,resizePlan,resizeMoving,freeSections,split,removeSection,layout,plugin,movePage,duplicatePage} from './model.js';
@@ -1202,6 +1203,16 @@ function overviewTab(){
   const poll=setInterval(()=>refreshSignals().catch(()=>{}),5000);
   cleanupTab=()=>clearInterval(poll);
 }
+// The touch test's last answer, kept while Settings is open.
+let touchTestState={pending:null,result:null,line:null};
+window.addEventListener('storage',e=>{
+  if(e.key!==TOUCH_RESULT_KEY||!e.newValue)return;
+  try{
+    const result=JSON.parse(e.newValue);if(result.id!==touchTestState.pending)return;
+    touchTestState.result=result;
+    if(touchTestState.line?.isConnected)touchTestState.line.textContent=describeTap(result);
+  }catch{}
+});
 // Display & touch: whether Dashledge uses the Edge, which display, its orientation, and
 // direct touch with its macOS permission. The floating window preview works either way.
 function displayTab(){
@@ -1210,9 +1221,16 @@ function displayTab(){
   const preview=panel('Window preview',el('p','sub','A floating 32:9 window on this Mac. It works whether the Edge is on or off, so you can try pages without the display.'),previewButton());
   const status=el('small','sub'),retry=button('Retry',async()=>{try{await invoke('retry_touch');refresh()}catch(e){notice(String(e))}});
   status.setAttribute('role','status');
+  // Touch test: a circle on the Edge, and where the first tap landed.
+  const tapLine=el('small','sub tap-result',describeTap(touchTestState.result));tapLine.setAttribute('role','status');
+  const tryTouch=button('Test touch',()=>{
+    const request=requestTest();touchTestState={pending:request.id,result:null,line:tapLine};
+    localStorage.setItem(TOUCH_TEST_KEY,JSON.stringify(request));tapLine.textContent='Tap the circle on the Edge.';
+  });
+  touchTestState.line=tapLine;
   const permission=el('div','access-row touch-permission');
   touch.append(settingRow('Direct touch · taps go to Dashledge and your Mac’s pointer stays where it is',preference('directTouch','checkbox')),
-    row(status,retry),permission);
+    row(status,retry),permission,row(tryTouch,tapLine));
   const p=general(),orient=el('div','segments');
   for(const [name,v] of [['Horizontal',false],['Vertical',true]]){
     const b=button(name,()=>{updateGeneral({vertical:v}).catch(e=>notice(String(e)));render()},p.vertical===v?'selected':'');
@@ -1225,6 +1243,8 @@ function displayTab(){
     const prefs=general();
     const [text]=touchState(d,prefs);status.textContent=d.touch?.state==='failed'&&d.enabled&&prefs.directTouch?d.touch.detail||text:text;
     retry.disabled=!d.enabled||!prefs.directTouch;
+    tryTouch.disabled=!d.enabled||!d.connected||!prefs.directTouch;
+    tryTouch.title=tryTouch.disabled?'Turn on Show on the Edge and direct touch first.':'';
     paintDevice(d);
     const value=accessValue(signals.access||{},'inputMonitoring'),state=accessState(value,'inputMonitoring');
     const open=button('Open',()=>invoke('open_privacy',{pane:'inputMonitoring'}).catch(e=>notice(String(e))),state.fix?'primary':'');
