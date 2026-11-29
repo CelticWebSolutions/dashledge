@@ -1204,22 +1204,23 @@ function overviewTab(){
   const hosts=serverGroups(config),links=hosts.reduce((n,g)=>n+g.connections.length,0);
   const permissions=MAC_ACCESS.filter(item=>!item.kinds||item.kinds.some(k=>installed(config,k)));
   const reachLines=el('div','reach-lines');
+  // `alpaca` is true, false, or null while it can't be checked (a locked vault).
   const drawReach=alpaca=>{
     const accounts=[];
     if(Object.keys(slackWidgets).some(k=>installed(config,k)))accounts.push(!!slackAccount());
     if(installed(config,'markets'))accounts.push(alpaca);
     if(installed(config,'googledesk'))accounts.push(true);
-    const linked=accounts.filter(Boolean).length;
+    const linked=accounts.filter(a=>a===true).length,unknown=accounts.filter(a=>a===null).length;
     const answers=permissions.map(item=>signals.access?accessValue(signals.access,item.key):undefined);
     const allowed=answers.filter(a=>a==='allowed').length,off=answers.filter(a=>a==='denied').length,later=answers.length-allowed-off;
     const access=!signals.access?'Checking Mac access':[allowed+' allowed',off?off+' off':'',later?later+' not checked yet':''].filter(Boolean).join(' · ');
     reachLines.replaceChildren(
       el('p','sub',hosts.length+(hosts.length===1?' server':' servers')+' · '+links+(links===1?' connection':' connections')),
-      el('p','sub',accounts.length?linked+' of '+accounts.length+' shared accounts connected':'No shared accounts'),
+      el('p','sub',accounts.length?linked+' of '+accounts.length+' shared accounts connected'+(unknown?' · '+unknown+' not checked':''):'No shared accounts'),
       el('p','sub','Mac access: '+access));
   };
-  drawReach(false);
-  if(installed(config,'markets'))invoke('markets_status').then(on=>{if(reachLines.isConnected)drawReach(on===true)}).catch(()=>{});
+  drawReach(installed(config,'markets')?null:false);
+  if(installed(config,'markets'))invoke('markets_status').then(state=>{if(reachLines.isConnected)drawReach(state==='connected')},()=>{});
   const reach=panel('Connections',reachLines,button('Open Connections',()=>go('Connections')));
   const grid=el('div','general-grid');grid.append(actions,reach);main.append(grid);
   const poll=setInterval(()=>refreshSignals().catch(()=>{}),5000);

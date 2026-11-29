@@ -35,7 +35,7 @@ export function marketConnection(){
     wrap.replaceChildren(el('p','account-status ok','Connected to Alpaca IEX'),actions,other,message);
   }
   wrap.append(el('p','sub','Checking…'));
-  invoke('markets_status').then(on=>draw(on===true),()=>draw(false));
+  invoke('markets_status').then(state=>draw(state==='connected'),e=>draw(false,'Couldn’t check the saved Alpaca keys: '+e));
   return wrap;
 }
 

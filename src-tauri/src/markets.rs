@@ -13,13 +13,16 @@ pub fn credentials() -> Result<Value, String> {
     serde_json::from_str(&raw).map_err(|_| "Reconnect Alpaca in Settings › Connections.".into())
 }
 
-/// Whether Alpaca keys are saved, for Settings to show. The keys stay in the vault.
+/// Whether Alpaca keys are saved, for Settings to show: "connected" or "none". The keys
+/// stay in the vault. A locked or unreadable vault is an error, so Settings says it
+/// couldn't check instead of showing a connected account as disconnected.
 #[tauri::command]
-pub fn markets_status(window: tauri::WebviewWindow) -> Result<bool, String> {
+pub fn markets_status(window: tauri::WebviewWindow) -> Result<String, String> {
     if window.label() != "settings" {
         return Err("Open Settings.".into());
     }
-    Ok(credentials().is_ok())
+    let saved = crate::vault::get("alpaca", &store())?.key.is_some_and(|key| !key.is_empty());
+    Ok(if saved { "connected" } else { "none" }.into())
 }
 
 #[tauri::command]
