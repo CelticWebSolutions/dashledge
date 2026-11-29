@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// One thing a package may do. `kind` is one of `connections`, `auth`, `connectionType`,
-/// `data`, `action`, `connector`, `host`, `command`, `collector`, `image`, `stream` or
-/// `permission`.
+/// `data`, `action`, `connector`, `host`, `command`, `collector`, `image`, `media`,
+/// `stream` or `permission`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Grant {
     pub kind: String,
@@ -61,6 +61,9 @@ pub fn grants(manifest: &Manifest) -> BTreeSet<Grant> {
     for pattern in &manifest.images {
         out.insert(grant("image", pattern.clone()));
     }
+    for pattern in &manifest.media {
+        out.insert(grant("media", pattern.clone()));
+    }
     for stream in &manifest.streams {
         // A WebSocket keeps its original form, so existing grants still match.
         let transport = if stream.transport == crate::manifest::Transport::Http { " (http)" } else { "" };
@@ -111,14 +114,15 @@ mod tests {
             "actions": [{"id": "pause", "method": "POST", "path": "api/pause"}],
             "connector": {"entry": "connector.js", "hosts": ["https://api.example.com"], "commands": ["search"]},
             "images": ["api/cover/*.jpg"],
+            "media": ["api/clips/*.mp4"],
             "streams": [{"id": "live", "path": "api/ws"}, {"id": "tv", "path": "proxy/{channel}", "transport": "http"}],
-            "permissions": ["images", "stream", "keyboard"]
+            "permissions": ["images", "media", "stream", "keyboard"]
         }));
         let added: Vec<_> = added_grants(&old, &new).into_iter().map(|g| format!("{}={}", g.kind, g.value)).collect();
         for expected in [
             "connections=2", "auth=bearer", "connectionType=nzbget", "auth=nzbget: basic", "action=POST api/pause",
-            "connector=", "host=https://api.example.com", "command=search", "image=api/cover/*.jpg",
-            "stream=live api/ws", "stream=tv proxy/{channel} (http)", "permission=images", "permission=stream", "permission=keyboard",
+            "connector=", "host=https://api.example.com", "command=search", "image=api/cover/*.jpg", "media=api/clips/*.mp4",
+            "stream=live api/ws", "stream=tv proxy/{channel} (http)", "permission=images", "permission=media", "permission=stream", "permission=keyboard",
         ] {
             assert!(added.contains(&expected.to_string()), "{expected} missing from {added:?}");
         }
