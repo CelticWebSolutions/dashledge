@@ -115,12 +115,12 @@ These rules come from security reviews of Dashledge. A plugin is untrusted code:
 
 ### Checks before a commit and a merge
 
-- **Hooks:** `npm ci` turns on the hooks in `.githooks/`.
+- **Hooks:** the hooks in `.githooks/` are opt-in. Turn them on with `npm run hooks`; maintainers and agents working here always do.
   - **`pre-commit`** runs the JavaScript tests, plus the `package-core` tests and checker build when those change.
   - **`commit-msg`** runs the rules check on the staged change.
   - **`pre-push`** runs `npm test` when Rust changed.
   - Never skip them with `--no-verify`. Fix the finding, or opt out with a reason.
-- **Opting out:** `// rules-allow: <rule> <reason>` on the line, or the line above it, opts out of one line rule. A `Rules-Allow: <rule> <reason>` trailer in a commit message opts out of a whole-change rule. The reviewer judges the reason.
+- **Errors and warnings:** a line rule fails the check. `// rules-allow: <rule> <reason>` on the line, or the line above it, opts out of one, and the reviewer judges the reason. Rules about the whole change only warn: `bridge-tests`, `boundary-tests`, `docs-with-rules` and `guard-removed`. They show as annotations on the pull request for the reviewer to weigh. A `Rules-Allow: <rule> <reason>` commit trailer silences one.
 - **CI:** every pull request runs **Tests and rules** (`.github/workflows/ci.yml`): the rules check and `npm test` on macOS. **PR title, summary and type** runs too. Both must pass before the maintainer merges.
 - **Reviewing a widget or plugin change:** try it as a hostile package would.
   - Echo the credential back from the server.

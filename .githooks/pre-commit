@@ -1,5 +1,5 @@
 #!/bin/sh
-# Quick checks before each commit. `npm ci` turns these hooks on (core.hooksPath).
+# Quick checks before each commit. The hooks are opt-in: `npm run hooks` turns them on.
 # CI runs the full suite and the rules check on every pull request, so a commit that
 # skips this still has to pass there.
 set -e

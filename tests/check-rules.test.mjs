@@ -81,6 +81,18 @@ test('boundary changes need tests, package rule changes need docs, plugins stay 
   assert.deepEqual(rules(diff('widgets/packages/frigate/widget.json', [], ['  "id": "plugin.dashledge.frigate",'])), ['no-plugin-here']);
 });
 
+test('whole-change rules and removed guards only warn; the reviewer judges them', () => {
+  const levels = text => check(parseDiff(text)).map(f => [f.rule, f.level]);
+  assert.deepEqual(levels(diff('src-tauri/src/package_connector.rs', [], ['    let x = 1;'])), [['boundary-tests', 'warn']]);
+  assert.deepEqual(levels(diff('ui/package-bridge.js', [], ['  // a comment'])), [['bridge-tests', 'warn']]);
+  assert.deepEqual(levels(diff('src-tauri/package-core/src/manifest.rs', [], ['    #[test]'])), [['docs-with-rules', 'warn']]);
+  assert.deepEqual(levels(diff('ui/package-bridge.js', ['if (!onScreen(entry)) return;'], ['return;']).concat('\n', diff('tests/a.test.mjs', [], ['x']))),
+    [['guard-removed', 'warn']]);
+  // Building a plugin here, and the line rules, still fail.
+  assert.deepEqual(levels(diff('widgets/packages/x/widget.json', [], ['  "id": "plugin.dashledge.x",'])), [['no-plugin-here', 'error']]);
+  assert.deepEqual(levels(diff('ui/slack.js', [], ['row.innerHTML = text;'])), [['html-sink', 'error']]);
+});
+
 test('bundled files that differ only in case are found', () => {
   assert.deepEqual(caseCollisions(['widgets/a/App.js', 'widgets/a/app.js', 'widgets/a/b.js']), [['widgets/a/App.js', 'widgets/a/app.js']]);
   assert.deepEqual(caseCollisions(['widgets/a/x.js', 'widgets/b/x.js']), []);
