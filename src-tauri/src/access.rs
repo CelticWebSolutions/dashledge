@@ -91,7 +91,18 @@ mod tests {
 
     #[test]
     fn reading_mac_access_never_asks_and_answers_every_item() {
-        let answer = native().expect("native answer");
+        // macOS answers the Automation checks through a service that can leave a
+        // process without a window session (a terminal, an agent, a git hook)
+        // waiting forever. Give it a while, then skip instead of hanging the suite.
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let _ = tx.send(native());
+        });
+        let Ok(answer) = rx.recv_timeout(std::time::Duration::from_secs(15)) else {
+            eprintln!("skipped: macOS didn't answer the Privacy & Security checks within 15 s from this process");
+            return;
+        };
+        let answer = answer.expect("native answer");
         for key in ["photos", "calendars", "reminders"] {
             let state = answer[key].as_str().unwrap_or_default();
             assert!(["allowed", "denied", "notAsked"].contains(&state), "{key}: {state}");
