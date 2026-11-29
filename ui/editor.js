@@ -400,37 +400,83 @@ function choosePreset(p,key){
   },'Apply layout');
   dialog.classList.add('preset-dialog');
 }
+// Pages & layouts' page picker: one row with the current page, a menu of every page, and Add page.
+// The menu stays open across redraws (reordering, renaming) until a page is chosen or it is dismissed.
+let pageMenuOpen=false,pageQuery='';
+function pageStrip(p){
+  const strip=el('div','page-strip'),position=config.pages.indexOf(p);
+  const choose=item=>{pageMenuOpen=false;pageQuery='';chosen=item.id;index=0;activate(item);render()};
+  const kinds=item=>[...new Set(item.slots.map(s=>s.kind).filter(k=>k!=='empty'))];
+  const widgetIcons=item=>{const box=el('span','page-widgets');box.setAttribute('aria-hidden','true');const list=kinds(item);for(const k of list.slice(0,5))box.append(tag(k));if(list.length>5)box.append(el('span','page-more','+'+(list.length-5)));return box};
+  const widgetNames=item=>kinds(item).map(k=>titles[k]||widgetInfo(config,k)?.title||k);
+  const picker=el('div','page-picker'+(pageMenuOpen?' open':''));
+  const toggle=button('',()=>{pageMenuOpen=!pageMenuOpen;if(!pageMenuOpen)pageQuery='';render()},'page-picker-toggle');
+  toggle.append(el('span','page-number',String(position+1)),el('span','page-name',p.name),widgetIcons(p),icon('chevron'));
+  toggle.setAttribute('aria-haspopup','listbox');toggle.setAttribute('aria-expanded',String(pageMenuOpen));
+  toggle.setAttribute('aria-label','Page '+(position+1)+' of '+config.pages.length+': '+p.name+'. Choose page');
+  const step=delta=>{const next=config.pages[(position+delta+config.pages.length)%config.pages.length];choose(next)};
+  const prev=button('‹',()=>step(-1),'page-step'),next=button('›',()=>step(1),'page-step');
+  prev.setAttribute('aria-label','Previous page');next.setAttribute('aria-label','Next page');prev.title='Previous page';next.title='Next page';
+  const count=el('span','page-count',config.pages.length+' pages');
+  picker.append(toggle);
+  if(pageMenuOpen){
+    const menu=el('div','page-menu'),search=input(pageQuery),list=el('div','page-menu-list');
+    search.type='search';search.placeholder='Filter pages or widgets';search.setAttribute('aria-label','Filter pages');
+    const searchBox=el('div','search-box');searchBox.append(icon('find'),search);
+    list.setAttribute('role','listbox');list.setAttribute('aria-label','Pages');
+    const PAGE_TYPE='application/x-dashledge-page';
+    let draggedPage=-1;
+    const fill=()=>{
+      const query=pageQuery.trim().toLowerCase();
+      const rows=[];
+      config.pages.forEach((item,at)=>{
+        const names=widgetNames(item);
+        if(query&&!item.name.toLowerCase().includes(query)&&!names.some(n=>n.toLowerCase().includes(query)))return;
+        const active=item.id===p.id,option=button('',()=>choose(item),'page-option'+(active?' selected':''));
+        option.setAttribute('role','option');option.setAttribute('aria-selected',String(active));
+        if(active)option.setAttribute('aria-current','page');
+        option.append(el('span','page-number',String(at+1)),el('span','page-name',item.name),widgetIcons(item));
+        option.title=(names.length?names.join(', '):'No widgets')+'\nDouble-click to rename'+(query?'':'. Drag to reorder.');
+        option.ondblclick=e=>{e.preventDefault();nameDialog('Rename page',item.name,name=>change(()=>{item.name=name}))};
+        // Reordering a filtered list would be ambiguous, so only the full list drags.
+        if(!query){
+          option.draggable=true;
+          option.ondragstart=e=>{e.dataTransfer.setData(PAGE_TYPE,item.id);e.dataTransfer.effectAllowed='move';draggedPage=at};
+          option.ondragend=()=>{draggedPage=-1};
+          option.ondragover=e=>{if(!e.dataTransfer.types.includes(PAGE_TYPE)||draggedPage===at)return;e.preventDefault();option.classList.add(draggedPage<at?'drop-after':'drop-before')};
+          option.ondragleave=()=>option.classList.remove('drop-after','drop-before');
+          option.ondrop=e=>{
+            option.classList.remove('drop-after','drop-before');
+            const moved=e.dataTransfer.getData(PAGE_TYPE);if(!moved||moved===item.id)return;
+            e.preventDefault();change(()=>movePage(config,moved,at));
+          };
+        }
+        rows.push(option);
+      });
+      list.replaceChildren(...(rows.length?rows:[el('p','sub page-empty','No pages match')]));
+    };
+    search.oninput=()=>{pageQuery=search.value;fill()};
+    const options=()=>[...list.querySelectorAll('.page-option')];
+    menu.onkeydown=e=>{
+      const all=options(),at=all.indexOf(document.activeElement);
+      if(e.key==='Escape'){e.preventDefault();pageMenuOpen=false;pageQuery='';render();main.querySelector('.page-picker-toggle')?.focus();return}
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const n=e.key==='ArrowDown'?(at<0?0:Math.min(at+1,all.length-1)):(at<=0?-1:at-1);if(n<0)search.focus();else all[n]?.focus();return}
+      if(e.key==='Enter'&&document.activeElement===search){e.preventDefault();all[0]?.click()}
+    };
+    fill();
+    menu.append(searchBox,list,el('p','sub page-menu-hint','Double-click to rename · drag to reorder'));
+    picker.append(menu);
+    // A click anywhere else closes the menu.
+    const outside=e=>{if(!picker.isConnected){document.removeEventListener('pointerdown',outside,true);return}if(!picker.contains(e.target)){document.removeEventListener('pointerdown',outside,true);if(pageMenuOpen){pageMenuOpen=false;pageQuery='';render()}}};
+    document.addEventListener('pointerdown',outside,true);
+  }
+  const add=button('+ Add page',()=>{pageMenuOpen=false;pageQuery='';change(()=>{const next=appendPage(config);chosen=next.id;index=0;activate(next)})},'primary');
+  strip.append(picker,prev,next,count,add);
+  return strip;
+}
 function layouts(){
   const p=page();index=Math.min(index,p.slots.length-1);
-  const pages=el('div','page-tabs'),strip=el('div','page-strip');
-  strip.setAttribute('role','group');strip.setAttribute('aria-label','Pages');
-  // Each page as a small picture of its layout. Drag to reorder; double-click to rename.
-  const PAGE_TYPE='application/x-dashledge-page';
-  let draggedPage=-1;
-  config.pages.forEach((item,position)=>{
-    const active=item.id===p.id,tab=button('',()=>{chosen=item.id;index=0;activate(item);render()},'page-card'+(active?' selected':''));
-    const mini=el('span','page-mini');mini.setAttribute('aria-hidden','true');
-    for(const s of item.slots)mini.append(el('i',s.kind==='empty'?'':'filled'));
-    layout(mini,item.preset,item.regions,general().vertical);
-    tab.append(mini,el('span','page-name',item.name));
-    tab.title='Double-click to rename. Drag to reorder.';
-    if(active)tab.setAttribute('aria-current','page');
-    tab.ondblclick=()=>nameDialog('Rename page',item.name,name=>change(()=>{item.name=name}));
-    tab.draggable=true;
-    // A dropped page takes this one's place: after it when moving right, before it when moving left.
-    tab.ondragstart=e=>{e.dataTransfer.setData(PAGE_TYPE,item.id);e.dataTransfer.effectAllowed='move';draggedPage=position};
-    tab.ondragend=()=>{draggedPage=-1};
-    tab.ondragover=e=>{if(!e.dataTransfer.types.includes(PAGE_TYPE)||draggedPage===position)return;e.preventDefault();tab.classList.add(draggedPage<position?'drop-after':'drop-before')};
-    tab.ondragleave=()=>tab.classList.remove('drop-after','drop-before');
-    tab.ondrop=e=>{
-      tab.classList.remove('drop-after','drop-before');
-      const moved=e.dataTransfer.getData(PAGE_TYPE);if(!moved||moved===item.id)return;
-      e.preventDefault();change(()=>movePage(config,moved,position));
-    };
-    pages.append(tab);
-  });
-  const add=button('+ Add page',()=>change(()=>{const next=appendPage(config);chosen=next.id;index=0;activate(next)}),'primary');
-  strip.append(pages,add);
+  const strip=pageStrip(p);
   // Edit the page as it is now: the layout may have been reloaded since this was drawn.
   const live=()=>config.pages.find(v=>v.id===p.id)||p;
   const assign=(i,kind)=>{
@@ -498,7 +544,8 @@ function layouts(){
   // The stage may have survived the redraw (see render()); keep it in place, never move it.
   if(st.panel.isConnected)main.insertBefore(strip,st.panel);else main.append(strip,st.panel);
   main.append(work);
-  pages.querySelector('[aria-current]')?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+  strip.querySelector('.page-menu [aria-current]')?.scrollIntoView?.({block:'nearest'});
+  if(pageMenuOpen)strip.querySelector('.page-menu input')?.focus();
 }
 const sourceHelp={
   json:['JSON endpoint','https://service.example/status','Optional bearer token']

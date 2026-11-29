@@ -28,11 +28,7 @@
 .settings main {padding:clamp(18px,2.2vw,34px);scrollbar-gutter:stable}
 .admin-heading {display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 16px}
 .settings .admin-heading h1 {font-size:clamp(24px,2.4vw,34px);line-height:1.1;letter-spacing:-.045em;margin:0}
-.settings .row {margin:0;gap:7px}.settings .page-strip {align-items:flex-start;flex-wrap:nowrap;gap:10px;padding:.2rem 0 1rem;border:0;margin-bottom:3px}
-/* Every page shows: the strip wraps instead of scrolling behind a hidden scrollbar. */
-.settings .page-tabs {gap:4px;flex:1;flex-wrap:wrap;overflow:visible}
-.settings .page-tabs button {border-color:transparent;background:transparent;color:#abb7ae;min-height:36px}
-.settings .page-tabs button.selected {border-color:#485348;background:#2a322c;color:#ddedd5}
+.settings .row {margin:0;gap:7px}.settings .page-strip {align-items:center;flex-wrap:nowrap;gap:6px;padding:0 0 14px;border:0}
 .settings .page-strip>.primary {min-height:36px;margin-left:auto}
 /* The page card and the panels under it keep apart, like every other stack of panels. */
 .settings .editor-stage {margin-bottom:14px}
@@ -301,12 +297,30 @@
 .setup-steps li.done {color:#add78d}.setup-steps li.done::before {content:"✓";background:#2f3d2a}
 .setup-steps li.current {color:var(--fg);border-color:var(--lime)}.setup-steps li.current::before {background:var(--lime);color:#1d2a16}
 /* Pages & layouts: each page as a small picture of its layout. */
-.settings .page-tabs .page-card {display:grid;justify-items:start;gap:5px;min-width:92px;padding:6px 9px}
-.page-mini {display:grid;gap:2px;width:76px;height:21px}
-.page-mini i {background:#39413c;border-radius:2px}.page-mini i.filled {background:#6f8a60}
-.settings .page-tabs .page-card.selected .page-mini i.filled {background:#b4ce9f}
-.page-name {max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
-.settings .page-tabs .page-card.drop-before {box-shadow:-3px 0 0 var(--lime)}.settings .page-tabs .page-card.drop-after {box-shadow:3px 0 0 var(--lime)}
+/* The page picker: the current page, and a menu listing every page with the widgets on it. */
+.page-picker {position:relative;min-width:0;flex:0 1 auto}
+.settings .page-picker-toggle {display:flex;align-items:center;gap:9px;min-height:40px;max-width:min(560px,100%);padding:4px 10px 4px 5px;background:#232a26;border-color:#3b453e;color:#e4eedf;text-align:left}
+.settings .page-picker.open .page-picker-toggle {border-color:var(--lime)}
+.page-picker-toggle .page-name {font-size:14px;font-weight:600}
+.page-picker-toggle>.admin-icon {width:16px;height:16px;flex:none;color:var(--sub);transition:transform .12s}
+.page-picker.open .page-picker-toggle>.admin-icon {transform:rotate(180deg)}
+.page-number {flex:none;min-width:26px;height:26px;padding:0 5px;display:grid;place-items:center;border-radius:6px;background:#ffffff12;color:var(--sub);font-size:11.5px;font-weight:650;font-variant-numeric:tabular-nums}
+.page-picker-toggle .page-number,.page-option.selected .page-number {background:var(--lime);color:#101317}
+.page-name {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.page-widgets {display:flex;align-items:center;gap:3px;flex:none;margin-left:auto}
+.page-widgets .kind-icon {width:22px;height:22px;border-radius:5px}.page-widgets .kind-icon .admin-icon {width:14px;height:14px}
+.page-more {font-size:11px;color:var(--sub);padding-left:2px;font-variant-numeric:tabular-nums}
+.settings .page-step {min-width:36px;min-height:40px;padding:0;font-size:18px;color:var(--sub)}
+.page-count {color:var(--sub);font-size:12px;white-space:nowrap;padding:0 4px;font-variant-numeric:tabular-nums}
+.settings .page-strip>.primary {min-height:40px;margin-left:auto;flex:none}
+.page-menu {position:absolute;left:0;top:calc(100% + 5px);z-index:20;width:min(440px,calc(100vw - 60px));display:grid;gap:6px;padding:8px;background:#232928;border:1px solid var(--border);border-radius:11px;box-shadow:0 16px 36px #0008}
+.page-menu .search-box {margin:0}
+.page-menu-list {display:grid;gap:2px;max-height:min(420px,60vh);overflow-y:auto;overscroll-behavior:contain}
+.settings .page-option {display:flex;align-items:center;gap:9px;min-height:38px;padding:5px 8px 5px 5px;border:0;border-radius:7px;background:transparent;color:#c9d4cb;text-align:left}
+.settings .page-option:hover,.settings .page-option:focus-visible {background:#323a38}
+.settings .page-option.selected {background:#2c3a2e;color:#e8f3e1}
+.settings .page-option.drop-before {box-shadow:inset 0 3px 0 var(--lime)}.settings .page-option.drop-after {box-shadow:inset 0 -3px 0 var(--lime)}
+.page-menu-hint,.page-empty {margin:2px 4px;font-size:11px}
 /* Which placements an editor changes: this one, every one, or every new one. */
 .scope-tag {display:inline-flex;align-items:center;margin-left:8px;padding:3px 6px;border:1px solid var(--border);border-radius:4px;font:600 9.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--sub);vertical-align:middle}
 .scope-tag.here {margin-left:0;color:var(--lime);border-color:#4a5e3e}
