@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashledge</title>
+  <!-- The app's Edge shell (ui/edge.html) for the website: it fits the dashboard the same
+       way, a 1920 × 540 canvas scaled up for split pages and the real panel size for
+       full-screen widgets, but leaves out the hardware touch mapping. -->
+  <link rel="stylesheet" href="preview.css">
+  <link rel="stylesheet" href="scrollbars.css">
+  <script>window.__TAURI__ = window.parent.__TAURI__;</script>
+</head>
+<body class="edge-output">
+  <main class="preview-screen"><iframe class="preview" title="Edge dashboard" src="index.html"></iframe></main>
+  <script type="module">
+    import {fitDashboard, loadGeneral} from './general.js';
+    const screen = document.querySelector('.preview-screen');
+    fitDashboard(screen, screen.firstElementChild, true);
+    loadGeneral().catch(() => {});
+  </script>
+</body>
+</html>
