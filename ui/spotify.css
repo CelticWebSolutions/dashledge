@@ -286,6 +286,7 @@
 .sp-search {min-height:48px;border-radius:14px;padding:0 15px}
 .sp-device-list,.sp-volume,.sp-releases {display:grid;gap:12px}
 .sp-device-row {flex-wrap:wrap}
+.sp-device-default {opacity:.7;font-size:.85em}
 .sp-volume {grid-template-columns:auto minmax(80px,1fr);flex:1}
 .sp-volume input {width:100%;height:44px;accent-color:#1ed760;touch-action:none}
 .sp-artist-dialog {width:min(700px,90vw);max-height:90vh;overflow:auto}

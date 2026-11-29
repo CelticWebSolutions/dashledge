@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     net::TcpListener,
-    sync::Mutex,
+    sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -356,15 +356,27 @@ async fn checked(response: reqwest::Response) -> Result<reqwest::Response, Strin
     Err(format!("{hint} ({status}) {detail}").trim_end().into())
 }
 
+/// The Connect device the user last chose in the widget, remembered by the view.
+/// Connect ids can change when Spotify reinstalls, so the name is kept as well.
+#[derive(Deserialize, Default)]
+pub struct SavedDevice {
+    id: Option<String>,
+    name: Option<String>,
+}
+
 #[tauri::command]
-pub async fn spotify_play_playlist(client_id: String, uri: String) -> Result<(), String> {
+pub async fn spotify_play_playlist(
+    client_id: String,
+    uri: String,
+    device: Option<SavedDevice>,
+) -> Result<(), String> {
     resource_id(&uri, "spotify:playlist:")?;
     let token = access_token(&client_id).await?;
     let http = client()?;
     let request = http
         .put("https://api.spotify.com/v1/me/player/play")
         .json(&json!({"context_uri":uri}));
-    start_playback(&http, &token, request).await
+    start_playback(&http, &token, request, &device.unwrap_or_default()).await
 }
 
 #[tauri::command]
@@ -372,7 +384,9 @@ pub async fn spotify_play_queue_track(
     client_id: String,
     context: Option<String>,
     tracks: Vec<String>,
+    device: Option<SavedDevice>,
 ) -> Result<(), String> {
+    let device = device.unwrap_or_default();
     let first = tracks.first().ok_or("Choose a song from Up next.")?;
     for uri in &tracks {
         resource_id(uri, "spotify:track:")?;
@@ -386,14 +400,21 @@ pub async fn spotify_play_queue_track(
         let request = http
             .put("https://api.spotify.com/v1/me/player/play")
             .json(&json!({"context_uri":uri,"offset":{"uri":first}}));
-        let response = send_player_request(request, &token).await?;
+        let mut response =
+            send_player_request(request.try_clone().ok_or("Cannot retry playback.")?, &token)
+                .await?;
+        // With nothing active, keep the album or playlist by starting it on the idle target.
+        if response.status().as_u16() == 404 {
+            let target = idle_target(&http, &token, &device).await?;
+            response = send_player_request(request.query(&[("device_id", target)]), &token).await?;
+        }
         // Manually queued tracks can be outside the active album or playlist.
         if !matches!(response.status().as_u16(), 400 | 404) {
             checked(response).await?;
             return Ok(());
         }
     }
-    start_playback(&http, &token, play.json(&json!({"uris":tracks}))).await
+    start_playback(&http, &token, play.json(&json!({"uris":tracks})), &device).await
 }
 
 // A paused Connect device can be available without being marked active.
@@ -401,33 +422,89 @@ async fn start_playback(
     http: &Client,
     token: &str,
     request: reqwest::RequestBuilder,
+    saved: &SavedDevice,
 ) -> Result<(), String> {
     let response =
         send_player_request(request.try_clone().ok_or("Cannot retry playback.")?, token).await?;
     if response.status().as_u16() == 404 {
-        let devices = player_request(
-            http.get("https://api.spotify.com/v1/me/player/devices"),
-            token,
-        )
-        .await?;
-        let mut available = devices["devices"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|device| device["is_restricted"] != true)
-            .filter_map(|device| device["id"].as_str());
-        let target = available.next().ok_or(
-            "No Spotify Connect device is available. Start a playback device and try again.",
-        )?;
-        if available.next().is_some() {
-            return Err("Choose an active Spotify Connect device, then try playback again.".into());
-        }
+        let target = idle_target(http, token, saved).await?;
         let response = send_player_request(request.query(&[("device_id", target)]), token).await?;
         checked(response).await?;
     } else {
         checked(response).await?;
     }
     Ok(())
+}
+
+async fn idle_target(http: &Client, token: &str, saved: &SavedDevice) -> Result<String, String> {
+    let devices = player_request(
+        http.get("https://api.spotify.com/v1/me/player/devices"),
+        token,
+    )
+    .await?;
+    choose_device(&devices, saved, computer_name()).map(str::to_owned)
+}
+
+/// This Mac's name as Spotify's desktop app reports it for Connect.
+fn computer_name() -> Option<&'static str> {
+    static NAME: OnceLock<Option<String>> = OnceLock::new();
+    NAME.get_or_init(|| {
+        let out = std::process::Command::new("/usr/sbin/scutil")
+            .args(["--get", "ComputerName"])
+            .output()
+            .ok()?;
+        let name = String::from_utf8(out.stdout).ok()?.trim().to_owned();
+        (out.status.success() && !name.is_empty()).then_some(name)
+    })
+    .as_deref()
+}
+
+fn same_name(a: &str, b: &str) -> bool {
+    let fold = |s: &str| s.trim().replace('\u{2019}', "'").to_lowercase();
+    fold(a) == fold(b)
+}
+
+/// Where to start playback when Spotify has no active device: the device the user
+/// picked last, then the Spotify app on this Mac, then the only device available.
+fn choose_device<'a>(
+    devices: &'a Value,
+    saved: &SavedDevice,
+    local: Option<&str>,
+) -> Result<&'a str, String> {
+    let available: Vec<&Value> = devices["devices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|d| d["is_restricted"] != true && d["id"].as_str().is_some_and(|id| !id.is_empty()))
+        .collect();
+    fn name<'v>(d: &&'v Value) -> &'v str {
+        d["name"].as_str().unwrap_or_default()
+    }
+    let found = saved
+        .id
+        .as_deref()
+        .and_then(|id| available.iter().find(|d| d["id"] == id))
+        .or_else(|| {
+            let wanted = saved.name.as_deref()?;
+            available.iter().find(|d| same_name(name(d), wanted))
+        })
+        .or_else(|| {
+            let mac = local?;
+            available
+                .iter()
+                .find(|d| d["type"] == "Computer" && same_name(name(d), mac))
+        })
+        .or_else(|| (available.len() == 1).then(|| &available[0]));
+    match found {
+        Some(device) => Ok(device["id"].as_str().unwrap_or_default()),
+        None if available.is_empty() => Err(
+            "No Spotify Connect device is available. Open Spotify on this Mac or start a playback device, then try again."
+                .into(),
+        ),
+        None => Err(
+            "Open Spotify on this Mac or choose a playback device, then try playback again.".into(),
+        ),
+    }
 }
 
 #[derive(Deserialize)]
@@ -448,7 +525,11 @@ pub enum PanelAction {
 }
 
 #[tauri::command]
-pub async fn spotify_panel(client_id: String, action: PanelAction) -> Result<Value, String> {
+pub async fn spotify_panel(
+    client_id: String,
+    action: PanelAction,
+    device: Option<SavedDevice>,
+) -> Result<Value, String> {
     use PanelAction::*;
     let token = access_token(&client_id).await?;
     let http = client()?;
@@ -481,6 +562,7 @@ pub async fn spotify_panel(client_id: String, action: PanelAction) -> Result<Val
                 &token,
                 http.put(format!("{player}/play"))
                     .json(&json!({"context_uri":uri})),
+                &device.unwrap_or_default(),
             )
             .await?;
             return Ok(Value::Null);
@@ -547,14 +629,19 @@ fn transport_command(
 }
 
 #[tauri::command]
-pub async fn spotify_player(client_id: String, action: u8, enabled: bool) -> Result<Value, String> {
+pub async fn spotify_player(
+    client_id: String,
+    action: u8,
+    enabled: bool,
+    device: Option<SavedDevice>,
+) -> Result<Value, String> {
     let token = access_token(&client_id).await?;
     let http = client()?;
     let base = "https://api.spotify.com/v1/me/player";
     if action != 0 {
         let command = transport_command(&http, base, action, enabled)?;
         if action == 1 && enabled {
-            start_playback(&http, &token, command).await?;
+            start_playback(&http, &token, command, &device.unwrap_or_default()).await?;
         } else {
             checked(send_player_request(command, &token).await?).await?;
         }
@@ -631,6 +718,63 @@ mod tests {
         assert!(tauri::async_runtime::block_on(checked(denied))
             .unwrap_err()
             .contains("Device is restricted"));
+    }
+
+    #[test]
+    fn idle_playback_prefers_the_saved_device_then_this_mac() {
+        let devices = json!({"devices":[
+            {"id":"phone","name":"Pixel","type":"Smartphone"},
+            {"id":"mac","name":"Alex\u{2019}s MacBook Pro","type":"Computer"},
+            {"id":"den","name":"Den Speaker","type":"Speaker"},
+            {"id":"tv","name":"Living Room TV","type":"TV","is_restricted":true},
+            {"id":"","name":"No id","type":"Speaker"}
+        ]});
+        let saved = |id: Option<&str>, name: Option<&str>| SavedDevice {
+            id: id.map(Into::into),
+            name: name.map(Into::into),
+        };
+        let mac = Some("Alex's MacBook Pro");
+        // The user's last pick wins by id, and by name when Spotify re-issues the id.
+        assert_eq!(
+            choose_device(&devices, &saved(Some("den"), Some("Den Speaker")), mac),
+            Ok("den")
+        );
+        assert_eq!(
+            choose_device(&devices, &saved(Some("old-id"), Some("den speaker")), mac),
+            Ok("den")
+        );
+        // An unavailable or restricted pick falls back to this Mac.
+        assert_eq!(
+            choose_device(&devices, &saved(Some("gone"), Some("Kitchen")), mac),
+            Ok("mac")
+        );
+        assert_eq!(
+            choose_device(&devices, &saved(Some("tv"), None), mac),
+            Ok("mac")
+        );
+        assert_eq!(
+            choose_device(&devices, &SavedDevice::default(), mac),
+            Ok("mac")
+        );
+        // Another computer with this Mac's name but not a Computer type doesn't count.
+        let ambiguous = json!({"devices":[
+            {"id":"a","name":"Alex's MacBook Pro","type":"Speaker"},
+            {"id":"b","name":"Den Speaker","type":"Speaker"}
+        ]});
+        assert!(choose_device(&ambiguous, &SavedDevice::default(), mac)
+            .unwrap_err()
+            .contains("Open Spotify on this Mac"));
+        // Without a pick or this Mac, a single device is unambiguous.
+        let single = json!({"devices":[{"id":"only","name":"Den Speaker","type":"Speaker"}]});
+        assert_eq!(
+            choose_device(&single, &SavedDevice::default(), None),
+            Ok("only")
+        );
+        assert!(
+            choose_device(&json!({"devices":[]}), &SavedDevice::default(), mac)
+                .unwrap_err()
+                .starts_with("No Spotify Connect device")
+        );
     }
 
     #[test]
