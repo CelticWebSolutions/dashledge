@@ -18,6 +18,7 @@ import {icon} from './admin-icons.js';
 import {renderMarketplace,submissionFields} from './marketplace.js';
 import {widgetState,widgetTrust,NEEDS_YOU,ATTENTION} from './widget-state.js';
 import {serverGroups,serverHealth,MAC_ACCESS,accessState,accessValue} from './connections-view.js';
+import {needsYou,overviewCounts} from './overview.js';
 import {ROUTE_KEY,takeSettingsRoute,settingsTarget} from './settings-route.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
 import {presets,titles,id,resize,resizePlan,resizeMoving,freeSections,split,removeSection,layout,plugin,movePage,duplicatePage} from './model.js';
@@ -36,9 +37,9 @@ async function syncLayout(){
 }
 function loadMarketIds(){invoke('marketplace_installed').then(ids=>{marketIds=new Set(ids);if(tab==='Widget Studio')render()}).catch(()=>{})}
 loadMarketIds();
-let tab='General',chosen=current(config).id,index=0,undo=[],statusTimer;
+let tab='Overview',chosen=current(config).id,index=0,undo=[],statusTimer;
 const main=document.querySelector('#editor');
-const links=[['General','General','general'],['Layouts','Pages & layouts','pages'],['Widget Studio','Widget Studio','studio'],['Marketplace','Marketplace','market'],['Connections','Connections','connections'],['Voice','Voice','voice'],['About','About','info']];
+const links=[['Overview','Overview','overview'],['General','General','general'],['Layouts','Pages & layouts','pages'],['Widget Studio','Widget Studio','studio'],['Marketplace','Marketplace','market'],['Connections','Connections','connections'],['Voice','Voice','voice'],['About','About','info']];
 const sourcesStatus=new Map();
 function decorated(label,action,symbol,cls=''){const b=button(label,action,cls);b.prepend(icon(symbol));return b}
 function heading(text,actions){const h=el('header','admin-heading');h.append(el('h1','',text));if(actions)h.append(actions);return h}
@@ -60,7 +61,7 @@ const badge=({label,tone})=>el('span','market-badge '+tone,label);
 function loadCatalogQuietly(){
   if(marketState.view||marketState.loading)return;
   marketState.loading=true;
-  invoke('marketplace_catalog',{refresh:false}).then(view=>{marketState.view=view;if(['Widget Studio','Marketplace'].includes(tab))render()})
+  invoke('marketplace_catalog',{refresh:false}).then(view=>{marketState.view=view;paintNav();if(['Overview','Widget Studio','Marketplace'].includes(tab))render()})
     .catch(()=>{}).finally(()=>{marketState.loading=false});
 }
 // The one action that fixes a widget's state.
@@ -1094,6 +1095,86 @@ function preference(key,type){
   if(type==='color')control.oninput=write;else control.onchange=write;
   return control;
 }
+// Overview: is the Edge working, and what needs you. Settings opens here. Mac access and
+// the display arrive after the first paint; refreshSignals repaints when they change.
+let appVersion='',updateMessage='',signalsSeen='';
+const signals={access:null,display:null};
+const bundledNeedsSource=slot=>!!packageInfo.get(slot.kind)?.sources&&!config.sources.some(s=>s.kind===slot.kind&&s.id===slot.source);
+const kindTitle=kind=>widgetInfo(config,kind)?.title||titles[kind]||kind;
+function needsList(){
+  return needsYou(config,{stateOf,titleOf:kindTitle,bundledNeedsSource,access:signals.access,display:signals.display,directTouch:general().directTouch});
+}
+async function refreshSignals(){
+  const [access,display]=await Promise.all([invoke('mac_access').catch(()=>signals.access),invoke('display_info')]);
+  Object.assign(signals,{access,display});
+  document.querySelector('#device-status').textContent=display.enabled?(display.connected?'Display connected':'Awaiting display'):'Preview mode';
+  document.querySelector('.hardware-status').classList.toggle('online',!!display.connected);
+  const seen=JSON.stringify([needsList().map(item=>item.id),display.enabled,display.connected,display.size,display.touch?.state]);
+  if(seen===signalsSeen)return;
+  signalsSeen=seen;
+  if(tab==='Overview'&&!document.querySelector('dialog[open]'))render();else paintNav();
+}
+function touchState(d,prefs){
+  if(!d)return ['Checking touch','muted'];
+  if(!d.enabled)return ['Touch released in preview','muted'];
+  if(!prefs.directTouch)return ['Direct touch off','muted'];
+  return {on:['Touch on','ok'],starting:['Connecting touch','muted'],needsPermission:['Touch needs Input Monitoring','warning'],failed:['Touch unavailable','danger']}[d.touch?.state]||['Touch off','muted'];
+}
+function overviewTab(){
+  main.append(heading('Overview',previewButton()));
+  loadCatalogQuietly();
+  const d=signals.display,prefs=general(),counts=overviewCounts(config,bundledNeedsSource),showing=current(config);
+  const card=(key,value,detail,[text,tone],open)=>{
+    const b=button('',open,'overview-card');
+    b.append(el('span','overview-key',key),el('strong','overview-value',value),detail,el('span','market-badge '+tone,text));
+    return b;
+  };
+  const orientation=prefs.vertical?'vertical':'horizontal';
+  const edge=card('Edge',!d?'Checking…':d.enabled?(d.connected?'On the Edge':'Waiting for the Edge'):'Preview mode',
+    el('small','sub',d?.size?d.size+' · '+orientation:orientation[0].toUpperCase()+orientation.slice(1)),touchState(d,prefs),()=>go('General'));
+  const fixes=counts.fixes;
+  const pages=card('Pages',counts.pages+(counts.pages===1?' page · ':' pages · ')+counts.widgets+(counts.widgets===1?' widget':' widgets'),
+    el('small','sub','The Edge is showing '+showing.name),fixes?[fixes+(fixes===1?' tile needs':' tiles need')+' a fix','warning']:['Every tile ready','ok'],
+    ()=>{chosen=showing.id;index=0;go('Layouts')});
+  const waiting=marketState.view?marketState.view.plugins.filter(p=>p.update).length:null;
+  const updateLine=el('small','sub',updateMessage||'Checks for updates at launch and daily.');updateLine.setAttribute('role','status');
+  const app=card('Dashledge',appVersion?'Version '+appVersion:'Dashledge',updateLine,
+    waiting===null?['Checking widgets','muted']:waiting?[waiting+(waiting===1?' widget update':' widget updates')+' waiting','accent']:['Widgets up to date','ok'],()=>go('General'));
+  invoke('update_status').then(message=>{updateMessage=message;if(updateLine.isConnected)updateLine.textContent=message}).catch(()=>{});
+  const cards=el('div','overview-cards');cards.append(edge,pages,app);main.append(cards);
+  // Needs you: one fix per row, the same routes the Edge's tiles use.
+  const items=needsList(),needs=el('section','panel needs-panel'),title=el('h2','','Needs you');
+  if(items.length)title.append(el('span','needs-count',String(items.length)));
+  needs.append(title);
+  if(!items.length)needs.append(el('p','empty-info',signals.display?'Nothing needs you. Every widget on the Edge has what it needs.':'Checking…'));
+  const symbols={display:'display',touch:'display',access:'connections',tile:'pages'};
+  for(const item of items){
+    const line=el('div','needs-row'),text=el('div','needs-text');
+    text.append(el('strong','',item.title),el('small','sub',item.detail));
+    const fix=button(item.action.label,()=>{
+      if(item.action.privacy)invoke('open_privacy',{pane:item.action.privacy}).catch(e=>notice(String(e)));
+      else followTarget(settingsTarget(config,item.action.route));
+    },'primary');
+    fix.setAttribute('aria-label',item.action.label+': '+item.title);
+    const mark=item.kind?tag(item.kind):el('span','kind-icon');
+    if(!item.kind)mark.append(icon(symbols[item.id.split(':')[0]]||'info'));
+    line.append(mark,text,el('span','needs-why',item.why),fix);needs.append(line);
+  }
+  main.append(needs);
+  // Quick actions and a summary of Connections.
+  const actions=panel('Quick actions',row(button('Edit '+showing.name,()=>{chosen=showing.id;index=0;go('Layouts')}),
+    button('Add a widget',()=>go('Widget Studio')),button('Browse the Marketplace',()=>go('Marketplace'))));
+  const servers=serverGroups(config).length;
+  const accounts=[Object.keys(slackWidgets).some(k=>installed(config,k)),installed(config,'markets'),installed(config,'googledesk')].filter(Boolean).length;
+  const permissions=MAC_ACCESS.filter(item=>!item.kinds||item.kinds.some(k=>installed(config,k)));
+  const allowed=signals.access?permissions.filter(item=>accessValue(signals.access,item.key)==='allowed').length:null;
+  const summary=[servers+(servers===1?' server':' servers'),accounts+(accounts===1?' shared account':' shared accounts'),
+    allowed===null?'Mac access unknown':allowed+' of '+permissions.length+' Mac permissions allowed'].join(' · ');
+  const reach=panel('Connections',el('p','sub',summary),button('Open Connections',()=>go('Connections')));
+  const grid=el('div','general-grid');grid.append(actions,reach);main.append(grid);
+  const poll=setInterval(()=>refreshSignals().catch(()=>{}),5000);
+  cleanupTab=()=>clearInterval(poll);
+}
 function generalTab(){
   main.append(heading('General',previewButton()));
   const appearance=panel('Appearance',settingRow('Text color',preference('primary','color')),settingRow('Highlight color',preference('accent','color')));
@@ -1230,14 +1311,24 @@ function voiceTab(){
   cleanupTab=()=>clearTimeout(timer);
 }
 let cleanupTab;
-function render(){
-  cleanupTab?.();cleanupTab=null;
+// The sidebar. Overview carries a count of what needs you; answers that arrive later
+// (Mac access, the display, the Marketplace catalog) repaint only this.
+function paintNav(){
   const nav=document.querySelector('#nav');nav.replaceChildren();
+  const needs=needsList().length;
   for(const [key,label,symbol] of links){
     const b=decorated(label,()=>go(key),symbol,tab===key?'active':'');
     if(tab===key)b.setAttribute('aria-current','page');
+    if(key==='Overview'&&needs){
+      const badge=el('span','nav-badge',String(needs));badge.setAttribute('aria-hidden','true');b.append(badge);
+      b.setAttribute('aria-label','Overview, '+needs+(needs===1?' item needs':' items need')+' you');
+    }
     nav.append(b);
   }
+}
+function render(){
+  cleanupTab?.();cleanupTab=null;
+  paintNav();
   // Moving an iframe reloads it, so the live stage stays put while Pages & layouts redraws.
   const keep=tab==='Layouts'&&stage?.panel.isConnected?stage.panel:null;
   for(const node of [...main.childNodes])if(node!==keep)node.remove();
@@ -1252,6 +1343,7 @@ function render(){
   }
   if(tab==='Layouts'){const h=heading('Pages & layouts',previewButton());if(keep)main.insertBefore(h,keep);else main.append(h);layouts()}else discardDraft();
   if(tab==='Widget Studio'){if(detail&&installed(config,detail))widgetDetail(detail);else plugins()}
+  if(tab==='Overview')overviewTab();
   if(tab==='General')generalTab();
   if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading,notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()},localState:stateOf,openWidget:widgetSettings,openTab:go},marketState);
   if(tab==='Connections')connectionsTab();
@@ -1267,7 +1359,11 @@ window.addEventListener('pagehide',clearPreview);
 function followRoute(){
   const route=takeSettingsRoute();if(!route)return false;
   config=state();
-  const target=settingsTarget(config,route);if(!target)return false;
+  return followTarget(settingsTarget(config,route));
+}
+// Go where settingsTarget points: the Edge's routes and Overview's fix buttons both land here.
+function followTarget(target){
+  if(!target)return false;
   if(target.tab==='Marketplace'){marketState.detail=target.widget||null;go('Marketplace')}
   else if(target.tab==='Layouts'){chosen=target.page;index=target.index;go('Layouts')}
   else if(target.widget){
@@ -1279,11 +1375,10 @@ function followRoute(){
 }
 window.addEventListener('storage',e=>{if(e.key===ROUTE_KEY&&e.newValue)followRoute()});
 if(!followRoute())render();
-invoke('plugin:app|version').then(version=>{document.querySelector('#app-version').textContent='Version '+version}).catch(()=>{});
-loadGeneral().then(()=>{if(tab==='General'||tab==='Layouts')render()}).catch(e=>notice(String(e)));
-invoke('display_info').then(d=>{
-  document.querySelector('#device-status').textContent=d.enabled?(d.connected?'Display connected':'Awaiting display'):'Preview mode';
-  document.querySelector('.hardware-status').classList.toggle('online',!!d.connected);
-}).catch(()=>document.querySelector('#device-status').textContent='Status unavailable');
+invoke('plugin:app|version').then(version=>{appVersion=version;document.querySelector('#app-version').textContent='Version '+version}).catch(()=>{});
+loadGeneral().then(()=>{if(['Overview','General','Layouts'].includes(tab))render()}).catch(e=>notice(String(e)));
+refreshSignals().catch(()=>document.querySelector('#device-status').textContent='Status unavailable');
+window.addEventListener('focus',()=>refreshSignals().catch(()=>{}));
+loadCatalogQuietly();
 
 addBundledDmdPage().then(added=>{if(added)syncEditor()});

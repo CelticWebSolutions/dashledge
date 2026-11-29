@@ -23,11 +23,11 @@ export function assignWidget(config,kind,previous){
   return instance;
 }
 
-// How many of a page's tiles can't show anything until they're fixed: a package the
+// The tiles on a page that can’t show anything until they’re fixed: a package the
 // Marketplace pulled, or a widget that needs a connection and has none chosen.
 // `bundledNeedsSource(slot)` answers for bundled widgets, whose sources come from their
 // manifests.
-export function slotsNeedingFix(config,page,bundledNeedsSource=()=>false){
+export function tilesNeedingFix(config,page,bundledNeedsSource=()=>false){
   return page.slots.filter(slot=>{
     if(slot.kind==='empty')return false;
     const entry=config.plugins.find(p=>p.id===slot.kind);
@@ -35,8 +35,9 @@ export function slotsNeedingFix(config,page,bundledNeedsSource=()=>false){
     if(entry.disabled)return true;
     if(entry.apiVersion===2)return !!entry.sources?.min&&!config.sources.some(s=>s.kind===slot.kind&&s.id===slot.source);
     return entry.feed==='json'&&!config.sources.some(s=>s.id===slot.source);
-  }).length;
+  });
 }
+export const slotsNeedingFix=(config,page,bundledNeedsSource)=>tilesNeedingFix(config,page,bundledNeedsSource).length;
 
 // Choose a widget for a section: icons, the catalog's categories, a search, and a note on
 // any widget that needs attention first. `stateOf(kind)` gives a widget's state

@@ -325,3 +325,21 @@
 .preset-move .preset-arrow {color:var(--sub)}
 .preset-move select {width:100%;min-height:40px;padding:6px 9px}
 .settings .preset-dialog h3 {margin:6px 0 0;font-size:13px;color:var(--sub);font-weight:600}
+/* Overview: three status cards, then what needs you. */
+.overview-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin:0 0 16px}
+.settings .overview-card {display:grid;justify-items:start;align-content:start;gap:6px;min-height:124px;padding:16px 18px;text-align:left;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:var(--fg)}
+.settings .overview-card:hover {border-color:#4a5550}
+.overview-key {font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--sub)}
+.overview-value {font-size:17px;line-height:1.25}
+.overview-card .market-badge {margin-top:4px}
+.settings .needs-panel {margin:0 0 16px}
+.needs-panel h2 {display:flex;align-items:center;gap:8px}
+.needs-count,.nav-badge {display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#f0c46a;color:#2a2105;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.nav-badge {margin-left:auto}
+.needs-row {display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:12px;min-height:58px;padding:8px 0;border-top:1px solid var(--border)}
+.needs-panel h2 + .needs-row {border-top:0}
+.needs-text strong,.needs-text small {display:block}
+.needs-text small {margin-top:2px}
+.needs-why {font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);white-space:nowrap}
+.needs-row button {min-height:40px;white-space:nowrap}
+@media (max-width:720px) {.needs-row {grid-template-columns:auto minmax(0,1fr)}.needs-why {display:none}.needs-row button {grid-column:2;justify-self:start}}
