@@ -298,4 +298,10 @@
 .scope-tag {display:inline-flex;align-items:center;margin-left:8px;padding:3px 6px;border:1px solid var(--border);border-radius:4px;font:600 9.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--sub);vertical-align:middle}
 .scope-tag.here {margin-left:0;color:var(--lime);border-color:#4a5e3e}
 .settings-scope {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+/* The widget page: facts under the title, and what the widget needs now. */
+.widget-facts {margin:-8px 0 12px}
+.widget-needs {display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:11px 14px;border:1px solid var(--border);border-radius:11px;background:#1f2622}
+.widget-needs p {flex:1;margin:0}
+.widget-needs.warning {border-color:#5a4f2c;background:#2a2716}.widget-needs.danger {border-color:#5a3532;background:#2b1c1b}.widget-needs.accent {border-color:#3c5034}
 
+.admin-heading>.row:last-child {margin-left:auto}

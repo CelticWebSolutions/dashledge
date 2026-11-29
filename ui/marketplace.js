@@ -2,7 +2,7 @@
 // Rust fetches and verifies the signed catalog, downloads and checks every package,
 // and installs only bytes it verified (src-tauri/src/marketplace.rs). This page only
 // shows what Rust returns and asks it to act.
-import {packageFacts} from './package-manifest.js';
+import {packageFacts, grantSummary} from './package-manifest.js';
 
 // First-party plugins: built and released by Dashledge from dashledge-official-plugins.
 // The registry admits only Dashledge maintainers under this prefix, so a plugin from the
@@ -94,7 +94,7 @@ export const pluginCanRemove = plugin => !!plugin.installed && plugin.origin !==
 export const publishedDate = seconds => new Date(seconds * 1000).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'});
 
 // Render the tab. `ui` carries the Settings page's helpers so this module has no
-// dependency on the editor: {main, invoke, el, button, row, heading, notice, installSheet, rerender, openTab, localState}.
+// dependency on the editor: {main, invoke, el, button, row, heading, notice, installSheet, rerender, openTab, localState, openWidget}.
 export function renderMarketplace(ui, state) {
   const {main, invoke, el, button, row, heading, notice} = ui;
   const images = state.images ??= new Map();
@@ -272,7 +272,16 @@ export function renderMarketplace(ui, state) {
     const buttons = row();
     if (action) buttons.append(button(action.label, () => install(plugin, action.version), 'primary'));
     if (pluginCanRemove(plugin)) buttons.append(removeButton(plugin));
+    // An installed plugin's own page: its connections, defaults and placements.
+    if (plugin.installed && ui.openWidget) buttons.append(button('Widget page', () => ui.openWidget(plugin.id)));
     if (buttons.childElementCount) section.append(buttons);
+    // What the version you'd get may do, before anything downloads.
+    const shown = plugin.versions.find(v => v.version === (plugin.available || plugin.installed)) || newest;
+    if (shown?.grants) {
+      const can = el('ul', 'package-permissions');
+      for (const line of grantSummary(shown.grants)) can.append(el('li', '', line));
+      section.append(el('h3', '', 'What it can do'), can);
+    }
     if (plugin.screenshots?.length) {
       const shots = el('div', 'market-shots');
       plugin.screenshots.forEach((path, i) => shots.append(image(path, plugin.title + ' screenshot ' + (i + 1), 'market-shot')));

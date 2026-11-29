@@ -698,10 +698,24 @@ function defaultsPanel(kind,pkg){
 function widgetDetail(kind){
   const info=widgetInfo(config,kind),uses=placements(config,kind);
   main.append(button('‹ Widget Studio',()=>go('Widget Studio'),'back-link'));
-  const title=heading(info.title);title.prepend(tag(kind));main.append(title);
+  // One page for a widget, from wherever it was opened: who it's from, what it needs,
+  // its connections and defaults, where it is, and what it can do.
+  const state=stateOf(kind),market=marketEntry(kind),title=heading(info.title,row(button(uses.length?'Add to another page…':'Add to page…',()=>placeDialog(kind)),
+    ...(market?[button('Marketplace listing',()=>openInMarketplace(kind),'quiet')]:[])));
+  title.prepend(tag(kind));main.append(title);
+  const facts=el('div','card-badges widget-facts');facts.append(badge(trustOf(kind)));
+  for(const fact of [info.version?'v'+info.version:null,info.category,market?.license||null])if(fact)facts.append(el('small','card-meta',fact));
+  facts.append(badge(state));main.append(facts);
   if(info.description)main.append(el('p','detail-description',info.description));
-  if(info.disabled)main.append(panel('Turned off',el('p','sub','The Marketplace pulled this version: '+info.disabled),
-    button('Update in Marketplace',()=>openInMarketplace(kind),'primary')));
+  // What it needs now, with the action that fixes it.
+  const needs={pulled:'The Marketplace pulled this version: '+(info.disabled||'')+' It stays off until you update or remove it.',
+    approve:'Version '+(market?.update||'')+' asks for more access. Review it before it installs.',update:'Version '+(market?.update||'')+' is ready.',
+    connect:'Connect a server to show '+info.title+' on the Edge.',place:info.title+' isn’t on a page yet.'}[state.key];
+  if(needs){
+    const banner=el('div','widget-needs '+state.tone);
+    banner.append(el('p','',needs),button(state.action,()=>fixState(kind,state),'primary'));
+    main.append(banner);
+  }
   if(Object.hasOwn(sourceNames,info.feed))connections(kind);
   if(['spotify','applemusic'].includes(kind)){
     const disc=select([['record','Vinyl record'],['cd','Compact disc'],['none','None']],
@@ -740,13 +754,18 @@ function widgetDetail(kind){
   if(kind==='focus')main.append(panel('Timer settings',settingRow('Focus length (minutes)',preference('focusMinutes','number'))));
   const own=info.apiVersion===2?info:packageInfo.get(kind);
   if(own?.settings?.length)main.append(defaultsPanel(kind,own));
+  // What it can do, in the install sheet's words.
+  const manifest=installedPackages.get(kind)||packageInfo.get(kind);
+  if(manifest?.apiVersion===2){
+    const can=el('ul','package-permissions');for(const line of permissionSummary(manifest))can.append(el('li','',line));
+    main.append(panel('What it can do',can));
+  }
   const locations=panel('Used on pages');
   for(const {page,index:i} of uses){
     const link=button(page.name+' · Section '+(i+1)+'  ›',()=>{chosen=page.id;index=i;go('Layouts')},'placement-link');
     locations.append(link);
   }
   if(!uses.length)locations.append(el('p','sub','This widget hasn’t been placed on a page.'));
-  locations.append(button(uses.length?'Add to another page…':'Add to page…',()=>placeDialog(kind),uses.length?'':'primary'));
   main.append(locations);
 }
 // Remove a widget after confirming. `done` runs after it's gone, for example to redraw
@@ -1123,7 +1142,7 @@ function render(){
   if(tab==='Layouts'){const h=heading('Pages & layouts',previewButton());if(keep)main.insertBefore(h,keep);else main.append(h);layouts()}else discardDraft();
   if(tab==='Widget Studio'){if(detail&&installed(config,detail))widgetDetail(detail);else plugins()}
   if(tab==='General')generalTab();
-  if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading,notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()},localState:stateOf,openTab:go},marketState);
+  if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading,notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()},localState:stateOf,openWidget:widgetSettings,openTab:go},marketState);
   if(tab==='Voice')voiceTab();
 }
 function syncEditor(){

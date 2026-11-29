@@ -32,3 +32,16 @@ test('the install sheet states version, license, home page and the app it needs'
     'Version 1.2.0 · MIT license · example.com · Needs Dashledge 0.9.0 or later');
   assert.equal(packageFacts({}), '');
 });
+
+test('a catalog version’s grants read like the install sheet', async () => {
+  const {grantSummary} = await import('../ui/package-manifest.js');
+  const lines = grantSummary([{kind: 'connections', value: '2'}, {kind: 'connectionType', value: 'nzbget'}, {kind: 'data', value: 'api/q'},
+    {kind: 'data', value: 'api/h'}, {kind: 'action', value: '"POST" api/pause'}, {kind: 'permission', value: '"images"'}, {kind: 'connector', value: ''}, {kind: 'host', value: 'api.example.com'}]);
+  assert.ok(lines.includes('Uses up to 2 connections you choose.'));
+  assert.ok(lines.includes('Reads 2 routes from that connection.'));
+  assert.ok(lines.some(line => line.startsWith('Can send 1 action')));
+  assert.ok(lines.some(line => line.includes('api.example.com')));
+  assert.ok(lines.some(line => /images/i.test(line)), 'quoted permission names are read');
+  assert.deepEqual(grantSummary([]), ['Shows its own view only. It can’t reach the network.']);
+  assert.deepEqual(grantSummary(), ['Shows its own view only. It can’t reach the network.']);
+});
