@@ -120,7 +120,7 @@ export const handlers = {
   },
 };
 
-export const pages = [page('today', 'Today', 'Three', [
+export const pages = [page('today', 'Today', 'Featured', [
   slot('desk-rem', 'reminders', {packageSettings: {lists: ['*'], finished: true, group: 'lists'}}),
   slot('desk-sc', 'shortcuts', {shortcutPins: pins}),
   slot('desk-clock', 'clock'),

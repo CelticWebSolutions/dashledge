@@ -30,7 +30,7 @@ function boot() {
   seed(location.hash.startsWith('#page=') ? location.hash.slice(6) : layout.pages[0].id);
   frame = document.createElement('iframe');
   frame.title = 'Dashledge, running live with demo data';
-  frame.src = '/app/index.html';
+  frame.src = '/app/stage.html';
   frame.addEventListener('load', () => { screen.querySelector('.boot')?.remove(); markCurrent(); });
   screen.append(frame);
   fit();
@@ -74,7 +74,8 @@ setInterval(markCurrent, 1200);
 
 function step(n) {
   boot();
-  const w = frame?.contentWindow;
+  // The dashboard is one frame further in, inside the app's Edge shell.
+  const w = frame?.contentDocument?.querySelector('iframe')?.contentWindow;
   if (w) w.dispatchEvent(new w.CustomEvent('edgepageswipe', {detail: n}));
   setTimeout(markCurrent, 60);
 }

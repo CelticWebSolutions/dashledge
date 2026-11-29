@@ -3,5 +3,5 @@
 <body><script type="module">
 import {seed} from './edge/host.js';
 const q=new URLSearchParams(location.search);seed(q.get('page'));if(q.has('full'))document.documentElement.className='full';
-const f=document.createElement('iframe');f.src='/app/index.html';document.body.append(f);
+const f=document.createElement('iframe');f.src='/app/stage.html';document.body.append(f);
 </script></body></html>
