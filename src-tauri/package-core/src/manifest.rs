@@ -369,25 +369,30 @@ fn image_path(path: &str, pattern: bool) -> Result<(), String> {
 
 fn image_segment(segment: &str, pattern: bool) -> bool {
     let bytes = segment.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         let b = bytes[i];
         if b == b'%' && !pattern {
-            let decoded = bytes.get(i + 1..i + 3)
+            let byte = bytes.get(i + 1..i + 3)
                 .and_then(|hex| std::str::from_utf8(hex).ok())
                 .filter(|hex| hex.bytes().all(|h| h.is_ascii_hexdigit()))
                 .and_then(|hex| u8::from_str_radix(hex, 16).ok());
-            match decoded {
-                Some(d) if d >= 0x20 && d != 0x7f && !b"/\\.%".contains(&d) => i += 3,
+            match byte {
+                Some(d) if d >= 0x20 && d != 0x7f && !b"/\\.%".contains(&d) => decoded.push(d),
                 _ => return false,
             }
+            i += 3;
         } else if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) || (pattern && b == b'*') {
+            decoded.push(b);
             i += 1;
         } else {
             return false;
         }
     }
-    true
+    // Escapes must spell valid UTF-8: overlong forms such as `%C0%AF` (a `/` to lax
+    // decoders) and cut-off sequences are refused.
+    std::str::from_utf8(&decoded).is_ok()
 }
 
 /// Whether a requested image path (no query) fits a pattern, segment by segment.
@@ -1344,7 +1349,8 @@ mod tests {
         // or a broken one, so a decoding server can't route elsewhere.
         for bad in ["a/..%2Fsecret/b/thumb.png", "a/%2e%2e/b/thumb.png", "a/%2E/b/thumb.png", "a/x%5Cy/b/thumb.png",
                     "a/x%252F/b/thumb.png", "a/x%00/b/thumb.png", "a/x%0A/b/thumb.png", "a/x%7F/b/thumb.png",
-                    "a/x%2/b/thumb.png", "a/x%G1/b/thumb.png", "a/x%/b/thumb.png", "a/x&y/b/thumb.png", "a/x y/b/thumb.png"] {
+                    "a/x%2/b/thumb.png", "a/x%G1/b/thumb.png", "a/x%/b/thumb.png", "a/x&y/b/thumb.png", "a/x y/b/thumb.png",
+                    "a/x%C0%AF/b/thumb.png", "a/%C0%AE%C0%AE/b/thumb.png", "a/x%E0%80%AF/b/thumb.png", "a/x%C3/b/thumb.png"] {
             assert!(!image_matches("*/*/*/thumb.png", bad), "{bad}");
         }
         let mut escaped = p.clone();
