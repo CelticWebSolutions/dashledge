@@ -46,7 +46,7 @@ export function pluginStatus(plugin) {
     if (plugin.origin === 'unpacked') return {label: 'Unpacked', tone: 'muted', text: 'A folder with this ID is loaded in Widget Studio.'};
     return {label: 'Unverified', tone: 'muted', text: 'Installed from a file, not from the Marketplace.'};
   }
-  if (!plugin.available) return {label: 'Needs a newer Dashledge', tone: 'muted', text: 'Update Dashledge in About to install it.'};
+  if (!plugin.available) return {label: 'Needs a newer Dashledge', tone: 'muted', text: 'Update Dashledge in General to install it.'};
   return null;
 }
 
