@@ -44,7 +44,7 @@
     const scrollX=scroller(point.target,'x');
     return {point,x,y,lastX:x,lastY:y,scrollX,scrollY:scroller(point.target,'y'),
       left:scrollX?.scrollLeft||0,max:scrollX?scrollX.scrollWidth-scrollX.clientWidth:0,
-      bezel:x<=24||x>=window.innerWidth-24,
+      bezel:x<=24||x>=window.innerWidth-24,home:homeStrip(x,y),
       blocked:point.target?.closest('input,textarea,select,[contenteditable=true]')||
         point.doc.querySelector?.('dialog[open]')||document.querySelector?.('dialog[open]')};
   }
@@ -56,8 +56,28 @@
       g.pressed?.classList.remove('edge-pressed');
       const room=dx<0?g.left<g.max-1:g.left>1;
       g.page=g.axis==='x'&&!g.blocked&&(g.bezel||!g.scrollX||!room);
+      g.lift=g.axis==='y'&&dy<0&&g.home&&!g.blocked;
     }
   }
+  // The bottom middle of the display is the home strip: a swipe up from it opens the
+  // page selector, whatever widget lies under the finger.
+  function homeStrip(x,y){
+    const w=window.innerWidth||0,h=window.innerHeight||0;
+    if(!w||!h)return false;
+    return y>=h-Math.max(24,h*.06)&&Math.abs(x-w/2)<=w/6;
+  }
+  function lifted(g,x,y){
+    const rise=g.y-y;
+    return !!g.lift&&rise>=Math.max(40,(window.innerHeight||540)*.08)&&rise>=Math.abs(x-g.x)*1.2;
+  }
+  function openSelector(){window.dispatchEvent(new CustomEvent('edgepagepicker'))}
+  // A package view reports a mouse drag in its own coordinates; the host knows where the frame sits.
+  window.__edgeLift=(x0,y0,x1,y1)=>{
+    if(document.querySelector?.('dialog[open]'))return false;
+    const g={x:x0,y:y0,lift:homeStrip(x0,y0)};
+    if(!lifted(g,x1,y1))return false;
+    openSelector();return true;
+  };
   function direction(g,x,y){
     const dx=x-g.x;
     const threshold=Math.max(48,Math.min(96,(window.innerWidth||1280)*0.05));
@@ -121,12 +141,14 @@
       // The frame reports whether a horizontal drag has content of its own to scroll.
       g.page = g.axis === 'x' && !g.blocked && (g.bezel || g.remote.__gestureVerdict === true);
       const [fx, fy] = toFrame(g.remote, x, y);
-      if (kind === 'move') { forward(g.remote, {kind, x:fx, y:fy}); return; }
+      // Once the home strip owns the drag, the view stops seeing it, so nothing in it scrolls.
+      if (kind === 'move') { if (!g.lift) forward(g.remote, {kind, x:fx, y:fy}); return; }
       gesture = null;
-      const step = direction(g,x,y);
+      const step = direction(g,x,y), lift = !step && lifted(g,x,y);
       const edge = x <= 14 && Math.abs(y - window.innerHeight/2) <= 30;
-      forward(g.remote, {kind, x:fx, y:fy, turned:!!step, edge});
+      forward(g.remote, {kind, x:fx, y:fy, turned:!!step||lift, edge});
       if (step) turn(step);
+      else if (lift) openSelector();
       return;
     }
     if(g.range){
@@ -139,7 +161,7 @@
       // The content follows the finger whatever the widget's CSS scroll-behavior says: a smooth
       // scroll would restart its animation on every move and trail behind.
       if (g.axis === 'x'&&!g.page) g.scrollX?.scrollBy({left:g.lastX-x,behavior:'instant'});
-      if (g.axis === 'y') g.scrollY?.scrollBy({top:g.lastY-y,behavior:'instant'});
+      if (g.axis === 'y'&&!g.lift) g.scrollY?.scrollBy({top:g.lastY-y,behavior:'instant'});
       g.lastX=x; g.lastY=y;
       return;
     }
@@ -151,12 +173,17 @@
       turn(step);
       return;
     }
+    if(lifted(g,x,y)){
+      pointer('pointercancel',g.point);
+      openSelector();
+      return;
+    }
     // Dispatch the release even if the finger moved outside its iframe (e.g. Emby wall).
     pointer('pointerup',point.doc === g.point.doc ? point : g.point);
     if (g.axis || !point.target?.isConnected || point.doc !== g.point.doc) return;
     const released=point.target.closest("button,a,label,summary,[role=button],input,textarea");
     if(g.pressed!==released)return;
-    if(blankEdge(point,x,y)){window.dispatchEvent(new CustomEvent('edgepagepicker'));return}
+    if(blankEdge(point,x,y)){openSelector();return}
     const field=point.target.closest('input,textarea,[contenteditable=true]');
     if (field) {
       const bridge=window.__TAURI__||window.parent?.__TAURI__;
@@ -202,6 +229,7 @@
       const [x,y]=rootPoint(doc,e.clientX,e.clientY);track(g,x,y);
       const step=direction(g,x,y);
       if(step){suppressClick=true;turn(step)}
+      else if(lifted(g,x,y)){suppressClick=true;openSelector()}
     },true);
     doc.addEventListener('pointercancel',e=>{if(e.isTrusted)browserGesture=null},true);
     doc.addEventListener('click',e=>{

@@ -264,6 +264,7 @@ test('Reminders reach only views that declare them, with checked arguments', asy
     assert.deepEqual(calls.at(-1), ['voice_test', {patch: null}]);
     await command(entry, posted, 'reminders.voice.settings');
     assert.deepEqual(calls.at(-1), ['open_settings', {}]);
+    assert.equal(JSON.parse(localStorage.getItem('edge.settings.route')).tab, 'Voice', 'Settings opens at Voice');
   } finally {
     window.__TAURI__.core.invoke = original;
   }

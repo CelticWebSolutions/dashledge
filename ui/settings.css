@@ -288,3 +288,10 @@
 .setup-steps li.done {color:#add78d}.setup-steps li.done::before {content:"✓";background:#2f3d2a}
 .setup-steps li.current {color:var(--fg);border-color:var(--lime)}.setup-steps li.current::before {background:var(--lime);color:#1d2a16}
 
+/* Choosing a smaller layout: where each widget goes. */
+.admin-dialog.preset-dialog {width:min(560px,92vw)}
+.preset-move {display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1.3fr);align-items:center;gap:10px;min-height:44px}
+.preset-move>span:nth-child(2) {font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.preset-move .preset-arrow {color:var(--sub)}
+.preset-move select {width:100%;min-height:40px;padding:6px 9px}
+.settings .preset-dialog h3 {margin:6px 0 0;font-size:13px;color:var(--sub);font-weight:600}
