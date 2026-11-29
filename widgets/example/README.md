@@ -141,7 +141,7 @@ await Dashledge.action('restart', {service: 'web'}); // runs a declared action
 await Dashledge.command('pause', {minutes: 30});    // asks your connector (connector.commands)
 ```
 
-Use ordinary buttons, links and scrolling containers. Dashledge replays touches from the Edge inside the view: taps, vertical and horizontal scrolling, and range sliders marked `data-edge-range`. A horizontal swipe turns the page when it starts at the bezel or when nothing under the finger can scroll sideways. Keep hit areas at least 44 × 44 CSS pixels.
+Use ordinary buttons, links and scrolling containers. Dashledge replays touches from the Edge inside the view: taps, vertical and horizontal scrolling, and range sliders marked `data-edge-range`. A touch scroll follows the finger directly, even in a container with `scroll-behavior: smooth`, which applies only to scrolls your code starts. A horizontal swipe turns the page when it starts at the bezel or when nothing under the finger can scroll sideways. Keep hit areas at least 44 × 44 CSS pixels.
 
 Views can't use `fetch`, storage or nested frames. Load your own files with `<script>`, `<link>` and `<img>` only.
 

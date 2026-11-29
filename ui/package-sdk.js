@@ -255,8 +255,10 @@
     }
     decide(g, x, y);
     if (kind === 'move') {
-      if (g.axis === 'x' && !g.page) g.scrollX?.scrollBy(g.lastX - x, 0);
-      if (g.axis === 'y') g.scrollY?.scrollBy(0, g.lastY - y);
+      // The content follows the finger whatever the view's CSS scroll-behavior says: a smooth
+      // scroll would restart its animation on every move and trail behind.
+      if (g.axis === 'x' && !g.page) g.scrollX?.scrollBy({left: g.lastX - x, behavior: 'instant'});
+      if (g.axis === 'y') g.scrollY?.scrollBy({top: g.lastY - y, behavior: 'instant'});
       g.lastX = x; g.lastY = y;
       return;
     }
