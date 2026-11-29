@@ -305,3 +305,10 @@
 .widget-needs.warning {border-color:#5a4f2c;background:#2a2716}.widget-needs.danger {border-color:#5a3532;background:#2b1c1b}.widget-needs.accent {border-color:#3c5034}
 
 .admin-heading>.row:last-child {margin-left:auto}
+/* Choosing a smaller layout: where each widget goes. */
+.admin-dialog.preset-dialog {width:min(560px,92vw)}
+.preset-move {display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1.3fr);align-items:center;gap:10px;min-height:44px}
+.preset-move>span:nth-child(2) {font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.preset-move .preset-arrow {color:var(--sub)}
+.preset-move select {width:100%;min-height:40px;padding:6px 9px}
+.settings .preset-dialog h3 {margin:6px 0 0;font-size:13px;color:var(--sub);font-weight:600}
