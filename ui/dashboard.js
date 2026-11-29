@@ -299,7 +299,9 @@ function touchTest(request){
   timer=setTimeout(()=>finish({cancelled:true}),20000);
   layer.addEventListener('pointerdown',e=>{
     e.preventDefault();e.stopPropagation();
-    const result=judge(target,{x:e.clientX,y:e.clientY},devicePixelRatio||1);
+    // A split page is a 1920 × 540 canvas scaled to the Edge: report in the Edge's pixels.
+    const frameScale=(window.frameElement?.getBoundingClientRect().width||innerWidth)/innerWidth;
+    const result=judge(target,{x:e.clientX,y:e.clientY},frameScale*(devicePixelRatio||1));
     const mark=el('i','touch-mark');Object.assign(mark.style,{left:e.clientX+'px',top:e.clientY+'px'});
     layer.classList.add(result.onTarget?'hit':'miss');layer.append(mark);finish(result);
   },{once:true});
