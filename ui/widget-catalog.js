@@ -11,8 +11,23 @@ export const categories = {
   'Servers & storage': [],
   'AI & development': [],
 };
+// Installed packages without a category in their manifest, and legacy JSON packages.
+export const UNCATEGORIZED='Installed packages';
+const categoryOf=plugin=>typeof plugin.category==='string'&&plugin.category.trim()?plugin.category.trim():UNCATEGORIZED;
+// The catalog's groups: bundled categories in their order, then categories only
+// installed packages use, then packages that name none. An installed package sits in
+// the category its manifest declares, beside the bundled widgets that share it.
 export function catalogGroups(config){
-  return [...Object.entries(categories),['Installed packages',config.plugins.map(p=>p.id)]]
+  const groups=new Map(Object.entries(categories).map(([name,kinds])=>[name,[...kinds]]));
+  const extra=new Map();
+  for(const plugin of config.plugins){
+    const name=categoryOf(plugin);
+    if(!groups.has(name)&&!extra.has(name))extra.set(name,[]);
+    const list=groups.get(name)||extra.get(name);
+    if(!list.includes(plugin.id))list.push(plugin.id);
+  }
+  const added=[...extra].filter(([name])=>name!==UNCATEGORIZED).sort(([a],[b])=>a.localeCompare(b));
+  return [...groups,...added,[UNCATEGORIZED,extra.get(UNCATEGORIZED)||[]]]
     .map(([name,kinds])=>[name,kinds.filter(kind=>installed(config,kind))])
     .filter(([,kinds])=>kinds.length);
 }
@@ -38,7 +53,7 @@ export function registerCatalog(info){
 }
 export function widgetInfo(config,kind){
   const custom=config.plugins.find(p=>p.id===kind);
-  if(custom)return {...custom,kind,category:'Installed packages',icon:custom.iconData};
+  if(custom)return {...custom,kind,category:categoryOf(custom),icon:custom.iconData};
   const category=Object.keys(categories).find(k=>categories[k].includes(kind));
   if(!category)return null;
   return {kind,title:titles[kind],description:slackWidgets[kind]?.description||descriptions[kind],category,version:versions[kind],

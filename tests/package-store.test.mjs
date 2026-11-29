@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {recordPackage, packageEntry, installed, widgetInfo, syncInstalled} from '../ui/widget-catalog.js';
+import {recordPackage, packageEntry, installed, widgetInfo, syncInstalled, catalogGroups} from '../ui/widget-catalog.js';
 import {initial} from '../ui/model.js';
 
 const info = {apiVersion: 2, id: 'plugin.status', title: 'Status', tier: 'declarative', origin: 'installed',
@@ -22,7 +22,7 @@ test('installing records the package and updating keeps its placements', () => {
   const config = initial();
   assert.equal(recordPackage(config, info), true);
   assert.ok(installed(config, 'plugin.status'));
-  assert.equal(widgetInfo(config, 'plugin.status').category, 'Installed packages');
+  assert.equal(widgetInfo(config, 'plugin.status').category, 'Installed packages', 'a package without a category');
   config.pages[0].slots[0] = {...config.pages[0].slots[0], kind: 'plugin.status', source: 'conn-1'};
   assert.equal(recordPackage(config, {...info, title: 'Status 2'}), false);
   assert.equal(config.plugins.length, 1);
@@ -76,4 +76,23 @@ test('connection types reach the catalog without their auth or Test routes', () 
     {id: 'sabnzbd', label: 'SABnzbd', auth: {query: 'apikey'}, test: ['api?mode=version'], credentialLabel: 'API key'},
     {id: 'nzbget', label: 'NZBGet', auth: 'basic', usernameLabel: 'Username'}]}});
   assert.deepEqual(entry.sources.types, [{id: 'sabnzbd', label: 'SABnzbd', credentialLabel: 'API key'}, {id: 'nzbget', label: 'NZBGet', usernameLabel: 'Username'}]);
+});
+
+test('an installed package sits in the category its manifest declares', () => {
+  const config = initial();
+  recordPackage(config, {...info, id: 'plugin.nas', title: 'NAS', category: 'Servers & storage'});
+  recordPackage(config, {...info, id: 'plugin.alarm', title: 'Alarm', category: 'Security'});
+  recordPackage(config, {...info, id: 'plugin.loose', title: 'Loose'});
+  assert.equal(widgetInfo(config, 'plugin.nas').category, 'Servers & storage', 'Widget Studio opens the right group');
+  const groups = new Map(catalogGroups(config));
+  assert.ok(groups.get('Servers & storage').includes('plugin.nas'), 'beside the bundled widgets of that category');
+  assert.deepEqual(groups.get('Security'), ['plugin.alarm'], 'a new category makes its own group');
+  assert.deepEqual(groups.get('Installed packages'), ['plugin.loose'], 'a package without one keeps the old group');
+  const names = [...groups.keys()];
+  assert.equal(names.at(-1), 'Installed packages', 'listed last');
+  assert.ok(names.indexOf('Security') > names.indexOf('Mac system'), 'after the bundled categories');
+  assert.equal(names.filter(name => name === 'Servers & storage').length, 1);
+  assert.equal(catalogGroups(config).flatMap(([, kinds]) => kinds).filter(kind => kind === 'plugin.nas').length, 1, 'listed once');
+  recordPackage(config, {...info, id: 'plugin.blank', title: 'Blank', category: '  '});
+  assert.equal(widgetInfo(config, 'plugin.blank').category, 'Installed packages', 'a blank category counts as none');
 });
