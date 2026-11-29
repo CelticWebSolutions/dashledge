@@ -160,7 +160,7 @@ console.log(`Built ${packages.length} widget packages into ${out}`);
     inLanguage: 'en-US', publisher: {'@id': SITE + '/#org'}};
   const app = {'@type': 'SoftwareApplication', '@id': SITE + '/#app', name: 'Dashledge',
     description: 'A touch dashboard for the CORSAIR XENEON EDGE on your Mac: music, live system stats, weather, mail and calendar, your homelab and more, with widgets from the Dashledge Marketplace.',
-    alternateName: ['Dashledge for XENEON EDGE', 'XENEON EDGE app for Mac'],
+    alternateName: ['Dashledge for Mac', 'Dashledge for XENEON EDGE'],
     url: SITE + '/', applicationCategory: 'UtilitiesApplication', applicationSubCategory: 'Dashboard',
     operatingSystem: 'macOS', processorRequirements: 'Apple silicon (M1 or later)',
     keywords: 'CORSAIR XENEON EDGE, XENEON EDGE Mac, XENEON EDGE macOS, touch dashboard, Mac widgets, Apple silicon, second screen, touchscreen',
@@ -175,7 +175,7 @@ console.log(`Built ${packages.length} widget packages into ${out}`);
     primaryImageOfPage: {'@type': 'ImageObject', url: SITE + '/og.png', width: 1200, height: 630}};
   // The hardware the site is about (CORSAIR's product, described, not sold here).
   const edge = {'@type': 'Thing', '@id': SITE + '/#edge', name: 'CORSAIR XENEON EDGE',
-    alternateName: 'XENEON EDGE',
+    alternateName: 'XENEON EDGE', sameAs: 'https://www.corsair.com/us/en/p/monitors/cc-9011306-ww/xeneon-edge-14-5-lcd-touchscreen-cc-9011306-ww',
     description: '14.5-inch 2560 x 720 touchscreen display that connects over USB-C (DisplayPort Alt Mode) or HDMI.'};
   // The homepage FAQ, read from its own markup so the two never drift.
   const homeHtml = await readFile(join(out, 'index.html'), 'utf8');

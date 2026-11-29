@@ -345,3 +345,7 @@ section[id] { scroll-margin-top: 80px; }
 .crumbs { margin-bottom: 28px; font: 500 14px var(--display); color: var(--ink-3); }
 .crumbs a { color: var(--ink-2); text-decoration: none; }
 .crumbs a:hover { color: var(--ink); }
+.buy-lede { color: var(--ink-2); max-width: 60ch; }
+.stores { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 18px; padding: 0; list-style: none; }
+.stores a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border: 1px solid var(--ink); border-radius: 999px; font: 600 16px var(--display); color: var(--ink); text-decoration: none; transition: background .2s, color .2s; }
+.stores a:hover, .stores a:focus-visible { background: var(--ink); color: var(--paper, #f3efe7); }
