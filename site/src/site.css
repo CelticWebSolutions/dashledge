@@ -209,7 +209,9 @@ section[id] { scroll-margin-top: 80px; }
 .get { padding: clamp(110px, 16vh, 180px) var(--gutter) clamp(90px, 14vh, 150px); display: grid; grid-template-columns: auto 1fr; gap: 10px 40px; align-items: end; }
 .get img { grid-row: span 2; width: clamp(72px, 9vw, 132px); height: auto; border-radius: 22%; box-shadow: 0 0 0 1px var(--rule), 0 20px 40px -20px rgb(40 30 20 / .5); }
 .get h2 { font-size: clamp(52px, 9.5vw, 170px); letter-spacing: -.06em; line-height: .86; }
-.get h2 a { text-decoration: none; background: linear-gradient(var(--ink), var(--ink)) 0 100% / 0 .09em no-repeat; transition: background-size .5s cubic-bezier(.2,.7,.1,1); }
+.get h2 { margin-bottom: 22px; }
+/* The link is its own box so the hover ledge sits just under the letters, not in the paragraph below. */
+.get h2 a { display: inline-block; padding-bottom: .1em; line-height: .9; text-decoration: none; background: linear-gradient(var(--ink), var(--ink)) 0 100% / 0 .07em no-repeat; transition: background-size .5s cubic-bezier(.2,.7,.1,1); }
 .get h2 a:hover { background-size: 100% .09em; }
 .get p { max-width: 60ch; color: var(--ink-2); }
 
