@@ -1,5 +1,0 @@
-User-agent: *
-Allow: /
-Disallow: /demo.html
-
-Sitemap: https://dashledge.com/sitemap.xml

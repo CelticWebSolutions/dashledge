@@ -15,13 +15,3 @@ src-tauri/gen/
 .env
 .env.*
 !.env.example
-
-# Website build output
-site/dist/
-site/.vercel/
-
-# Local secrets for the website build
-site/.env.local
-
-# Real album covers for the website music demo (label artwork; fetched by site/tools/fetch-music.mjs)
-site/.media-cache/
