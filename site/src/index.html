@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Dashledge: Touch Dashboard for the CORSAIR XENEON EDGE on Mac</title>
-  <meta name="description" content="Dashledge turns the CORSAIR XENEON EDGE into a touch dashboard for your Mac: Spotify, system stats, weather, your homelab and more. Free and open source.">
+  <title>Dashledge: the CORSAIR XENEON EDGE App for Mac (macOS)</title>
+  <meta name="description" content="Use the CORSAIR XENEON EDGE with your Mac. Dashledge is a free macOS app that turns the 14.5-inch touchscreen into a touch dashboard for Apple Music, Spotify, system stats, weather, your calendar and your homelab.">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
   <link rel="canonical" href="https://dashledge.com/">
   <meta name="author" content="Dashledge">
@@ -15,8 +15,8 @@
   <meta property="og:locale" content="en_US">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://dashledge.com/">
-  <meta property="og:title" content="Dashledge: put it on the ledge">
-  <meta property="og:description" content="A touch dashboard for the XENEON EDGE on your Mac. Try the real app right in your browser.">
+  <meta property="og:title" content="Dashledge: the XENEON EDGE app for Mac">
+  <meta property="og:description" content="Turn the CORSAIR XENEON EDGE into a touch dashboard for macOS. Free, open source, for Apple silicon. Try the real app in your browser.">
   <meta property="og:image" content="https://dashledge.com/og.png?v=2">
   <meta property="og:image:secure_url" content="https://dashledge.com/og.png?v=2">
   <meta property="og:image:type" content="image/png">
@@ -24,8 +24,8 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Dashledge on the XENEON EDGE: weather, Mac system stats, and mail with the calendar on three long touchscreens.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Dashledge: put it on the ledge">
-  <meta name="twitter:description" content="A touch dashboard for the XENEON EDGE on your Mac. Try the real app right in your browser.">
+  <meta name="twitter:title" content="Dashledge: the XENEON EDGE app for Mac">
+  <meta name="twitter:description" content="Turn the CORSAIR XENEON EDGE into a touch dashboard for macOS. Free, open source, for Apple silicon. Try the real app in your browser.">
   <meta name="twitter:image" content="https://dashledge.com/og.png?v=2">
   <meta name="twitter:image:alt" content="Dashledge on the XENEON EDGE: weather, Mac system stats, and mail with the calendar on three long touchscreens.">
   <link rel="icon" href="/favicon.ico" sizes="32x32">
@@ -50,6 +50,7 @@
       <a href="#widgets">Widgets</a>
       <a href="#plugins">Plugins</a>
       <a href="/marketplace">Marketplace</a>
+      <a href="/xeneon-edge-mac">Mac setup</a>
       <a href="https://github.com/dgruhin-hrizn/dashledge">GitHub</a>
       <a class="nav-get" data-download href="/download">Download</a>
     </nav>
@@ -57,15 +58,16 @@
 
   <main>
     <section class="hero" aria-labelledby="hero-title">
+      <p class="eyebrow">The CORSAIR XENEON EDGE app for Mac</p>
       <h1 id="hero-title"><span class="line">Put it on</span> <span class="line">the <span class="ledge">ledge.</span></span></h1>
       <div class="hero-aside">
-        <p class="lede">Dashledge turns the long touchscreen under your monitor, the CORSAIR XENEON EDGE, into a dashboard for your Mac. Your music, your machine, your servers and your day, a swipe apart and a fingertip away.</p>
+        <p class="lede">Dashledge turns the long touchscreen under your monitor, the CORSAIR XENEON EDGE, into a touch dashboard for macOS. Your music, your machine, your servers and your day, a swipe apart and a fingertip away.</p>
         <div class="actions">
           <a class="button" data-download href="/download">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4.1zM13.9 5c.7-.9 1.2-2 1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5z"/></svg>
             Download for Mac
           </a>
-          <span class="meta"><span data-version>Free</span>, open source, for Apple Silicon</span>
+          <span class="meta"><span data-version>Free</span>, open source, for Macs with Apple silicon</span>
         </div>
       </div>
     </section>
@@ -190,17 +192,55 @@
       </div>
     </section>
 
+    <section class="faq" id="faq" aria-labelledby="faq-title">
+      <h2 id="faq-title">XENEON EDGE on a Mac, answered.</h2>
+      <div class="qa-list">
+        <div class="qa">
+          <h3>Does the CORSAIR XENEON EDGE work with a Mac?</h3>
+          <p>Yes. macOS sees the XENEON EDGE as another display, connected over USB-C (DisplayPort Alt Mode) or HDMI. On its own it’s just a 2560 by 720 extra screen. Dashledge turns it into a touch dashboard built for that shape. <a href="/xeneon-edge-mac">How to set it up</a></p>
+        </div>
+        <div class="qa">
+          <h3>Does the touchscreen work on macOS?</h3>
+          <p>With Dashledge, yes. macOS has no setting that ties the EDGE’s touch panel to the EDGE’s screen. Dashledge reads the touch panel directly and maps every tap and swipe to the right spot on the EDGE. macOS asks once for Input Monitoring, and <b>Test touch</b> in Settings shows where each tap lands.</p>
+        </div>
+        <div class="qa">
+          <h3>Which Macs does Dashledge run on?</h3>
+          <p>Any Mac with Apple silicon (M1 or later): MacBook Air, MacBook Pro, Mac mini, Mac Studio, iMac and Mac Pro. It’s a signed, notarized macOS app. Intel Macs aren’t supported.</p>
+        </div>
+        <div class="qa">
+          <h3>What can I put on the EDGE?</h3>
+          <p>Spotify and Apple Music with the queue and a live spectrum, CPU, GPU, memory and network stats for your Mac, weather, Mail and Calendar, Apple Reminders, Shortcuts, stocks, your AI plan limits, and homelab servers like Unraid, Proxmox, Emby and ComfyUI. The <a href="/marketplace">Marketplace</a> adds live sports, Frigate cameras, Sonarr, Radarr, download clients, live TV and CrowdSec.</p>
+        </div>
+        <div class="qa">
+          <h3>Is Dashledge free?</h3>
+          <p>Yes. It’s free and open source under the MIT license, and every Marketplace widget is free to install. The <a href="https://github.com/dgruhin-hrizn/dashledge">source is on GitHub</a>.</p>
+        </div>
+        <div class="qa">
+          <h3>Do I need a XENEON EDGE to try it?</h3>
+          <p>No. Dashledge can show your dashboard in a resizable window on any screen, and the demo at the top of this page is the real app running in your browser.</p>
+        </div>
+        <div class="qa">
+          <h3>Can the EDGE stand vertically?</h3>
+          <p>Dashledge can run the EDGE in portrait, but today’s widgets are designed for the wide panel. Vertical layouts are coming.</p>
+        </div>
+        <div class="qa">
+          <h3>Is Dashledge made by CORSAIR?</h3>
+          <p>No. Dashledge is an independent Mac app, not affiliated with or endorsed by CORSAIR. It works with the XENEON EDGE you already have.</p>
+        </div>
+      </div>
+    </section>
+
     <section class="get" aria-labelledby="get-title">
       <img src="/brand/dashledge-icon.svg" width="96" height="96" alt="">
       <h2 id="get-title"><a data-download href="/download">Download for&nbsp;Mac</a></h2>
-      <p>Free and open source under the MIT license. Needs a Mac with Apple Silicon, and a XENEON EDGE, or just a window on the screen you have. <a href="https://github.com/dgruhin-hrizn/dashledge/releases">Release notes</a></p>
+      <p>Free and open source under the MIT license. Needs a Mac with Apple silicon running macOS, and a CORSAIR XENEON EDGE, or just a window on the screen you have. <a href="/xeneon-edge-mac">Setup guide</a> · <a href="https://github.com/dgruhin-hrizn/dashledge/releases">Release notes</a></p>
     </section>
   </main>
 
   <footer class="colophon">
     <svg class="wordmark" viewBox="0 0 1410 300" aria-hidden="true"><use href="/brand/wordmark.svg#w"/></svg>
     <p>Dashledge is an independent project, not affiliated with or endorsed by CORSAIR. XENEON EDGE is a trademark of CORSAIR. Spotify, Apple Music, Emby and other names belong to their owners. Music and artwork in the demo come from Apple’s iTunes catalog. TV and movie information and images are provided by <a href="https://thetvdb.com">TheTVDB</a>; please consider supporting them. Everything else in the demo is made up.</p>
-    <p><a href="https://github.com/dgruhin-hrizn/dashledge">GitHub</a> · <a href="https://github.com/dgruhin-hrizn/dashledge/blob/main/LICENSE">MIT License</a> · <a href="https://github.com/dgruhin-hrizn/dashledge/releases">Releases</a></p>
+    <p><a href="/xeneon-edge-mac">XENEON EDGE on Mac: setup guide</a> · <a href="/marketplace">Marketplace</a> · <a href="https://github.com/dgruhin-hrizn/dashledge">GitHub</a> · <a href="https://github.com/dgruhin-hrizn/dashledge/blob/main/LICENSE">MIT License</a> · <a href="https://github.com/dgruhin-hrizn/dashledge/releases">Releases</a></p>
   </footer>
 </body>
 </html>

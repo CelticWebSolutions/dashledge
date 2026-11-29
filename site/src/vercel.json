@@ -10,6 +10,10 @@
     {
       "source": "/marketplace",
       "destination": "/marketplace.html"
+    },
+    {
+      "source": "/xeneon-edge-mac",
+      "destination": "/xeneon-edge-mac.html"
     }
   ],
   "headers": [
@@ -72,6 +76,11 @@
     {
       "source": "/index.html",
       "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/xeneon-edge-mac.html",
+      "destination": "/xeneon-edge-mac",
       "permanent": true
     }
   ]

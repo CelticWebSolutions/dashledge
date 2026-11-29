@@ -160,15 +160,37 @@ console.log(`Built ${packages.length} widget packages into ${out}`);
     inLanguage: 'en-US', publisher: {'@id': SITE + '/#org'}};
   const app = {'@type': 'SoftwareApplication', '@id': SITE + '/#app', name: 'Dashledge',
     description: 'A touch dashboard for the CORSAIR XENEON EDGE on your Mac: music, live system stats, weather, mail and calendar, your homelab and more, with widgets from the Dashledge Marketplace.',
+    alternateName: ['Dashledge for XENEON EDGE', 'XENEON EDGE app for Mac'],
     url: SITE + '/', applicationCategory: 'UtilitiesApplication', applicationSubCategory: 'Dashboard',
-    operatingSystem: 'macOS (Apple silicon)', ...(version ? {softwareVersion: version} : {}), downloadUrl: SITE + '/download',
+    operatingSystem: 'macOS', processorRequirements: 'Apple silicon (M1 or later)',
+    keywords: 'CORSAIR XENEON EDGE, XENEON EDGE Mac, XENEON EDGE macOS, touch dashboard, Mac widgets, Apple silicon, second screen, touchscreen',
+    featureList: ['Touch support for the CORSAIR XENEON EDGE on macOS', 'Spotify and Apple Music controls', 'Live Mac CPU, GPU, memory and network stats',
+      'Weather, Mail, Calendar, Reminders and Shortcuts', 'Homelab widgets for Unraid, Proxmox, Emby and ComfyUI', 'Sandboxed plugin Marketplace'], ...(version ? {softwareVersion: version} : {}), downloadUrl: SITE + '/download',
     installUrl: SITE + '/download', license: 'https://opensource.org/licenses/MIT', isAccessibleForFree: true,
     image: SITE + '/og.png', screenshot: SITE + '/og.png',
     offers: {'@type': 'Offer', price: '0', priceCurrency: 'USD', availability: 'https://schema.org/InStock'},
     publisher: {'@id': SITE + '/#org'}, codeRepository: 'https://github.com/dgruhin-hrizn/dashledge'};
   const home = {'@type': 'WebPage', '@id': SITE + '/#page', url: SITE + '/', name: 'Dashledge: Touch Dashboard for the CORSAIR XENEON EDGE on Mac',
-    isPartOf: {'@id': SITE + '/#website'}, about: {'@id': SITE + '/#app'}, inLanguage: 'en-US',
+    isPartOf: {'@id': SITE + '/#website'}, about: [{'@id': SITE + '/#app'}, {'@id': SITE + '/#edge'}], inLanguage: 'en-US',
     primaryImageOfPage: {'@type': 'ImageObject', url: SITE + '/og.png', width: 1200, height: 630}};
+  // The hardware the site is about (CORSAIR's product, described, not sold here).
+  const edge = {'@type': 'Thing', '@id': SITE + '/#edge', name: 'CORSAIR XENEON EDGE',
+    alternateName: 'XENEON EDGE',
+    description: '14.5-inch 2560 x 720 touchscreen display that connects over USB-C (DisplayPort Alt Mode) or HDMI.'};
+  // The homepage FAQ, read from its own markup so the two never drift.
+  const homeHtml = await readFile(join(out, 'index.html'), 'utf8');
+  const strip = h => h.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  const faq = {'@type': 'FAQPage', '@id': SITE + '/#faq', mainEntity: [...homeHtml.matchAll(/<div class="qa">\s*<h3>([\s\S]*?)<\/h3>\s*<p>([\s\S]*?)<\/p>/g)]
+    .map(([, q, a]) => ({'@type': 'Question', name: strip(q), acceptedAnswer: {'@type': 'Answer', text: strip(a)}}))};
+  const guide = {'@type': 'TechArticle', '@id': SITE + '/xeneon-edge-mac#article', url: SITE + '/xeneon-edge-mac',
+    headline: 'How to use the CORSAIR XENEON EDGE on a Mac', inLanguage: 'en-US', dateModified: today,
+    description: 'Connect the CORSAIR XENEON EDGE to a Mac, make its touchscreen work on macOS and turn it into a touch dashboard.',
+    image: [SITE + '/guide/edge-system.jpg', SITE + '/og.png?v=2'], author: {'@id': SITE + '/#org'}, publisher: {'@id': SITE + '/#org'},
+    about: [{'@id': SITE + '/#edge'}, {'@id': SITE + '/#app'}], proficiencyLevel: 'Beginner',
+    isPartOf: {'@id': SITE + '/#website'},
+    breadcrumb: {'@type': 'BreadcrumbList', itemListElement: [
+      {'@type': 'ListItem', position: 1, name: 'Dashledge', item: SITE + '/'},
+      {'@type': 'ListItem', position: 2, name: 'XENEON EDGE on Mac', item: SITE + '/xeneon-edge-mac'}]}};
   const plugin = l => ({'@type': 'SoftwareApplication', name: l.title, description: l.summary,
     url: `${SITE}/marketplace#${encodeURIComponent(l.id)}`, applicationCategory: 'UtilitiesApplication',
     applicationSubCategory: l.category || undefined, operatingSystem: 'macOS', softwareVersion: l.version,
@@ -190,7 +212,8 @@ console.log(`Built ${packages.length} widget packages into ${out}`);
     const html = await readFile(path, 'utf8');
     await writeFile(path, html.replace('<!-- build:jsonld -->', ld({'@context': 'https://schema.org', '@graph': graph})));
   };
-  await inject('index.html', [org, site, app, home]);
+  await inject('index.html', [org, site, app, home, edge, faq]);
+  await inject('xeneon-edge-mac.html', [org, site, app, edge, guide]);
   await inject('marketplace.html', [org, site, market]);
 
   // The Marketplace list in the HTML itself, for crawlers and for the first paint.
@@ -205,9 +228,10 @@ console.log(`Built ${packages.length} widget packages into ${out}`);
   await writeFile(join(out, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url><loc>${SITE}/</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority><image:image><image:loc>${SITE}/og.png</image:loc></image:image></url>
+  <url><loc>${SITE}/xeneon-edge-mac</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>0.9</priority><image:image><image:loc>${SITE}/guide/edge-system.jpg</image:loc></image:image></url>
   <url><loc>${SITE}/marketplace</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority><image:image><image:loc>${SITE}/og-marketplace.png</image:loc></image:image>${
     listings.flatMap(l => (l.previews || []).slice(0, 1)).map(p => `<image:image><image:loc>${SITE}${esc(p)}</image:loc></image:image>`).join('')}</url>
 </urlset>
 `);
-  console.log(`SEO: JSON-LD on 2 pages, ${listings.length} plugins prerendered, sitemap written (v${version})`);
+  console.log(`SEO: JSON-LD on 3 pages, ${listings.length} plugins prerendered, sitemap written (v${version})`);
 }
