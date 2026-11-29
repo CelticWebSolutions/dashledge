@@ -29,6 +29,7 @@
       <a href="#live">Try it</a>
       <a href="#widgets">Widgets</a>
       <a href="#plugins">Plugins</a>
+      <a href="#marketplace">Marketplace</a>
       <a href="https://github.com/dgruhin-hrizn/dashledge">GitHub</a>
       <a class="nav-get" data-download href="/download">Download</a>
     </nav>
@@ -64,6 +65,16 @@
           <button class="step" id="prev" aria-label="Previous page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
           <button class="step" id="next" aria-label="Next page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
           <button class="step" id="expand" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        </div>
+      </div>
+      <div class="tint" id="tint" aria-label="Widget colours">
+        <div class="tint-copy">
+          <h3>Make it yours</h3>
+          <p id="tint-note">Pick a highlight and a text colour. Widgets that follow your colours change as you tap.</p>
+        </div>
+        <div class="tint-pick">
+          <div class="swatches" id="accents" role="radiogroup" aria-label="Highlight colour"></div>
+          <div class="swatches small" id="texts" role="radiogroup" aria-label="Text colour"></div>
         </div>
       </div>
       <p class="caption">That’s the actual app, running in your browser on made-up data. Drag across it to change pages, skip a song, check off a reminder.<span class="phone-only"> On a phone, the corner button turns it sideways and full size.</span></p>
@@ -133,6 +144,25 @@
   ]
 }</code></pre>
       </div>
+    </section>
+
+    <section class="market" id="marketplace" aria-labelledby="market-title">
+      <div class="market-head">
+        <h2 id="market-title">The Marketplace</h2>
+        <p>More widgets, from Dashledge and from people who build their own. Every listing is reviewed before it goes up, installs in a tap from Settings, and runs in the same sandbox as the rest.</p>
+      </div>
+      <figure class="feature">
+        <div class="feature-device"><div class="feature-glass" id="feature-shots"></div></div>
+        <figcaption>
+          <span class="feature-label">Featured</span>
+          <h3 id="feature-name"></h3>
+          <span class="badge" id="feature-by"></span>
+          <p id="feature-sum"></p>
+          <a class="more dark" id="feature-link" href="#">See it on GitHub</a>
+        </figcaption>
+      </figure>
+      <ul class="listings" id="listings"></ul>
+      <p class="submit">Built something? <a href="https://github.com/dgruhin-hrizn/dashledge-plugins/blob/main/CONTRIBUTING.md">List it in the Marketplace</a>. Widget Studio packs it and opens the pull request for you.</p>
     </section>
 
     <section class="get" aria-labelledby="get-title">

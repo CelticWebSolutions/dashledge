@@ -106,3 +106,16 @@ await writeFile(join(out, 'edge/fixtures/index.js'),
   `\nexport default [${fixtures.map((_, i) => 'f' + i).join(', ')}];\n`);
 
 console.log(`Built ${packages.length} widget packages into ${out}`);
+
+// 5. The Marketplace section reads site/.media-cache/marketplace/ (gitignored), filled from the
+// registry by tools/fetch-marketplace.mjs. Fetch it when empty; offline, the section hides itself.
+{
+  const cache = join(here, '.media-cache/marketplace');
+  let have = false;
+  try { have = (await readdir(cache)).includes('listings.json'); } catch {}
+  if (!have) {
+    try { (await import('node:child_process')).execFileSync('node', [join(here, 'tools/fetch-marketplace.mjs')], {stdio: 'inherit'}); }
+    catch { console.warn('Marketplace listings unavailable; the section will hide itself.'); }
+  }
+  try { await cp(cache, join(out, 'marketplace'), {recursive: true}); } catch {}
+}

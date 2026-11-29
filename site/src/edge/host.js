@@ -7,8 +7,9 @@ import fixtures from './fixtures/index.js';
 
 const handlers = {
   list_packages: () => packages,
-  general_settings: () => ({primary: '#edf0e6', accent: '#f88d4f', vertical: false, show_seconds: false,
-    focus_minutes: 25, direct_touch: true, display: '', auto_updates: false}),
+  // Settings › Appearance. The page's colour control changes the same stored setting the
+  // app's Settings window does (edge.general.v1), so widgets update exactly as they would.
+  general_settings: () => appearance(),
   rundmd_has_default: () => false,
   touch_status: () => null,
   display_info: () => ({width: 2560, height: 720, scale: 1}),
@@ -27,6 +28,20 @@ const handlers = {
 for (const f of fixtures) Object.assign(handlers, f.handlers || {});
 const layout = {...base, sources: [...base.sources, ...fixtures.flatMap(f => f.sources || [])], pages: [...base.pages, ...fixtures.flatMap(f => f.pages || [])]
   .sort((a, b) => (a.order ?? 50) - (b.order ?? 50))};
+
+const APPEARANCE = 'edge.general.v1';
+export const defaultColors = {primary: '#edf0e6', accent: '#f88d4f'};
+function appearance() {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(APPEARANCE)) || {}; } catch {}
+  return {...defaultColors, vertical: false, showSeconds: false, focusMinutes: 25, directTouch: true,
+    display: '', autoUpdates: false, ...saved};
+}
+// Change the text or highlight colour. Every dashboard frame hears the storage event.
+export function setColors(patch) {
+  localStorage.setItem(APPEARANCE, JSON.stringify({...appearance(), ...patch}));
+}
+export const colors = () => { const {primary, accent} = appearance(); return {primary, accent}; };
 
 export function register(more) { Object.assign(handlers, more); }
 
@@ -49,5 +64,6 @@ window.__TAURI__ = {core: {invoke, Channel}, event: {listen: async () => () => {
 export function seed(pageId) {
   localStorage.setItem('edge-workbench.layout.v1', JSON.stringify(layout));
   localStorage.setItem('edge.current', pageId || layout.pages[0].id);
+  localStorage.setItem(APPEARANCE, JSON.stringify({...appearance(), ...defaultColors}));
 }
 export {layout};
