@@ -20,7 +20,8 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, CString};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Sender};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::Manager;
@@ -141,15 +142,35 @@ struct Store {
 
 enum Job {
     /// Say a line now: made sentence by sentence, the first playing while the next is made.
-    Say(String, Voice),
+    /// The number is the stop generation it was queued in.
+    Say(String, Voice, u64),
     /// Make a reminder alert's audio ahead of time, under `key`.
     Prepare(String, String, Voice),
     /// Play an alert prepared under `key`, or say `text` if it isn't ready.
-    Play(String, String, Voice),
+    Play(String, String, Voice, u64),
+}
+
+impl Job {
+    /// Whether a Stop came after this job was queued, so it must not be heard.
+    fn stopped(&self) -> bool {
+        match self {
+            Job::Say(.., queued) | Job::Play(.., queued) => *queued != stops(),
+            Job::Prepare(..) => false,
+        }
+    }
+}
+
+/// Lines and alerts waiting for the speaker. Beyond this, new ones are refused.
+const QUEUE: usize = 16;
+/// Bumped by every Stop: queued and half-spoken lines from before it fall silent.
+static STOPS: AtomicU64 = AtomicU64::new(0);
+
+fn stops() -> u64 {
+    STOPS.load(Ordering::SeqCst)
 }
 
 static STORE: OnceLock<Mutex<Store>> = OnceLock::new();
-static SPEAKER: OnceLock<Mutex<Sender<Job>>> = OnceLock::new();
+static SPEAKER: OnceLock<SyncSender<Job>> = OnceLock::new();
 static AUDIO_DIR: OnceLock<PathBuf> = OnceLock::new();
 static LAST_WIDGET_LINE: Mutex<Option<Instant>> = Mutex::new(None);
 
@@ -191,8 +212,8 @@ fn play(file: &Path, volume: f32) -> f64 {
 /// Says one line. Its sentences are made two at a time, each in its own file, and
 /// played in order as soon as the one before finishes, so the first word comes after
 /// one short sentence and later ones are ready in time. Files are deleted once played.
-/// Stops early when muted or the voice is removed.
-fn speak_now(text: &str, voice: &Voice) {
+/// Stops early when muted, stopped after `queued`, or the voice is removed.
+fn speak_now(text: &str, voice: &Voice, queued: u64) {
     if !crate::kokoro::ready() {
         return;
     }
@@ -228,7 +249,7 @@ fn speak_now(text: &str, voice: &Voice) {
         let Some(file) = made else { stopped = true; continue };
         if !stopped {
             std::thread::sleep(playing_until.saturating_duration_since(Instant::now()));
-            stopped = current().muted || !crate::kokoro::ready();
+            stopped = current().muted || stops() != queued || !crate::kokoro::ready();
         }
         if !stopped {
             let seconds = play(&file, voice.volume);
@@ -254,8 +275,11 @@ fn speaker_loop(rx: std::sync::mpsc::Receiver<Job>) {
     // Prepared alerts: key → (file, voice it was made with). At most a few at a time.
     let mut ready: HashMap<String, (PathBuf, String)> = HashMap::new();
     for job in rx {
+        if job.stopped() {
+            continue;
+        }
         match job {
-            Job::Say(text, voice) => speak_now(&text, &voice),
+            Job::Say(text, voice, queued) => speak_now(&text, &voice, queued),
             Job::Prepare(key, text, voice) => {
                 if ready.contains_key(&key) || !crate::kokoro::ready() {
                     continue;
@@ -274,7 +298,7 @@ fn speaker_loop(rx: std::sync::mpsc::Receiver<Job>) {
                     ready.insert(key, (file, voice.voice.clone()));
                 }
             }
-            Job::Play(key, text, voice) => match ready.remove(&key) {
+            Job::Play(key, text, voice, queued) => match ready.remove(&key) {
                 Some((file, made_with)) if made_with == voice.voice && file.is_file() => {
                     let seconds = play(&file, voice.volume);
                     std::thread::sleep(Duration::from_secs_f64(seconds.max(0.0)) + Duration::from_millis(200));
@@ -284,22 +308,37 @@ fn speaker_loop(rx: std::sync::mpsc::Receiver<Job>) {
                     if let Some((file, _)) = other {
                         let _ = std::fs::remove_file(file);
                     }
-                    speak_now(&text, &voice);
+                    speak_now(&text, &voice, queued);
                 }
             },
         }
     }
 }
 
-fn send(job: Job) {
-    if let Some(tx) = SPEAKER.get() {
-        let _ = tx.lock().unwrap().send(job);
+/// Queue a job for the speaker thread without waiting. False when the queue is full.
+fn send(job: Job) -> bool {
+    SPEAKER.get().is_some_and(|tx| queue(tx, job))
+}
+
+fn queue(tx: &SyncSender<Job>, job: Job) -> bool {
+    match tx.try_send(job) {
+        Ok(()) => true,
+        Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => false,
     }
 }
 
-/// Queues a line for the speaker thread, so callers never wait on synthesis.
-fn say(text: &str, voice: &Voice) {
-    send(Job::Say(text.to_string(), voice.clone()));
+/// Queue a job from Dashledge's own reminder loop, waiting for room: a widget filling the
+/// queue must not cost the user an alert. Widgets can't reach this path.
+fn send_waiting(job: Job) {
+    if let Some(tx) = SPEAKER.get() {
+        let _ = tx.send(job);
+    }
+}
+
+/// Queues a line for the speaker thread, so callers never wait on synthesis. False when
+/// the queue is full.
+fn say(text: &str, voice: &Voice) -> bool {
+    send(Job::Say(text.to_string(), voice.clone(), stops()))
 }
 
 fn local_minute() -> u32 {
@@ -344,8 +383,8 @@ pub fn init(app: &tauri::AppHandle) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&audio);
     let _ = AUDIO_DIR.set(audio);
     crate::kokoro::init(&data);
-    let (tx, rx) = channel::<Job>();
-    let _ = SPEAKER.set(Mutex::new(tx));
+    let (tx, rx) = sync_channel::<Job>(QUEUE);
+    let _ = SPEAKER.set(tx);
     std::thread::Builder::new().name("voice-speaker".into()).spawn(move || speaker_loop(rx)).map_err(|e| e.to_string())?;
     std::thread::Builder::new().name("reminder-voice".into()).spawn(run).map_err(|e| e.to_string())?;
     Ok(())
@@ -386,6 +425,8 @@ fn run() {
         // Make the audio for alerts due in the next two minutes, so they play on time.
         if !voice.muted && crate::kokoro::ready() && !voice.quiet_at(local_minute()) {
             for (key, _, text) in alerts(&items, voice.lead, now + AHEAD, AHEAD) {
+                // Refused when the queue is full; the next pass asks again, and an alert that
+                // isn't ready by its time is said directly.
                 if !said.contains(&key) {
                     send(Job::Prepare(key, text, voice.clone()));
                 }
@@ -409,11 +450,11 @@ fn run() {
         if !held.is_empty() {
             let open: Vec<String> = held.drain(..).filter(|(id, _)| items.iter().any(|item| &item.id == id)).map(|(_, title)| title).collect();
             if let Some(summary) = held_summary(&open) {
-                say(&summary, &voice);
+                send_waiting(Job::Say(summary, voice.clone(), stops()));
             }
         }
         for (key, _, text) in fresh {
-            send(Job::Play(key, text, voice.clone()));
+            send_waiting(Job::Play(key, text, voice.clone(), stops()));
         }
     }
 }
@@ -510,8 +551,10 @@ pub fn speech_line(text: String) -> Value {
         if last.is_some_and(|at| at.elapsed() < Duration::from_secs(1)) {
             return Err("busy");
         }
+        if !say(&line, &voice) {
+            return Err("busy");
+        }
         *last = Some(Instant::now());
-        say(&line, &voice);
         Ok(())
     })();
     match reason {
@@ -522,6 +565,8 @@ pub fn speech_line(text: String) -> Value {
 
 #[tauri::command]
 pub fn speech_stop_all() {
+    // First, so the speaker skips what's queued and stops between sentences.
+    STOPS.fetch_add(1, Ordering::SeqCst);
     unsafe { speech_stop() };
 }
 
@@ -531,6 +576,42 @@ mod tests {
 
     fn due(id: &str, title: &str, due_at: i64) -> Due {
         Due { id: id.into(), title: title.into(), due_at }
+    }
+
+    #[test]
+    fn stop_silences_every_queued_line_not_just_the_current_one() {
+        let (tx, rx) = sync_channel::<Job>(QUEUE);
+        assert!(queue(&tx, Job::Say("one".into(), Voice::default(), stops())));
+        assert!(queue(&tx, Job::Play("k".into(), "two".into(), Voice::default(), stops())));
+        assert!(queue(&tx, Job::Prepare("k".into(), "made ahead".into(), Voice::default())));
+        speech_stop_all();
+        let after = Job::Say("three".into(), Voice::default(), stops());
+        let queued: Vec<Job> = rx.try_iter().collect();
+        assert!(queued[0].stopped() && queued[1].stopped(), "lines queued before Stop stay silent");
+        assert!(!queued[2].stopped(), "preparing audio isn't playing it");
+        assert!(!after.stopped(), "a line after Stop still plays");
+    }
+
+    #[test]
+    fn a_full_queue_still_takes_a_due_alert() {
+        let (tx, rx) = sync_channel::<Job>(QUEUE);
+        while queue(&tx, Job::Prepare("k".into(), "ahead".into(), Voice::default())) {}
+        // The reminder loop waits for room instead of losing the alert.
+        let sender = std::thread::spawn(move || tx.send(Job::Play("due".into(), "Now".into(), Voice::default(), stops())).is_ok());
+        let drained: Vec<Job> = (0..=QUEUE).map(|_| rx.recv().unwrap()).collect();
+        assert!(sender.join().unwrap());
+        assert!(matches!(drained.last(), Some(Job::Play(key, ..)) if key == "due"));
+    }
+
+    #[test]
+    fn the_speaker_queue_is_bounded() {
+        let (tx, _rx) = sync_channel::<Job>(QUEUE);
+        let mut taken = 0;
+        while queue(&tx, Job::Say("again".into(), Voice::default(), stops())) {
+            taken += 1;
+            assert!(taken <= QUEUE, "the queue must refuse past its bound");
+        }
+        assert_eq!(taken, QUEUE);
     }
 
     #[test]

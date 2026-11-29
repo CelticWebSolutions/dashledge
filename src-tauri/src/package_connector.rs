@@ -250,8 +250,29 @@ pub(crate) async fn open_socket(handle: usize, socket: i64, kind: &str, connecti
     }
     let (url, name, value) = (CString::new(url.as_str()).unwrap(), CString::new(name).unwrap(), CString::new(value).unwrap_or_default());
     let ca = CString::new(ca).unwrap_or_default();
+    // Held across the native open, so a close that races it waits and then finds the socket.
+    let mut opening = OPENING.lock().unwrap();
+    if opening.remove(&socket) != Some(false) {
+        return Err(CLOSED_BEFORE_OPEN.into());
+    }
     unsafe { connector_ws_open(handle, socket, url.as_ptr(), name.as_ptr(), value.as_ptr(), ca.as_ptr()) };
     Ok(())
+}
+
+/// Sockets handed out but not yet opened natively, and whether they were closed meanwhile.
+/// A close that comes first wins: `open_socket` then never opens the socket.
+static OPENING: LazyLock<Mutex<HashMap<i64, bool>>> = LazyLock::new(Default::default);
+pub(crate) const CLOSED_BEFORE_OPEN: &str = "The socket was closed before it opened.";
+
+/// Register a socket before anything can close it. `open_socket` opens only a socket
+/// registered here and not closed since.
+pub(crate) fn begin_open(socket: i64) {
+    OPENING.lock().unwrap().insert(socket, false);
+}
+
+/// Forget a registered socket that will never open, such as after a failed sign-in.
+pub(crate) fn end_open(socket: i64) {
+    OPENING.lock().unwrap().remove(&socket);
 }
 
 /// The socket handle view streams use; connector runtimes start at 1.
@@ -267,7 +288,14 @@ pub(crate) fn socket_send_text(socket: i64, text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Close a socket, or, when it hasn't opened yet, make sure it never does.
 pub(crate) fn socket_close(socket: i64) {
+    let mut opening = OPENING.lock().unwrap();
+    if let Some(closed) = opening.get_mut(&socket) {
+        *closed = true;
+        return;
+    }
+    drop(opening);
     unsafe { connector_ws_close(socket) };
 }
 
@@ -731,6 +759,7 @@ fn host_op(rt: &Runtime, op: &str, args: Value) -> Result<Value, String> {
                 return Err("A connector may keep at most 8 sockets open.".into());
             }
             let global = next_socket();
+            begin_open(global);
             sockets.insert(global, local);
             drop(sockets);
             // The connector's thread isn't async: wait here for a sign-in, if any.
@@ -738,6 +767,7 @@ fn host_op(rt: &Runtime, op: &str, args: Value) -> Result<Value, String> {
                 Ok(link) => link,
                 Err(error) => {
                     rt.sockets.lock().unwrap().remove(&global);
+                    end_open(global);
                     return Err(error);
                 }
             };
@@ -747,8 +777,12 @@ fn host_op(rt: &Runtime, op: &str, args: Value) -> Result<Value, String> {
             let (handle, kind, tx) = (rt.handle, rt.kind.clone(), rt.tx.clone());
             tauri::async_runtime::spawn(async move {
                 if let Err(error) = open_socket(handle, global, &kind, target.as_ref(), &auth, url).await {
-                    if let Some(rt) = runtime(handle) {
-                        rt.sockets.lock().unwrap().remove(&global);
+                    // A failed sign-in leaves the socket registered: forget it.
+                    end_open(global);
+                    // Closed by the connector or its stop: there's no one to tell.
+                    let tracked = runtime(handle).is_some_and(|rt| rt.sockets.lock().unwrap().remove(&global).is_some());
+                    if !tracked {
+                        return;
                     }
                     let _ = tx.send(Event::Socket { id: local, kind: "error".into(), data: error });
                     let _ = tx.send(Event::Socket { id: local, kind: "close".into(), data: "1006".into() });
@@ -778,7 +812,7 @@ fn host_op(rt: &Runtime, op: &str, args: Value) -> Result<Value, String> {
                 unsafe { connector_ws_send(global, text.as_ptr()) };
             } else {
                 rt.sockets.lock().unwrap().remove(&global);
-                unsafe { connector_ws_close(global) };
+                socket_close(global);
             }
             Ok(Value::Null)
         }
@@ -929,7 +963,7 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
             }
         }
         for (global, _) in rt.sockets.lock().unwrap().drain() {
-            unsafe { connector_ws_close(global) };
+            socket_close(global);
         }
         RUNTIMES.lock().unwrap().remove(&handle);
         drop(context);
@@ -1188,6 +1222,67 @@ mod tests {
             "sources": {"min": 0, "max": 1, "auth": "none"},
             "connector": {"entry": "connector.js", "hosts": hosts}});
         package_manifest::validate(&raw, package_manifest::Origin::Installed).unwrap()
+    }
+
+    /// A listener that reports whether a WebSocket handshake reached it within `wait`.
+    fn handshake_listener(wait: Duration) -> (Url, std::thread::JoinHandle<bool>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let url = Url::parse(&format!("ws://{}/socket", listener.local_addr().unwrap())).unwrap();
+        let seen = std::thread::spawn(move || {
+            let until = Instant::now() + wait;
+            while Instant::now() < until {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    stream.set_nonblocking(false).unwrap();
+                    stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                    let mut buffer = [0u8; 2048];
+                    let read = stream.read(&mut buffer).unwrap_or(0);
+                    return String::from_utf8_lossy(&buffer[..read]).to_ascii_lowercase().contains("upgrade: websocket");
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            false
+        });
+        (url, seen)
+    }
+
+    #[test]
+    fn a_socket_closed_before_it_opens_never_opens() {
+        // Closed in the same tick it was opened, as `wsOpen` then `close()` does.
+        let (url, seen) = handshake_listener(Duration::from_millis(800));
+        let socket = next_socket();
+        begin_open(socket);
+        socket_close(socket);
+        let opened = tauri::async_runtime::block_on(open_socket(STREAM_HANDLE, socket, "plugin.ws-test", None, &Auth::None, url));
+        assert_eq!(opened, Err(CLOSED_BEFORE_OPEN.to_string()));
+        assert!(!seen.join().unwrap(), "the native socket must not open");
+        assert!(!OPENING.lock().unwrap().contains_key(&socket), "the closed socket is forgotten");
+
+        // A socket nobody registered isn't opened either.
+        let (url, seen) = handshake_listener(Duration::from_millis(500));
+        let stray = next_socket();
+        assert!(tauri::async_runtime::block_on(open_socket(STREAM_HANDLE, stray, "plugin.ws-test", None, &Auth::None, url)).is_err());
+        assert!(!seen.join().unwrap());
+    }
+
+    #[test]
+    fn a_socket_left_open_opens_and_a_later_close_reaches_it() {
+        let (url, seen) = handshake_listener(Duration::from_secs(5));
+        let socket = next_socket();
+        begin_open(socket);
+        tauri::async_runtime::block_on(open_socket(STREAM_HANDLE, socket, "plugin.ws-test", None, &Auth::None, url)).unwrap();
+        assert!(seen.join().unwrap(), "the handshake reaches the server");
+        assert!(!OPENING.lock().unwrap().contains_key(&socket));
+        socket_close(socket); // Now a native close, not a mark.
+        assert!(!OPENING.lock().unwrap().contains_key(&socket));
+    }
+
+    #[test]
+    fn a_failed_open_is_forgotten() {
+        let socket = next_socket();
+        begin_open(socket);
+        end_open(socket);
+        assert!(!OPENING.lock().unwrap().contains_key(&socket));
     }
 
     #[test]

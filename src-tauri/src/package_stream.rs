@@ -233,8 +233,14 @@ pub async fn package_stream_open(id: String, viewer: String, stream: String, par
     }
     let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
     url.set_scheme(scheme).map_err(|_| "Invalid stream address")?;
-    admit(socket, &id, &viewer, Transport::Websocket, channel)?;
+    // Registered first, so a close while it signs in (its viewer goes, say) keeps it shut.
+    package_connector::begin_open(socket);
+    if let Err(error) = admit(socket, &id, &viewer, Transport::Websocket, channel) {
+        package_connector::end_open(socket);
+        return Err(error);
+    }
     if let Err(error) = package_connector::open_socket(package_connector::STREAM_HANDLE, socket, &kind, Some(&target), &auth, url).await {
+        package_connector::end_open(socket);
         STREAMS.lock().unwrap().remove(&socket);
         return Err(error);
     }
@@ -292,6 +298,17 @@ mod tests {
         event(-101, "close", "1000");
         assert!(owned("pkg-1", "v1", -101).is_err(), "a closed stream is forgotten");
         STREAMS.lock().unwrap().retain(|id, _| ![-102, -103].contains(id));
+    }
+
+    #[test]
+    fn a_stream_whose_viewer_goes_while_it_signs_in_never_opens() {
+        let socket = -301;
+        package_connector::begin_open(socket);
+        register(socket, "pkg-9", "gone");
+        close_for("pkg-9", Some("gone")); // The viewer left before the socket opened.
+        let url = Url::parse("ws://127.0.0.1:9/stream").unwrap();
+        let opened = tauri::async_runtime::block_on(package_connector::open_socket(package_connector::STREAM_HANDLE, socket, "plugin.ws-test", None, &Auth::None, url));
+        assert_eq!(opened, Err(package_connector::CLOSED_BEFORE_OPEN.to_string()));
     }
 
     #[test]
