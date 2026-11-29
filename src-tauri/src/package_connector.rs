@@ -1085,6 +1085,7 @@ pub fn package_close(id: String, viewer: String) {
         feed.last_attached = Instant::now();
     }
     crate::package_stream::close_for(&id, Some(&viewer));
+    crate::package_playback::close_for(&id, Some(&viewer));
 }
 
 /// The connector commands a package declares, for the bridge.

@@ -107,7 +107,7 @@ fn close(socket: i64) {
 
 /// Whether an HTTP stream's body may reach a view: live audio or video only. Anything else,
 /// such as a JSON reply, goes through `fetch` or `data`, where it is scrubbed as text.
-fn media(content_type: &str) -> bool {
+pub(crate) fn media(content_type: &str) -> bool {
     let kind = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
     kind.starts_with("video/") || kind.starts_with("audio/") || kind == "application/octet-stream"
 }

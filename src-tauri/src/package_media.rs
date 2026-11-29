@@ -22,7 +22,7 @@ use tauri::Manager;
 const CACHE_LIMIT: usize = 64 * 1024 * 1024;
 const CACHE_AGE: Duration = Duration::from_secs(600);
 /// The furthest ahead a view may ask to keep an image: a week's fixture plus its day.
-const KEEP_LIMIT: Duration = Duration::from_secs(8 * 24 * 3600);
+pub(crate) const KEEP_LIMIT: Duration = Duration::from_secs(8 * 24 * 3600);
 /// Disk space for kept images, per package.
 const KEPT_LIMIT: u64 = 64 * 1024 * 1024;
 
@@ -35,12 +35,12 @@ struct Cached {
 }
 static CACHE: LazyLock<Mutex<VecDeque<Cached>>> = LazyLock::new(Default::default);
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
 /// The keep time a view asked for, capped at `KEEP_LIMIT` ahead; none if already past.
-fn keep_until(asked: Option<f64>, now: u64) -> Option<u64> {
+pub(crate) fn keep_until(asked: Option<f64>, now: u64) -> Option<u64> {
     let asked = asked.filter(|t| t.is_finite() && *t > now as f64)? as u64;
     Some(asked.min(now + KEEP_LIMIT.as_millis() as u64))
 }
@@ -169,13 +169,19 @@ pub fn image_kind(bytes: &[u8]) -> Option<&'static str> {
 
 /// Where an image request goes, if the manifest allows it.
 fn image_url(manifest: &package_manifest::Manifest, target: Option<&Target>, path: &str) -> Result<Url, String> {
-    let refused = || format!("This widget didn’t declare the image “{path}”.");
+    declared_url(manifest, &manifest.images, "image", target, path)
+}
+
+/// Where a request for one of the manifest's declared `patterns` goes (its `images` or its
+/// `media`): a path under the connection, or a full URL on a connector host, query included.
+pub(crate) fn declared_url(manifest: &package_manifest::Manifest, patterns: &[String], what: &str, target: Option<&Target>, path: &str) -> Result<Url, String> {
+    let refused = || format!("This widget didn’t declare the {what} “{path}”.");
     let (route, query) = path.split_once('?').map_or((path, None), |(p, q)| (p, Some(q)));
     if query.is_some_and(|q| !package_manifest::image_query(q)) {
         return Err(refused());
     }
     if let Some((origin, rest)) = package_manifest::split_origin(route) {
-        let declared = manifest.images.iter().filter_map(|p| package_manifest::split_origin(p))
+        let declared = patterns.iter().filter_map(|p| package_manifest::split_origin(p))
             .any(|(o, pattern)| o.eq_ignore_ascii_case(origin) && package_manifest::image_matches(pattern, rest));
         let host = manifest.connector.as_ref().is_some_and(|c| c.hosts.iter().any(|h| h.eq_ignore_ascii_case(origin)));
         if !declared || !host {
@@ -183,7 +189,7 @@ fn image_url(manifest: &package_manifest::Manifest, target: Option<&Target>, pat
         }
         return Url::parse(path).map_err(|_| refused());
     }
-    let declared = manifest.images.iter().filter(|p| package_manifest::split_origin(p).is_none())
+    let declared = patterns.iter().filter(|p| package_manifest::split_origin(p).is_none())
         .any(|pattern| package_manifest::image_matches(pattern, route));
     let target = target.ok_or("Choose a connection for this widget.")?;
     if !declared {
