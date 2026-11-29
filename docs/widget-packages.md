@@ -76,7 +76,7 @@ The validator refuses a collector in an installed or unpacked package. A view on
 
 - A message counts only when its `source` is a registered frame's `contentWindow`. Everything else is ignored.
 - `packageState(entry)` is what a view sees in `Dashledge.subscribe`:
-  - the theme: the placement's colours, else General;
+  - the theme: the placement's colours, else the app's colours from Appearance;
   - the display name, server name and host;
   - the connection's type (`connectionType`, from `sources.types`);
   - the viewport (`native` or `reference`);
@@ -97,7 +97,7 @@ The validator refuses a collector in an installed or unpacked package. A view on
 
 ## Per-placement state
 
-A **placement** is one slot on one page. Keep its choices with it, never in the widget or in General.
+A **placement** is one slot on one page. Keep its choices with it, never in the widget or in an app-wide setting such as Appearance.
 
 | What | Stored on the slot | Edited from | Reaches the widget |
 | --- | --- | --- | --- |

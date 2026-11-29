@@ -46,7 +46,7 @@ export function pluginStatus(plugin) {
     if (plugin.origin === 'unpacked') return {label: 'Unpacked', tone: 'muted', text: 'A folder with this ID is loaded in Widget Studio.'};
     return {label: 'Unverified', tone: 'muted', text: 'Installed from a file, not from the Marketplace.'};
   }
-  if (!plugin.available) return {label: 'Needs a newer Dashledge', tone: 'muted', text: 'Update Dashledge in General to install it.'};
+  if (!plugin.available) return {label: 'Needs a newer Dashledge', tone: 'muted', text: 'Update Dashledge in Updates & about to install it.'};
   return null;
 }
 
@@ -146,9 +146,9 @@ export function renderMarketplace(ui, state) {
       await load(false);
     } catch (e) { notice(e?.message || String(e)); } finally { check.disabled = false; }
   });
-  // The automatic-update choice lives in General › Updates, beside Dashledge's own.
+  // The automatic-update choice lives in Updates & about, beside Dashledge's own.
   const autoNote = el('span', 'market-auto', autoUpdateText(state.view?.autoUpdate));
-  const change = button('Change in General', () => ui.openTab?.('General'), 'quiet');
+  const change = button('Change in Updates & about', () => ui.openTab?.('Updates'), 'quiet');
   const actions = row(autoNote, change, check);
   actions.classList.add('market-actions');
   main.append(heading('Marketplace', actions));

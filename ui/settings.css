@@ -343,3 +343,12 @@
 .needs-why {font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);white-space:nowrap}
 .needs-row button {min-height:40px;white-space:nowrap}
 @media (max-width:720px) {.needs-row {grid-template-columns:auto minmax(0,1fr)}.needs-why {display:none}.needs-row button {grid-column:2;justify-self:start}}
+/* Sidebar groups: Your Edge, This Mac, Dashledge. */
+.settings nav .nav-heading {margin:14px 10px 2px;font-size:10.5px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;color:#7f8985}
+.settings nav .nav-heading:first-child {margin-top:0}
+/* Updates & about. */
+.update-row {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-block:6px}
+.update-row strong,.update-row small {display:block}
+.about-column {display:grid;gap:16px;align-content:start}
+.settings .about-column .about-panel {margin:0}
+.touch-permission {border-top:1px solid var(--border);margin-top:8px}

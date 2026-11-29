@@ -186,7 +186,7 @@ fn set_edge_output(
         ensure_main(&app)?;
         show_on_edge(&app);
     } else if let Some(win)=app.get_webview_window("main"){win.close().map_err(|e|e.to_string())?;}
-    tray::set_status(if !enabled {"Preview mode"} else if touch::edge_rect().is_some(){"Display connected"}else{"Waiting for display"});
+    tray::set_status(if !enabled {"Edge off"} else if touch::edge_rect().is_some(){"On the Edge"}else{"Waiting for the Edge"});
     Ok(())
 }
 
@@ -390,7 +390,7 @@ pub fn run() {
                 show_on_edge(app.handle());
             }
             if !enabled || edge.is_none(){open_settings(app.handle().clone())?;}
-            tray::set_status(if !enabled {"Preview mode"} else if edge.is_some() {"Display connected"}else{"Waiting for display"});
+            tray::set_status(if !enabled {"Edge off"} else if edge.is_some() {"On the Edge"}else{"Waiting for the Edge"});
 
             // Follow the Edge when it's plugged in, unplugged or rearranged, and
             // put the window back fullscreen if something knocked it out.

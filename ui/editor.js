@@ -13,7 +13,7 @@ import {savedDefaults,defaultValues,differences,setDefaults,applyEverywhere} fro
 import {HIGHLIGHTS,TEXTS,followsColors,placementOverride,writePreview,clearPreview} from './placement-colors.js';
 import {connectionLabel} from './display-name.js';
 import {guestRows,parseGuests} from './proxmox-guests.js';
-import {general,loadGeneral,updateGeneral,dimensions,onGeneral} from './general.js';
+import {general,loadGeneral,updateGeneral,dimensions,onGeneral,defaults as generalDefaults} from './general.js';
 import {icon} from './admin-icons.js';
 import {renderMarketplace,submissionFields} from './marketplace.js';
 import {widgetState,widgetTrust,NEEDS_YOU,ATTENTION} from './widget-state.js';
@@ -39,7 +39,14 @@ function loadMarketIds(){invoke('marketplace_installed').then(ids=>{marketIds=ne
 loadMarketIds();
 let tab='Overview',chosen=current(config).id,index=0,undo=[],statusTimer;
 const main=document.querySelector('#editor');
-const links=[['Overview','Overview','overview'],['General','General','general'],['Layouts','Pages & layouts','pages'],['Widget Studio','Widget Studio','studio'],['Marketplace','Marketplace','market'],['Connections','Connections','connections'],['Voice','Voice','voice'],['About','About','info']];
+// The sidebar, in three groups. Keys are route keys (settings-route.js): keep them stable.
+const navGroups=[
+  ['Your Edge',[['Overview','Overview','overview'],['Layouts','Pages & layouts','pages'],['Widget Studio','Widget Studio','studio'],['Marketplace','Marketplace','market'],['Connections','Connections','connections']]],
+  ['This Mac',[['Display','Display & touch','display'],['Appearance','Appearance','appearance'],['Voice','Voice','voice']]],
+  ['Dashledge',[['Updates','Updates & about','info']]],
+];
+// Tabs that were split or merged, so an old route or button still lands somewhere.
+const tabAlias={General:'Display',About:'Updates'};
 const sourcesStatus=new Map();
 function decorated(label,action,symbol,cls=''){const b=button(label,action,cls);b.prepend(icon(symbol));return b}
 function heading(text,actions){const h=el('header','admin-heading');h.append(el('h1','',text));if(actions)h.append(actions);return h}
@@ -48,7 +55,7 @@ function tag(kind){const t=el('span','kind-icon');t.dataset.kind=kind;const info
   return t}
 function panel(title,...children){const p=section(title,...children);p.classList.add('panel');return p}
 let detail=null,studioCategory;
-function go(next){tab=next;detail=null;render()}
+function go(next){tab=tabAlias[next]||next;detail=null;render()}
 function widgetSettings(kind){studioCategory=widgetInfo(config,kind)?.category;tab='Widget Studio';detail=kind;render()}
 // A package's Marketplace page, where its updates and pulled versions are handled.
 function openInMarketplace(kind){marketState.detail=kind;go('Marketplace')}
@@ -61,7 +68,7 @@ const badge=({label,tone})=>el('span','market-badge '+tone,label);
 function loadCatalogQuietly(){
   if(marketState.view||marketState.loading)return;
   marketState.loading=true;
-  invoke('marketplace_catalog',{refresh:false}).then(view=>{marketState.view=view;paintNav();if(['Overview','Widget Studio','Marketplace'].includes(tab))render()})
+  invoke('marketplace_catalog',{refresh:false}).then(view=>{marketState.view=view;paintNav();if(['Overview','Updates','Widget Studio','Marketplace'].includes(tab))render()})
     .catch(()=>{}).finally(()=>{marketState.loading=false});
 }
 // The one action that fixes a widget's state.
@@ -252,18 +259,18 @@ function placementPanel(p,i,s,assign,vertical){
   function drawBar(){
     const changed=dirty();bar.classList.toggle('dirty',changed);bar.replaceChildren();
     if(changed)bar.append(el('span','bar-note','Previewing on the Edge · not saved'),button('Discard',()=>{discardDraft();render()}),button('Save',save,'primary'));
-    else if(colors&&placementOverride(s.colors,gen))bar.append(el('span','bar-note','This placement has its own colours.'),button('Reset to General',()=>persist({colors:null})));
-    else bar.append(el('span','bar-note',colors?'Follows the General colours. Changes preview on the Edge.':'Changes preview on the Edge.'));
+    else if(colors&&placementOverride(s.colors,gen))bar.append(el('span','bar-note','This placement has its own colours.'),button('Use app colours',()=>persist({colors:null})));
+    else bar.append(el('span','bar-note',colors?'Follows the app colours in Appearance. Changes preview on the Edge.':'Changes preview on the Edge.'));
   }
   if(colors){
     const swatches=(title,key,choices)=>{
       const list=el('div','swatches '+(key==='accent'?'highlight':'text'));
       list.setAttribute('role','radiogroup');list.setAttribute('aria-label',title+' colour');
       const pick=value=>{draft.colors[key]=value;update()};
-      for(const [choice,value] of [['General',null],...choices]){
+      for(const [choice,value] of [['App colour',null],...choices]){
         const b=button('',()=>{last[key]='swatch';pick(value)},'swatch-choice');
         b.setAttribute('role','radio');b.style.setProperty('--swatch',value||gen[key]);
-        b.setAttribute('aria-label',value?choice+' '+value:'General '+gen[key]);b.title=b.getAttribute('aria-label');
+        b.setAttribute('aria-label',value?choice+' '+value:'App colour '+gen[key]);b.title=b.getAttribute('aria-label');
         if(key==='accent'){if(!value)b.append(el('span','auto','AUTO'))}
         else b.append(el('span','aa','Aa'),el('span','',choice));
         paints.push(()=>b.setAttribute('aria-checked',String((draft.colors[key]||null)===value)));
@@ -1107,16 +1114,21 @@ function needsList(){
 async function refreshSignals(){
   const [access,display]=await Promise.all([invoke('mac_access').catch(()=>signals.access),invoke('display_info')]);
   Object.assign(signals,{access,display});
-  document.querySelector('#device-status').textContent=display.enabled?(display.connected?'Display connected':'Awaiting display'):'Preview mode';
-  document.querySelector('.hardware-status').classList.toggle('online',!!display.connected);
+  paintDevice(display);
   const seen=JSON.stringify([needsList().map(item=>item.id),display.enabled,display.connected,display.size,display.touch?.state]);
   if(seen===signalsSeen)return;
   signalsSeen=seen;
   if(tab==='Overview'&&!document.querySelector('dialog[open]'))render();else paintNav();
 }
+// One set of words for the Edge wherever Settings shows it (the tray uses the same).
+const edgeWords=d=>!d?'Checking…':d.enabled?(d.connected?'On the Edge':'Waiting for the Edge'):'Edge off';
+function paintDevice(d){
+  document.querySelector('#device-status').textContent=edgeWords(d);
+  document.querySelector('.hardware-status').classList.toggle('online',!!d?.enabled&&!!d.connected);
+}
 function touchState(d,prefs){
   if(!d)return ['Checking touch','muted'];
-  if(!d.enabled)return ['Touch released in preview','muted'];
+  if(!d.enabled)return ['Touch released while the Edge is off','muted'];
   if(!prefs.directTouch)return ['Direct touch off','muted'];
   return {on:['Touch on','ok'],starting:['Connecting touch','muted'],needsPermission:['Touch needs Input Monitoring','warning'],failed:['Touch unavailable','danger']}[d.touch?.state]||['Touch off','muted'];
 }
@@ -1130,8 +1142,8 @@ function overviewTab(){
     return b;
   };
   const orientation=prefs.vertical?'vertical':'horizontal';
-  const edge=card('Edge',!d?'Checking…':d.enabled?(d.connected?'On the Edge':'Waiting for the Edge'):'Preview mode',
-    el('small','sub',d?.size?d.size+' · '+orientation:orientation[0].toUpperCase()+orientation.slice(1)),touchState(d,prefs),()=>go('General'));
+  const edge=card('Edge',edgeWords(d),
+    el('small','sub',d?.size?d.size+' · '+orientation:orientation[0].toUpperCase()+orientation.slice(1)),touchState(d,prefs),()=>go('Display'));
   const fixes=counts.fixes;
   const pages=card('Pages',counts.pages+(counts.pages===1?' page · ':' pages · ')+counts.widgets+(counts.widgets===1?' widget':' widgets'),
     el('small','sub','The Edge is showing '+showing.name),fixes?[fixes+(fixes===1?' tile needs':' tiles need')+' a fix','warning']:['Every tile ready','ok'],
@@ -1139,7 +1151,7 @@ function overviewTab(){
   const waiting=marketState.view?marketState.view.plugins.filter(p=>p.update).length:null;
   const updateLine=el('small','sub',updateMessage||'Checks for updates at launch and daily.');updateLine.setAttribute('role','status');
   const app=card('Dashledge',appVersion?'Version '+appVersion:'Dashledge',updateLine,
-    waiting===null?['Checking widgets','muted']:waiting?[waiting+(waiting===1?' widget update':' widget updates')+' waiting','accent']:['Widgets up to date','ok'],()=>go('General'));
+    waiting===null?['Checking widgets','muted']:waiting?[waiting+(waiting===1?' widget update':' widget updates')+' waiting','accent']:['Widgets up to date','ok'],()=>go('Updates'));
   invoke('update_status').then(message=>{updateMessage=message;if(updateLine.isConnected)updateLine.textContent=message}).catch(()=>{});
   const cards=el('div','overview-cards');cards.append(edge,pages,app);main.append(cards);
   // Needs you: one fix per row, the same routes the Edge's tiles use.
@@ -1175,66 +1187,159 @@ function overviewTab(){
   const poll=setInterval(()=>refreshSignals().catch(()=>{}),5000);
   cleanupTab=()=>clearInterval(poll);
 }
-function generalTab(){
-  main.append(heading('General',previewButton()));
-  const appearance=panel('Appearance',settingRow('Text color',preference('primary','color')),settingRow('Highlight color',preference('accent','color')));
+// Display & touch: whether Dashledge uses the Edge, which display, its orientation, and
+// direct touch with its macOS permission. The floating window preview works either way.
+function displayTab(){
+  main.append(heading('Display & touch'));
+  const show=panel('Show on the Edge'),touch=panel('Touch');
+  const preview=panel('Window preview',el('p','sub','A floating 32:9 window on this Mac. It works whether the Edge is on or off, so you can try pages without the display.'),previewButton());
+  const status=el('small','sub'),retry=button('Retry',async()=>{try{await invoke('retry_touch');refresh()}catch(e){notice(String(e))}});
+  status.setAttribute('role','status');
+  const permission=el('div','access-row touch-permission');
+  touch.append(settingRow('Direct touch · taps go to Dashledge and your Mac’s pointer stays where it is',preference('directTouch','checkbox')),
+    row(status,retry),permission);
   const p=general(),orient=el('div','segments');
   for(const [name,v] of [['Horizontal',false],['Vertical',true]]){
     const b=button(name,()=>{updateGeneral({vertical:v}).catch(e=>notice(String(e)));render()},p.vertical===v?'selected':'');
     b.setAttribute('aria-pressed',String(p.vertical===v));orient.append(b);
   }
-  const display=panel('Display'),touch=panel('Touch'),status=el('small','sub');
-  const retry=button('Retry',async()=>{try{await invoke('retry_touch');refresh()}catch(e){notice(String(e))}});
-  touch.append(settingRow('Direct touch · keep the desktop pointer in place',preference('directTouch','checkbox')),row(status,retry));
-  let displaySignature='';
+  const output=async on=>{try{await invoke('set_edge_output',{enabled:on});refresh()}catch(e){notice(String(e))}};
+  let signature='';
   const draw=d=>{
-    if(!display.isConnected)return;
+    if(!show.isConnected)return;
     const prefs=general();
-    const states={starting:'Connecting…',on:'Direct touch connected',off:'Direct touch off',needsPermission:'Allow Input Monitoring in macOS',failed:d.touch?.detail||'Touch unavailable'};
-    status.textContent=!d.enabled?'Touch released in preview mode':!prefs.directTouch?'Direct touch off':states[d.touch?.state]||'Touch unavailable';
+    const [text]=touchState(d,prefs);status.textContent=d.touch?.state==='failed'&&d.enabled&&prefs.directTouch?d.touch.detail||text:text;
     retry.disabled=!d.enabled||!prefs.directTouch;
-    const signature=JSON.stringify([d.displays,d.enabled,d.connected,prefs.display]);
-    if(signature===displaySignature)return;
-    displaySignature=signature;
+    paintDevice(d);
+    const value=accessValue(signals.access||{},'inputMonitoring'),state=accessState(value,'inputMonitoring');
+    const open=button('Open',()=>invoke('open_privacy',{pane:'inputMonitoring'}).catch(e=>notice(String(e))),state.fix?'primary':'');
+    open.setAttribute('aria-label','Open Input Monitoring in System Settings');
+    const label=el('div');label.append(el('strong','','Input Monitoring'),el('small','sub','macOS lets Dashledge read the Edge’s touches.'));
+    permission.replaceChildren(label,el('span','market-badge '+(state.tone==='bad'?'danger':state.tone),state.label),open);
+    const next=JSON.stringify([d.displays,d.enabled,d.connected,d.size,prefs.display]);
+    if(next===signature)return;
+    signature=next;
+    const onOff=el('div','segments');onOff.setAttribute('role','group');onOff.setAttribute('aria-label','Show on the Edge');
+    for(const [name,on] of [['On',true],['Off',false]]){
+      const b=button(name,()=>{if(on!==d.enabled)output(on)},d.enabled===on?'selected':'');
+      b.setAttribute('aria-pressed',String(d.enabled===on));onOff.append(b);
+    }
     const options=[['','Automatic · XENEON EDGE'],...d.displays.map(x=>[x.id,x.name+' · '+x.width+' × '+x.height])];
     const selected=general().display;
     if(selected&&!options.some(([id])=>id===selected))options.push([selected,'Disconnected display']);
-    const target=select(options,selected,async v=>{try{await updateGeneral({display:v});refresh()}catch(e){notice(String(e))}});target.id='output-screen';
-    const move=button('Move to display',async()=>{try{await invoke('move_to_display');refresh()}catch(e){notice(String(e))}});
-    const mode=d.enabled?'Physical display enabled':'Preview mode';
-    const actions=row(el('small','sub',mode),...(d.enabled?[button('Return to preview',async()=>{try{await invoke('set_edge_output',{enabled:false});refresh()}catch(e){notice(String(e))}})]:[]));
-    const output=settingRow('Output screen',target);
-    output.classList.add('output-screen');
-    display.replaceChildren(el('h2','','Display'),output,row(move),settingRow('Orientation',orient),el('small','sub','For a rotated display, also set its rotation in macOS Displays settings.'),actions);
-    document.querySelector('#device-status').textContent=d.enabled?(d.connected?'Display connected':'Awaiting display'):'Preview mode';
-    document.querySelector('.hardware-status').classList.toggle('online',!!d.connected);
+    // Choosing another display while Dashledge is on it moves there.
+    const target=select(options,selected,async v=>{
+      try{await updateGeneral({display:v});if(d.enabled)await invoke('move_to_display')}catch(e){notice(String(e))}
+      refresh();
+    });target.id='output-screen';
+    const where=el('p','sub',!d.enabled?'Dashledge isn’t using the Edge. The display and its touch are free for macOS. Settings and the window preview keep working.'
+      :d.connected?'Dashledge fills the Edge'+(d.size?' at '+d.size:'')+'.':'Waiting for the display. Connect it, or choose another below.');
+    where.setAttribute('role','status');
+    const display=settingRow('Display',target);display.classList.add('output-screen');
+    show.replaceChildren(el('h2','','Show on the Edge'),row(onOff),where,display,settingRow('Orientation',orient),
+      el('small','sub','For a rotated display, also set its rotation in macOS Displays settings.'));
   };
-  const refresh=()=>invoke('display_info').then(draw).catch(e=>{status.textContent=String(e)});
-  const updateText=el('small','sub');
-  updateText.setAttribute('role','status');
-  const restoreUpdate=()=>invoke('update_status').then(message=>{updateText.textContent=message}).catch(e=>notice(String(e)));
+  const refresh=()=>Promise.all([invoke('display_info'),invoke('mac_access').catch(()=>signals.access)])
+    .then(([d,access])=>{signals.display=d;signals.access=access;draw(d)}).catch(e=>{status.textContent=String(e)});
+  const grid=el('div','general-grid'),left=el('div','general-column'),right=el('div','general-column');
+  left.append(show);right.append(touch,preview);grid.append(left,right);main.append(grid);
+  if(signals.display)draw(signals.display);
+  refresh();
+  const poll=setInterval(()=>{if(!show.isConnected){clearInterval(poll);return}refresh()},3000);
+  cleanupTab=()=>clearInterval(poll);
+}
+// Appearance: the text and highlight colours every placement follows unless it has its
+// own, and the placements that do.
+function appearanceTab(){
+  main.append(heading('Appearance'));
+  const p=general();
+  const swatches=(title,key,choices)=>{
+    const list=el('div','swatches '+(key==='accent'?'highlight':'text'));
+    list.setAttribute('role','radiogroup');list.setAttribute('aria-label',title+' colour');
+    const current=String(p[key]||'').toLowerCase(),all=[['Default',generalDefaults[key]],...choices];
+    const write=value=>updateGeneral({[key]:value}).catch(e=>notice(String(e)));
+    for(const [choice,value] of all){
+      const b=button('',()=>{write(value);render()},'swatch-choice');
+      b.setAttribute('role','radio');b.style.setProperty('--swatch',value);
+      b.setAttribute('aria-label',choice+' '+value);b.title=b.getAttribute('aria-label');
+      b.setAttribute('aria-checked',String(current===value.toLowerCase()));
+      if(key==='primary')b.append(el('span','aa','Aa'),el('span','',choice));
+      else if(choice==='Default')b.append(el('span','auto','DEF'));
+      list.append(b);
+    }
+    const own=el('label','swatch-choice custom'),picker=el('input'),mine=!all.some(([,c])=>c.toLowerCase()===current);
+    picker.type='color';picker.value=current||generalDefaults[key];picker.setAttribute('aria-label','Custom '+title.toLowerCase()+' colour');
+    picker.oninput=picker.onchange=()=>{if(HEX.test(picker.value)){write(picker.value.toLowerCase());own.classList.add('checked');own.style.setProperty('--swatch',picker.value)}};
+    own.classList.toggle('checked',mine);if(mine)own.style.setProperty('--swatch',current);
+    own.append(picker,el('span','',key==='accent'?'+':'Custom'));list.append(own);
+    return list;
+  };
+  const scope=()=>el('span','scope-tag','Every placement without its own');
+  const highlight=panel('Highlight',swatches('Highlight','accent',HIGHLIGHTS));highlight.querySelector('h2').append(scope());
+  const text=panel('Text',swatches('Text','primary',TEXTS));text.querySelector('h2').append(scope());
+  // Placements with their own colours: Edit opens the placement, Reset follows the app again.
+  const own=config.pages.flatMap(pg=>pg.slots.flatMap((slot,i)=>placementOverride(slot.colors)?[{pg,slot,i}]:[]));
+  const overrides=panel('Placements with their own colours');
+  if(own.length)overrides.querySelector('h2').append(el('span','scope-tag',String(own.length)));
+  else overrides.append(el('p','empty-info','None. Every placement follows these colours. Give one its own in Pages & layouts.'));
+  for(const {pg,slot,i} of own){
+    const line=el('div','service-row'),info=el('div','service-identity'),actions=el('div','service-actions');
+    const names={accent:'Highlight',primary:'Text'};
+    info.append(el('strong','',pg.name+' · Section '+(i+1)+' · '+kindTitle(slot.kind)),
+      el('small','sub',Object.entries(placementOverride(slot.colors)).map(([k,v])=>names[k]+' '+v).join(' · ')));
+    const edit=button('Edit',()=>followTarget({tab:'Layouts',page:pg.id,index:i}));
+    const reset=button('Reset',()=>change(()=>{const s=config.pages.find(x=>x.id===pg.id)?.slots.find(x=>x.id===slot.id);if(s)delete s.colors}),'quiet');
+    edit.setAttribute('aria-label','Edit '+pg.name+' section '+(i+1));reset.setAttribute('aria-label','Reset colours of '+pg.name+' section '+(i+1));
+    actions.append(edit,reset);line.append(tag(slot.kind),info,actions);overrides.append(line);
+  }
+  const grid=el('div','general-grid'),left=el('div','general-column'),right=el('div','general-column');
+  left.append(highlight,text);right.append(overrides);grid.append(left,right);main.append(grid);
+}
+// Updates & about: Dashledge's own updates and the Marketplace widgets', side by side,
+// the updates waiting for you, and the credits.
+function updatesTab(){
+  main.append(heading('Updates & about'));
+  loadCatalogQuietly();
+  const app=panel('Dashledge'),widgets=panel('Widgets from the Marketplace'),about=el('div','general-column about-column');
+  const updateText=el('small','sub',updateMessage||'Checking…');updateText.setAttribute('role','status');
+  const restoreUpdate=()=>invoke('update_status').then(message=>{updateMessage=message;updateText.textContent=message}).catch(e=>notice(String(e)));
   const check=button('Check and install update',async()=>{
     check.disabled=true;
     updateText.textContent='Checking for updates…';
     try{await invoke('check_and_install');await restoreUpdate()}catch(e){notice(String(e))}finally{check.disabled=false}
   });
-  const updates=panel('Updates',settingRow('Automatically install Dashledge updates',preference('autoUpdates','checkbox')),row(check,updateText));
-  updates.append(el('small','sub','Checks at launch and daily. Dashledge reopens after installing an update.'));
-  // Marketplace widgets: the same choice for the widgets you installed, kept beside the app's.
+  const version=el('div');version.append(el('strong','',appVersion?'Version '+appVersion:'Dashledge'),updateText);
+  app.append(el('div','setting-row update-row'),settingRow('Install Dashledge updates automatically',preference('autoUpdates','checkbox')),
+    el('small','sub','Checks at launch and daily. Dashledge reopens after installing an update.'));
+  app.querySelector('.update-row').append(version,check);
   const widgetAuto=el('input');widgetAuto.type='checkbox';widgetAuto.id='pref-marketAutoUpdate';widgetAuto.disabled=true;
   invoke('marketplace_auto_update').then(on=>{widgetAuto.checked=on;widgetAuto.disabled=false}).catch(e=>notice(String(e)));
   widgetAuto.onchange=()=>invoke('marketplace_set_auto_update',{on:widgetAuto.checked})
     .then(()=>notice(widgetAuto.checked?'Widget updates that ask for nothing new install on their own.':'Every widget update waits for you in the Marketplace.'))
     .catch(e=>{widgetAuto.checked=!widgetAuto.checked;notice(String(e))});
-  updates.append(settingRow('Automatically update Marketplace widgets',widgetAuto),
-    el('small','sub','Only updates that ask for nothing new. Updates that ask for more access wait for you in the Marketplace.'));
-  const grid=el('div','general-grid'),hardware=el('div','general-column'),preferences=el('div','general-column');
-  hardware.append(display,touch);
-  preferences.append(appearance,updates);
-  grid.append(hardware,preferences);main.append(grid);
-  restoreUpdate();refresh();
-  const poll=setInterval(()=>{if(!display.isConnected){clearInterval(poll);return}refresh();restoreUpdate()},3000);
-  cleanupTab=()=>clearInterval(poll);
+  widgets.append(settingRow('Update widgets automatically',widgetAuto),
+    el('small','sub','Only updates that ask for nothing new. Updates that ask for more access wait for you.'));
+  const waiting=marketState.view?.plugins.filter(p=>p.update)||[];
+  if(!marketState.view)widgets.append(el('p','empty-info','Checking the Marketplace…'));
+  else if(!waiting.length)widgets.append(el('p','empty-info','Every widget from the Marketplace is up to date.'));
+  for(const plugin of waiting){
+    const line=el('div','service-row'),info=el('div','service-identity');
+    info.append(el('strong','',(plugin.title||plugin.id)+' '+plugin.update),
+      el('small','sub',plugin.updateAdds?.length?'Asks for more access. Review it before it installs.':'Asks for nothing new.'));
+    const review=button('Review',()=>{marketState.detail=plugin.id;go('Marketplace')},plugin.updateAdds?.length?'primary':'');
+    review.setAttribute('aria-label','Review '+(plugin.title||plugin.id)+' '+plugin.update);
+    line.append(tag(plugin.id),info,review);widgets.append(line);
+  }
+  about.append(document.querySelector('#about-page').content.cloneNode(true));
+  for(const link of about.querySelectorAll('a[href]')){
+    link.addEventListener('click',event=>{
+      event.preventDefault();
+      invoke('open_project_link',{url:link.href}).catch(error=>notice(String(error)));
+    });
+  }
+  const grid=el('div','general-grid'),left=el('div','general-column');
+  left.append(app,widgets);grid.append(left,about);main.append(grid);
+  restoreUpdate();
 }
 // Voice: Dashledge's natural voice, used by spoken reminders and by any widget with
 // the `speech` permission. Settings apply at once and are the same everywhere.
@@ -1316,14 +1421,17 @@ let cleanupTab;
 function paintNav(){
   const nav=document.querySelector('#nav');nav.replaceChildren();
   const needs=needsList().length;
-  for(const [key,label,symbol] of links){
-    const b=decorated(label,()=>go(key),symbol,tab===key?'active':'');
-    if(tab===key)b.setAttribute('aria-current','page');
-    if(key==='Overview'&&needs){
-      const badge=el('span','nav-badge',String(needs));badge.setAttribute('aria-hidden','true');b.append(badge);
-      b.setAttribute('aria-label','Overview, '+needs+(needs===1?' item needs':' items need')+' you');
+  for(const [group,items] of navGroups){
+    nav.append(el('div','nav-heading',group));
+    for(const [key,label,symbol] of items){
+      const b=decorated(label,()=>go(key),symbol,tab===key?'active':'');
+      if(tab===key)b.setAttribute('aria-current','page');
+      if(key==='Overview'&&needs){
+        const badge=el('span','nav-badge',String(needs));badge.setAttribute('aria-hidden','true');b.append(badge);
+        b.setAttribute('aria-label','Overview, '+needs+(needs===1?' item needs':' items need')+' you');
+      }
+      nav.append(b);
     }
-    nav.append(b);
   }
 }
 function render(){
@@ -1332,19 +1440,13 @@ function render(){
   // Moving an iframe reloads it, so the live stage stays put while Pages & layouts redraws.
   const keep=tab==='Layouts'&&stage?.panel.isConnected?stage.panel:null;
   for(const node of [...main.childNodes])if(node!==keep)node.remove();
-  if(tab==='About'){
-    main.append(document.querySelector('#about-page').content.cloneNode(true));
-    for(const link of main.querySelectorAll('a[href]')){
-      link.addEventListener('click',event=>{
-        event.preventDefault();
-        invoke('open_project_link',{url:link.href}).catch(error=>notice(String(error)));
-      });
-    }
-  }
+
   if(tab==='Layouts'){const h=heading('Pages & layouts',previewButton());if(keep)main.insertBefore(h,keep);else main.append(h);layouts()}else discardDraft();
   if(tab==='Widget Studio'){if(detail&&installed(config,detail))widgetDetail(detail);else plugins()}
   if(tab==='Overview')overviewTab();
-  if(tab==='General')generalTab();
+  if(tab==='Display')displayTab();
+  if(tab==='Appearance')appearanceTab();
+  if(tab==='Updates')updatesTab();
   if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading,notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()},localState:stateOf,openWidget:widgetSettings,openTab:go},marketState);
   if(tab==='Connections')connectionsTab();
   if(tab==='Voice')voiceTab();
@@ -1376,7 +1478,7 @@ function followTarget(target){
 window.addEventListener('storage',e=>{if(e.key===ROUTE_KEY&&e.newValue)followRoute()});
 if(!followRoute())render();
 invoke('plugin:app|version').then(version=>{appVersion=version;document.querySelector('#app-version').textContent='Version '+version}).catch(()=>{});
-loadGeneral().then(()=>{if(['Overview','General','Layouts'].includes(tab))render()}).catch(e=>notice(String(e)));
+loadGeneral().then(()=>{if(['Overview','Display','Appearance','Updates','Layouts'].includes(tab))render()}).catch(e=>notice(String(e)));
 refreshSignals().catch(()=>document.querySelector('#device-status').textContent='Status unavailable');
 window.addEventListener('focus',()=>refreshSignals().catch(()=>{}));
 loadCatalogQuietly();

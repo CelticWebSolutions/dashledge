@@ -62,14 +62,14 @@ export function needsYou(config, {stateOf, titleOf = kind => kind, bundledNeedsS
     items.push({id: 'access:' + item.key, why: 'Mac access', title: item.title + ' is off in macOS',
       detail: item.use + ' can’t work until you allow it in Privacy & Security.', action: {label: 'Open System Settings', privacy: item.pane}});
   }
-  // The display and touch. Preview mode is a choice, not a problem.
+  // The display and touch. Turning the Edge off is a choice, not a problem.
   if (display?.enabled && !display.connected) items.push({id: 'display', why: 'Display', title: 'The Edge isn’t connected',
-    detail: 'Dashledge is set to show on the Edge, but macOS doesn’t see the display.', action: {label: 'Display settings', route: {tab: 'General'}}});
+    detail: 'Dashledge is set to show on the Edge, but macOS doesn’t see the display.', action: {label: 'Display & touch', route: {tab: 'Display'}}});
   if (touching && display.touch?.state === 'needsPermission' && !items.some(item => item.id === 'access:inputMonitoring'))
     items.push({id: 'touch', why: 'Mac access', title: 'Input Monitoring is off in macOS',
       detail: 'Direct touch on the Edge can’t work until you allow it in Privacy & Security.', action: {label: 'Open System Settings', privacy: 'inputMonitoring'}});
   else if (touching && display.touch?.state === 'failed') items.push({id: 'touch', why: 'Display', title: 'Direct touch isn’t working',
-    detail: display.touch.detail || 'Dashledge couldn’t start direct touch.', action: {label: 'Touch settings', route: {tab: 'General'}}});
+    detail: display.touch.detail || 'Dashledge couldn’t start direct touch.', action: {label: 'Display & touch', route: {tab: 'Display'}}});
   return items.sort((a, b) => rank(a) - rank(b));
 }
 // Most urgent first: what's broken, then what's waiting.
