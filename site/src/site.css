@@ -316,3 +316,36 @@ section[id] { scroll-margin-top: 80px; }
   .steppers { padding-top: 6px; }
   #prev, #next { display: none; }
 }
+
+/* Search-facing copy: the hero's eyebrow, the FAQ and the Mac setup guide. */
+.eyebrow { grid-column: 1 / -1; margin-bottom: -6px; font: 600 14px var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+@media (max-width: 1180px) { .masthead nav { gap: 20px; } }
+.faq { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 32px 7vw; padding: clamp(110px, 16vh, 180px) var(--gutter) 0; }
+.faq h2 { font-size: clamp(40px, 5vw, 76px); letter-spacing: -.045em; max-width: 11ch; }
+.qa-list { display: grid; gap: 30px; }
+.qa { padding-top: 22px; border-top: 1px solid var(--rule); }
+.qa h3 { font: 700 21px/1.25 var(--display); letter-spacing: -.01em; margin-bottom: 8px; }
+.qa p { color: var(--ink-2); max-width: 62ch; }
+.guide { padding: clamp(40px, 8vh, 96px) var(--gutter) clamp(90px, 14vh, 150px); }
+.guide-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 420px); align-items: end; gap: 24px 56px; }
+.guide-head h1 { font-size: clamp(48px, 7.4vw, 132px); letter-spacing: -.058em; line-height: .9; }
+.guide-body { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 32px 7vw; margin-top: clamp(70px, 10vh, 120px); }
+.guide-body + .guide-body { margin-top: clamp(80px, 12vh, 140px); }
+.guide-body h2 { font-size: clamp(36px, 4.4vw, 64px); letter-spacing: -.045em; max-width: 12ch; }
+.guide-body .steps { gap: 30px; }
+.guide figure { margin: clamp(60px, 9vh, 110px) 0 0; }
+.guide figure img { width: 100%; height: auto; border-radius: 14px; box-shadow: 0 30px 60px -30px rgb(40 30 20 / .55); }
+.guide figcaption { margin-top: 12px; font-style: italic; color: var(--ink-3); }
+.specs { display: grid; grid-template-columns: max-content 1fr; gap: 12px 28px; margin: 0; }
+.specs dt { font: 600 15px var(--display); color: var(--ink); }
+.specs dd { margin: 0; color: var(--ink-2); }
+@media (max-width: 960px) {
+  .faq, .guide-head, .guide-body { grid-template-columns: 1fr; }
+}
+.crumbs { margin-bottom: 28px; font: 500 14px var(--display); color: var(--ink-3); }
+.crumbs a { color: var(--ink-2); text-decoration: none; }
+.crumbs a:hover { color: var(--ink); }
+.buy-lede { color: var(--ink-2); max-width: 60ch; }
+.stores { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 18px; padding: 0; list-style: none; }
+.stores a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border: 1px solid var(--ink); border-radius: 999px; font: 600 16px var(--display); color: var(--ink); text-decoration: none; transition: background .2s, color .2s; }
+.stores a:hover, .stores a:focus-visible { background: var(--ink); color: var(--paper, #f3efe7); }
