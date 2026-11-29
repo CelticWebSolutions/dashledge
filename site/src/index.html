@@ -1,22 +1,42 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-US">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Dashledge · a touch dashboard for the XENEON EDGE on Mac</title>
-  <meta name="description" content="Dashledge turns the CORSAIR XENEON EDGE into a touch dashboard for your Mac: music, live metrics, your servers and your day on the screen under your screen. Free and open source.">
+  <title>Dashledge: Touch Dashboard for the CORSAIR XENEON EDGE on Mac</title>
+  <meta name="description" content="Dashledge turns the CORSAIR XENEON EDGE into a touch dashboard for your Mac: Spotify, system stats, weather, your homelab and more. Free and open source.">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
   <link rel="canonical" href="https://dashledge.com/">
+  <meta name="author" content="Dashledge">
+  <meta name="application-name" content="Dashledge">
+  <meta name="theme-color" content="#f3efe7">
+  <meta name="color-scheme" content="light">
+  <meta property="og:site_name" content="Dashledge">
+  <meta property="og:locale" content="en_US">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://dashledge.com/">
-  <meta property="og:title" content="Dashledge · put it on the ledge">
-  <meta property="og:description" content="A touch dashboard for the XENEON EDGE on Mac. Try the real app in your browser.">
+  <meta property="og:title" content="Dashledge: put it on the ledge">
+  <meta property="og:description" content="A touch dashboard for the XENEON EDGE on your Mac. Try the real app right in your browser.">
   <meta property="og:image" content="https://dashledge.com/og.png">
+  <meta property="og:image:secure_url" content="https://dashledge.com/og.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Dashledge on the XENEON EDGE: weather, Mac system stats, and mail with the calendar on three long touchscreens.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="theme-color" content="#f3efe7">
+  <meta name="twitter:title" content="Dashledge: put it on the ledge">
+  <meta name="twitter:description" content="A touch dashboard for the XENEON EDGE on your Mac. Try the real app right in your browser.">
+  <meta name="twitter:image" content="https://dashledge.com/og.png">
+  <meta name="twitter:image:alt" content="Dashledge on the XENEON EDGE: weather, Mac system stats, and mail with the calendar on three long touchscreens.">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="icon" href="/brand/dashledge-icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/brand/dashledge-icon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <link rel="sitemap" type="application/xml" href="/sitemap.xml">
+  <link rel="preload" href="/fonts/fonts.css" as="style">
   <link rel="stylesheet" href="/fonts/fonts.css">
   <link rel="stylesheet" href="/site.css">
+  <!-- build:jsonld -->
   <script type="module" src="/site.js"></script>
 </head>
 <body>
@@ -67,15 +87,15 @@
           <button class="step" id="expand" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         </div>
       </div>
-      <div class="tint" id="tint" aria-label="Widget colours">
+      <div class="tint" id="tint" aria-label="Widget colors">
         <div class="tint-copy">
           <h3>Make it yours</h3>
           <p class="tint-status" id="tint-status" role="status" aria-live="polite"></p>
-          <p id="tint-note">Pick a highlight and a text colour. Widgets that follow your colours change as you tap.</p>
+          <p id="tint-note">Pick a highlight and a text color. Widgets that follow your colors change as you tap.</p>
         </div>
         <div class="tint-pick">
-          <div class="swatches" id="accents" role="radiogroup" aria-label="Highlight colour"></div>
-          <div class="swatches small" id="texts" role="radiogroup" aria-label="Text colour"></div>
+          <div class="swatches" id="accents" role="radiogroup" aria-label="Highlight color"></div>
+          <div class="swatches small" id="texts" role="radiogroup" aria-label="Text color"></div>
         </div>
       </div>
       <p class="caption">That’s the actual app, running in your browser on made-up data. Drag across it to change pages, skip a song, check off a reminder.<span class="phone-only"> On a phone, the corner button turns it sideways and full size.</span></p>

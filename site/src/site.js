@@ -26,9 +26,44 @@ function fit() {
 }
 new ResizeObserver(fit).observe(glass);
 
+// ── Links to a widget: /?widget=weather opens the live Edge on that page, in view ──────
+// The value can be a page id (weather), a page name (vault), any widget on a page (reminders opens
+// Today, cpu opens System), a widget's title (unraid, comfyui) or one of a few everyday words.
+const slug = v => String(v || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '');
+const aliases = {music: 'spotify', nowplaying: 'spotify', player: 'spotify', metrics: 'system', instruments: 'system',
+  mac: 'system', stats: 'system', ai: 'plans', claude: 'plans', codex: 'plans', aiplans: 'plans', llm: 'omlx',
+  mail: 'desk', calendar: 'desk', email: 'desk', mailcalendar: 'desk', stocks: 'markets', marketwatch: 'markets',
+  todo: 'today', tasks: 'today', nas: 'unraid', server: 'unraid', homelab: 'proxmox', vm: 'proxmox', vms: 'proxmox',
+  render: 'comfy', jellyfin: 'emby', media: 'emby', movies: 'emby', tv: 'emby'};
+function pageFor(value) {
+  const want = slug(value);
+  if (!want) return null;
+  const pages = layout.pages;
+  const byId = pages.find(p => slug(p.id) === want) || pages.find(p => slug(p.name) === want);
+  if (byId) return byId.id;
+  if (aliases[want] && pages.some(p => p.id === aliases[want])) return aliases[want];
+  // A widget's kind or title: prefer the page it fills alone.
+  const holds = p => p.slots.some(s => slug(s.kind) === want || slug(packages.find(k => k.id === s.kind)?.title) === want);
+  // The page it fills alone, else the page it leads (cpu opens System, not Studio), else any.
+  const leads = p => slug(p.slots[0]?.kind) === want;
+  return (pages.find(p => p.slots.length === 1 && holds(p)) || pages.find(p => leads(p)) || pages.find(holds))?.id || null;
+}
+const params = new URLSearchParams(location.search);
+const linked = pageFor(params.get('widget') || params.get('page') || (location.hash.startsWith('#page=') ? location.hash.slice(6) : ''));
+
+// Keep the address pointing at the page on the Edge, so it can be shared as it is.
+function remember(id) {
+  if (!id || !layout.pages.some(p => p.id === id)) return;
+  const url = new URL(location.href);
+  if (url.searchParams.get('widget') === id) return;
+  url.searchParams.delete('page');
+  url.searchParams.set('widget', id);
+  history.replaceState(history.state, '', url);
+}
+
 function boot() {
   if (frame) return;
-  seed(location.hash.startsWith('#page=') ? location.hash.slice(6) : layout.pages[0].id);
+  seed(linked || layout.pages[0].id);
   frame = document.createElement('iframe');
   frame.title = 'Dashledge, running live with demo data';
   frame.src = '/app/stage.html';
@@ -51,8 +86,10 @@ for (const p of layout.pages) {
   b.onclick = () => go(p.id);
   chips.append(b);
 }
+let touched = !!linked;
 function markCurrent() {
   const id = current();
+  if (touched && frame) remember(id);
   for (const c of chips.children) {
     const on = c.dataset.page === id;
     c.setAttribute('aria-selected', on);
@@ -62,6 +99,7 @@ function markCurrent() {
   }
 }
 export function go(id) {
+  touched = true;
   boot();
   localStorage.setItem('edge.current', id);
   // The dashboard frame gets a storage event for this and switches pages.
@@ -73,6 +111,7 @@ addEventListener('storage', e => { if (e.key === 'edge.current') markCurrent(); 
 setInterval(markCurrent, 1200);
 
 function step(n) {
+  touched = true;
   boot();
   // The dashboard is one frame further in, inside the app's Edge shell.
   const w = frame?.contentDocument?.querySelector('iframe')?.contentWindow;
@@ -146,7 +185,7 @@ if (!reduced) {
   }, 1100);
 }
 
-// ── Make it yours: the Appearance colours, as Settings sets them in the app ────
+// ── Make it yours: the Appearance colors, as Settings sets them in the app ────
 // Whether a widget follows them is the app's own rule (followsColors): packages say so in their
 // manifest, built-in tiles do unless they carry a palette of their own (album art, brands).
 const accents = [['Ember', defaultColors.accent], ...HIGHLIGHTS];
@@ -175,7 +214,7 @@ function swatches(box, choices, key, label) {
     if (key === 'primary') b.textContent = 'Aa';
     b.onclick = () => {
       boot();
-      // The colour applies to the page on the Edge. If nothing on it follows, say so right here.
+      // The color applies to the page on the Edge. If nothing on it follows, say so right here.
       setColors({[key]: hex});
       markColors();
       if (support(current()).level === 'none') { status.classList.remove('nudge'); void status.offsetWidth; status.classList.add('nudge'); }
@@ -201,13 +240,13 @@ function markNote() {
   status.dataset.level = level;
   pick.classList.toggle('muted', level === 'none');
   if (level === 'all') {
-    status.textContent = follow.length > 1 ? `Every widget on ${pageName(id)} follows your colours` : `${widgetName(follow[0])} follows your colours`;
-    note.textContent = 'Tap a highlight or a text colour and watch it change on the Edge.';
+    status.textContent = follow.length > 1 ? `Every widget on ${pageName(id)} follows your colors` : `${widgetName(follow[0])} follows your colors`;
+    note.textContent = 'Tap a highlight or a text color and watch it change on the Edge.';
   } else if (level === 'some') {
-    status.textContent = `${list(follow.map(widgetName))} ${follow.length > 1 ? 'follow' : 'follows'} your colours`;
+    status.textContent = `${list(follow.map(widgetName))} ${follow.length > 1 ? 'follow' : 'follows'} your colors`;
     note.textContent = `${list(own.map(widgetName))} ${own.length > 1 ? 'keep' : 'keeps'} ${own.length > 1 ? 'their' : 'its'} own palette, the way ${own.length > 1 ? 'they do' : 'it does'} in the app.`;
   } else {
-    status.textContent = `${list(own.map(widgetName)) || pageName(id)} ${own.length > 1 ? 'keep' : 'keeps'} ${own.length > 1 ? 'their' : 'its'} own colours`;
+    status.textContent = `${list(own.map(widgetName)) || pageName(id)} ${own.length > 1 ? 'keep' : 'keeps'} ${own.length > 1 ? 'their' : 'its'} own colors`;
     note.replaceChildren('Nothing on this page follows them, just as in the app. Try ');
     followingPages.slice(0, 4).forEach((f, i, all) => {
       const a = document.createElement('button');
@@ -273,3 +312,11 @@ import('/market.js').then(async ({listings, byline, detailsUrl, icon, previewer}
     auto = setInterval(() => choose(shown[(shown.indexOf(chosen) + 1) % shown.length]), 9000);
   }
 }).catch(() => $('.market')?.remove());
+
+// A link to a widget starts the Edge right away and scrolls it into view.
+if (linked) {
+  boot();
+  const show = () => $('#live').scrollIntoView({block: 'center', behavior: 'auto'});
+  requestAnimationFrame(show);
+  addEventListener('load', () => setTimeout(show, 50), {once: true});
+}

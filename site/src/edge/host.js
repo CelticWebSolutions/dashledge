@@ -7,7 +7,7 @@ import fixtures from './fixtures/index.js';
 
 const handlers = {
   list_packages: () => packages,
-  // Settings › Appearance. The page's colour control changes the same stored setting the
+  // Settings › Appearance. The page's color control changes the same stored setting the
   // app's Settings window does (edge.general.v1), so widgets update exactly as they would.
   general_settings: () => appearance(),
   rundmd_has_default: () => false,
@@ -37,7 +37,7 @@ function appearance() {
   return {...defaultColors, vertical: false, showSeconds: false, focusMinutes: 25, directTouch: true,
     display: '', autoUpdates: false, ...saved};
 }
-// Change the text or highlight colour. Every dashboard frame hears the storage event.
+// Change the text or highlight color. Every dashboard frame hears the storage event.
 export function setColors(patch) {
   localStorage.setItem(APPEARANCE, JSON.stringify({...appearance(), ...patch}));
 }
