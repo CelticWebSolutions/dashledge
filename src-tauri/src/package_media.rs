@@ -138,6 +138,12 @@ mod tests {
             assert!(image_url(&m, Some(&target), bad).is_err(), "{bad}");
         }
         assert!(image_url(&m, None, "api/v3/mediacover/1/a.jpg").is_err(), "connection images need a connection");
+        // Percent-escapes reach the server as sent, neither decoded nor escaped twice.
+        assert_eq!(image_url(&m, Some(&target), "api/v3/mediacover/TA%26M/a%20b.jpg").unwrap().as_str(),
+            "http://radarr.local:7878/radarr/api/v3/mediacover/TA%26M/a%20b.jpg");
+        assert_eq!(image_url(&m, None, "https://images.example.com/t/p/W%26M/Jos%C3%A9?h=1").unwrap().as_str(),
+            "https://images.example.com/t/p/W%26M/Jos%C3%A9?h=1");
+        assert!(image_url(&m, Some(&target), "api/v3/mediacover/..%2F..%2Fconfig/a.jpg").is_err());
     }
 
     #[test]
