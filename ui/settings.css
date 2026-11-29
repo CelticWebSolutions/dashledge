@@ -317,7 +317,6 @@
 .access-row {display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px;min-height:52px;padding:6px 0;border-top:1px solid var(--border)}
 .access-row:first-child {border-top:0}
 .access-row strong,.access-row small {display:block}
-.shared-note {display:block;margin-top:10px}
 
 /* Choosing a smaller layout: where each widget goes. */
 .admin-dialog.preset-dialog {width:min(560px,92vw)}

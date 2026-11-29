@@ -46,5 +46,6 @@ test('routes reach a placement, a widget page, the Marketplace or a tab', () => 
   assert.equal(settingsTarget(config, {slot: 'slot-gone'}), null, 'nowhere to go: Settings opens as usual');
   assert.deepEqual(settingsTarget(config, {tab: 'Layouts', page: config.pages[0].id}), {tab: 'Layouts', page: config.pages[0].id, index: 0}, 'the Edge picker’s Edit this page');
   assert.deepEqual(settingsTarget(config, {tab: 'Layouts', page: 'page-gone'}), {tab: 'Layouts'}, 'a removed page opens Pages & layouts');
+  assert.deepEqual(settingsTarget(config, readRoute(stored({tab: 'Connections'}), now)), {tab: 'Connections'}, 'account and Mac access buttons open Connections');
   assert.equal(settingsTarget(config, null), null);
 });

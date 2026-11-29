@@ -833,10 +833,11 @@ function widgetDetail(kind){
       value=>localStorage.setItem('edge.'+kind+'.spectrum',value));
     main.append(panel('Appearance',field('Disc behind the album cover',disc),field('Playback bar spectrum',spectrum),el('small','sub','Applies to every '+info.title+' placement.')));
   }
-  const shared=text=>el('small','sub shared-note',text+' Also listed in Connections.');
-  if(kind==='markets')main.append(panel('Alpaca market data',marketConnection(),shared('Your Alpaca account.')));
-  if(slackWidgets[kind])main.append(panel('Slack workspace',slackSettings(),shared('Every Slack widget shares this workspace.')));
-  if(kind==='googledesk')main.append(panel('Mail and calendar accounts',googleSettings(),shared('Your Mac’s mail and calendar accounts.')));
+  // Shared accounts are edited in Connections; the widget page says which one it uses.
+  const account=(title,text)=>panel(title,el('p','sub',text),button('Manage in Connections',()=>go('Connections')));
+  if(kind==='markets')main.append(account('Alpaca market data','Market Watch reads quotes with your Alpaca account.'));
+  if(slackWidgets[kind])main.append(account('Slack workspace','Every Slack widget shares one workspace.'));
+  if(kind==='googledesk')main.append(account('Mail and calendar accounts','Mail & Calendar shows the mail and calendar accounts on this Mac.'));
   if(info.apiVersion===2&&info.unpacked)main.append(panel('Unpacked package',el('p','sub',info.path||''),
     el('p','sub','Views and the connector reload when files in this folder change. Reload after editing widget.json.'),
     button('Reload',async()=>{

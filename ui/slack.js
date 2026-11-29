@@ -114,7 +114,7 @@ export function renderSlack(box,slot){
   }
   if(!info){
     hero(w.name,w.description);
-    v.body.append(button('Connect Slack',()=>openSettingsAt({tab:'Widget Studio',widget:kind}).catch(e=>v.note.textContent=String(e)),'sl-action'));return;
+    v.body.append(button('Connect Slack',()=>openSettingsAt({tab:'Connections'}).catch(e=>v.note.textContent=String(e)),'sl-action'));return;
   }
   if(!ready){
     hero(w.name,'Choose the '+w.field.toLowerCase()+' this tile shows.');

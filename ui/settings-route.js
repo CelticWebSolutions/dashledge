@@ -6,14 +6,20 @@ import {invoke} from './common.js';
 import {connectionsFor, installed} from './widget-catalog.js';
 
 export const ROUTE_KEY = 'edge.settings.route';
-const TABS = ['General', 'Layouts', 'Widget Studio', 'Marketplace', 'Voice'];
+const TABS = ['General', 'Layouts', 'Widget Studio', 'Marketplace', 'Connections', 'Voice'];
 // A route left by a tap is followed at once; an old one left behind is ignored.
 const FRESH = 30000;
 const text = value => typeof value === 'string' && value && value.length <= 200 ? value : undefined;
 
+// Whether this window is Settings, where a route changes the tab under the caller.
+export const inSettings = () => typeof location !== 'undefined' && /settings[^/]*\.html$/.test(location.pathname);
+
 // `route`: {tab, widget, slot, page, connect}. See settingsTarget for where each one leads.
 export function openSettingsAt(route) {
-  try { localStorage.setItem(ROUTE_KEY, JSON.stringify({...route, at: Date.now()})); } catch {}
+  const value = JSON.stringify({...route, at: Date.now()});
+  try { localStorage.setItem(ROUTE_KEY, value); } catch {}
+  // A storage event reaches only other windows: inside Settings, follow it here.
+  if (inSettings()) window.dispatchEvent(new StorageEvent('storage', {key: ROUTE_KEY, newValue: value}));
   return invoke('open_settings');
 }
 
