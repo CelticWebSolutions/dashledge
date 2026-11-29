@@ -2,10 +2,17 @@
 // (tools/fetch-marketplace.mjs), with each plugin's previews: 2560 x 720 shots of its real view.
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// Most broadly interesting first: sports and home security for almost anyone, then the media
+// server tools, then live TV and server security. Listings not named here follow, by name.
+const ORDER = ['plugin.dgruhin-hrizn.scorebug', 'plugin.dashledge.frigate', 'plugin.dashledge.sonarr',
+  'plugin.dashledge.radarr', 'plugin.dashledge.download-clients', 'plugin.dashledge.dispatcharr',
+  'plugin.dgruhin-hrizn.crowdsec'];
+const rank = id => { const i = ORDER.indexOf(id); return i < 0 ? ORDER.length : i; };
+
 export async function listings() {
   const res = await fetch('/marketplace/listings.json');
   if (!res.ok) throw new Error('No listings');
-  return res.json();
+  return (await res.json()).sort((a, b) => rank(a.id) - rank(b.id) || a.title.localeCompare(b.title));
 }
 
 // How a publisher reads on the page; links keep the real GitHub login.

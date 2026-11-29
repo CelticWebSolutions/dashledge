@@ -189,13 +189,20 @@ section[id] { scroll-margin-top: 80px; }
 .more.dark { color: var(--ink); margin-top: 22px; }
 .badge { display: inline-block; padding: 3px 9px; border-radius: 4px; font: 600 12.5px var(--display); letter-spacing: 0; background: var(--paper-2); color: var(--ink-2); white-space: nowrap; }
 .badge.first, #feature-by.first { background: var(--ink); color: var(--paper); }
-.listings { list-style: none; margin: 56px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); border-top: 1px solid var(--rule); }
-.listing { display: grid; grid-template-columns: 56px 1fr; gap: 18px; width: 100%; height: 100%; padding: 24px 22px 26px 0; border: 0; border-bottom: 1px solid var(--rule); background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; position: relative; transition: background .25s, padding .25s; }
-.listing:hover { background: var(--paper-2); padding-left: 14px; }
-.listing[aria-selected="true"] { background: var(--ink); color: var(--paper); padding-left: 14px; }
+.listings { list-style: none; margin: 48px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+/* Each listing is a still card: hover and selection change its colour and lift the icon, never its
+   size or padding, so nothing in the grid moves. */
+.listing { display: grid; grid-template-columns: 56px 1fr; gap: 18px; width: 100%; height: 100%; padding: 22px; border: 0; border-radius: 10px; background: transparent; box-shadow: inset 0 0 0 1px var(--rule); text-align: left; font: inherit; color: inherit; cursor: pointer; transition: background-color .3s ease, color .3s ease, box-shadow .3s ease; }
+.listing .l-ico { transition: transform .35s cubic-bezier(.2,.7,.1,1), box-shadow .35s ease; }
+.listing .l-sum, .listing .l-meta, .listing .badge { transition: color .3s ease, background-color .3s ease; }
+.listing:hover { background: var(--paper-2); box-shadow: inset 0 0 0 1px rgb(18 17 16 / .28); }
+.listing:hover .l-ico { transform: translateY(-2px); box-shadow: 0 8px 16px -8px rgb(40 30 20 / .5); }
+.listing:active .l-ico { transform: none; }
+.listing[aria-selected="true"] { background: var(--ink); color: var(--paper); box-shadow: none; }
 .listing[aria-selected="true"] .l-sum { color: rgb(243 239 231 / .75); }
 .listing[aria-selected="true"] .l-meta { color: rgb(243 239 231 / .5); }
 .listing[aria-selected="true"] .badge { background: rgb(243 239 231 / .14); color: var(--paper); }
+@media (prefers-reduced-motion: reduce) { .listing, .listing * { transition: none !important; } .listing:hover .l-ico { transform: none; } }
 .l-ico { --size: 56px; width: var(--size); height: var(--size); border-radius: calc(var(--size) * .23); overflow: hidden; background: var(--ink); display: grid; place-items: center; flex: none; }
 .l-ico img { width: 100%; height: 100%; object-fit: contain; }
 .l-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
