@@ -1,5 +1,6 @@
 import {seed, layout, setColors, colors, defaultColors} from '/edge/host.js';
-import {HIGHLIGHTS, TEXTS} from '/app/placement-colors.js';
+import {HIGHLIGHTS, TEXTS, followsColors} from '/app/placement-colors.js';
+import {titles} from '/app/model.js';
 import packages from '/edge/packages.js';
 
 const $ = s => document.querySelector(s);
@@ -146,15 +147,26 @@ if (!reduced) {
 }
 
 // ── Make it yours: the Appearance colours, as Settings sets them in the app ────
-// Pages whose widgets follow Appearance; the rest keep their own palette (album art, brands).
-const followers = ['system', 'studio', 'weather', 'omlx', 'proxmox', 'today'];
+// Whether a widget follows them is the app's own rule (followsColors): packages say so in their
+// manifest, built-in tiles do unless they carry a palette of their own (album art, brands).
 const accents = [['Ember', defaultColors.accent], ...HIGHLIGHTS];
 const texts = [['Paper', defaultColors.primary], ...TEXTS];
-const note = $('#tint-note');
+const note = $('#tint-note'), status = $('#tint-status'), pick = $('.tint-pick');
 const pageName = id => layout.pages.find(p => p.id === id)?.name || id;
+const bundled = kind => packages.find(p => p.id === kind);
+const widgetName = kind => bundled(kind)?.title || titles[kind] || kind;
+function support(id) {
+  const page = layout.pages.find(p => p.id === id);
+  const kinds = (page?.slots || []).map(s => s.kind).filter(k => k && k !== 'empty');
+  const follow = kinds.filter(k => followsColors(k, {bundled: bundled(k)}));
+  return {kinds, follow, own: kinds.filter(k => !follow.includes(k)),
+    level: !kinds.length ? 'none' : follow.length === kinds.length ? 'all' : follow.length ? 'some' : 'none'};
+}
+const followingPages = layout.pages.filter(p => support(p.id).level === 'all').map(p => p.id);
+const list = names => names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names.at(-1);
 
-function swatches(box, list, key, label) {
-  for (const [name, hex] of list) {
+function swatches(box, choices, key, label) {
+  for (const [name, hex] of choices) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'swatch'; b.role = 'radio';
     b.dataset.hex = hex; b.title = name;
@@ -163,10 +175,10 @@ function swatches(box, list, key, label) {
     if (key === 'primary') b.textContent = 'Aa';
     b.onclick = () => {
       boot();
-      // On a page with its own palette, show the change where it lands.
-      if (!followers.includes(current())) go('system');
+      // The colour applies to the page on the Edge. If nothing on it follows, say so right here.
       setColors({[key]: hex});
       markColors();
+      if (support(current()).level === 'none') { status.classList.remove('nudge'); void status.offsetWidth; status.classList.add('nudge'); }
     };
     box.append(b);
   }
@@ -180,23 +192,34 @@ function markColors() {
   for (const b of document.querySelectorAll('#texts .swatch')) b.setAttribute('aria-checked', b.dataset.hex === now.primary);
   $('#tint').style.setProperty('--pick', now.accent);
 }
+let shownFor = null;
 function markNote() {
   const id = current();
-  if (followers.includes(id) || !id) {
-    note.textContent = 'Pick a highlight and a text colour. Every widget that follows your colours changes as you tap.';
-    return;
+  if (id === shownFor) return;
+  shownFor = id;
+  const {follow, own, level} = support(id);
+  status.dataset.level = level;
+  pick.classList.toggle('muted', level === 'none');
+  if (level === 'all') {
+    status.textContent = follow.length > 1 ? `Every widget on ${pageName(id)} follows your colours` : `${widgetName(follow[0])} follows your colours`;
+    note.textContent = 'Tap a highlight or a text colour and watch it change on the Edge.';
+  } else if (level === 'some') {
+    status.textContent = `${list(follow.map(widgetName))} ${follow.length > 1 ? 'follow' : 'follows'} your colours`;
+    note.textContent = `${list(own.map(widgetName))} ${own.length > 1 ? 'keep' : 'keeps'} ${own.length > 1 ? 'their' : 'its'} own palette, the way ${own.length > 1 ? 'they do' : 'it does'} in the app.`;
+  } else {
+    status.textContent = `${list(own.map(widgetName)) || pageName(id)} ${own.length > 1 ? 'keep' : 'keeps'} ${own.length > 1 ? 'their' : 'its'} own colours`;
+    note.replaceChildren('Nothing on this page follows them, just as in the app. Try ');
+    followingPages.slice(0, 4).forEach((f, i, all) => {
+      const a = document.createElement('button');
+      a.type = 'button'; a.className = 'inline'; a.textContent = pageName(f);
+      a.onclick = () => go(f);
+      note.append(a, i < all.length - 2 ? ', ' : i === all.length - 2 ? ' or ' : '.');
+    });
   }
-  note.replaceChildren(`${pageName(id)} keeps its own palette, the way it does in the app. These follow yours: `);
-  followers.filter(f => f !== 'studio').forEach((f, i, all) => {
-    const a = document.createElement('button');
-    a.type = 'button'; a.className = 'inline'; a.textContent = pageName(f);
-    a.onclick = () => go(f);
-    note.append(a, i < all.length - 1 ? ', ' : '.');
-  });
 }
 markColors(); markNote();
 addEventListener('storage', e => { if (e.key === 'edge.current') markNote(); });
-setInterval(markNote, 1200);
+setInterval(markNote, 800);
 
 // ── The Marketplace: pick a listing and it shows on the featured Edge ──────────
 import('/market.js').then(async ({listings, byline, detailsUrl, icon, previewer}) => {
