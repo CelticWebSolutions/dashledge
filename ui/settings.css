@@ -294,4 +294,8 @@
 .settings .page-tabs .page-card.selected .page-mini i.filled {background:#b4ce9f}
 .page-name {max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
 .settings .page-tabs .page-card.drop-before {box-shadow:-3px 0 0 var(--lime)}.settings .page-tabs .page-card.drop-after {box-shadow:3px 0 0 var(--lime)}
+/* Which placements an editor changes: this one, every one, or every new one. */
+.scope-tag {display:inline-flex;align-items:center;margin-left:8px;padding:3px 6px;border:1px solid var(--border);border-radius:4px;font:600 9.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--sub);vertical-align:middle}
+.scope-tag.here {margin-left:0;color:var(--lime);border-color:#4a5e3e}
+.settings-scope {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
 

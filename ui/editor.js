@@ -9,6 +9,7 @@ import {editShortcuts,shortcutPins} from './mac-shortcuts.js';
 import {catalogGroups,widgetInfo,installed,connectionsFor,defaultSource,useDefault,placements,removeWidget,recordPackage,syncInstalled} from './widget-catalog.js';
 import {packageFacts, permissionSummary} from './package-manifest.js';
 import {settingsForm,settingValues} from './package-settings.js';
+import {savedDefaults,defaultValues,differences,setDefaults,applyEverywhere} from './setting-defaults.js';
 import {HIGHLIGHTS,TEXTS,followsColors,placementOverride,writePreview,clearPreview} from './placement-colors.js';
 import {connectionLabel} from './display-name.js';
 import {guestRows,parseGuests} from './proxmox-guests.js';
@@ -283,7 +284,14 @@ function placementPanel(p,i,s,assign,vertical){
     };
     drafted.append(group('Colour',el('span','placement-label','Highlight'),swatches('Highlight','accent',HIGHLIGHTS),el('span','placement-label','Text'),swatches('Text','primary',TEXTS)));
   }
-  if(pkg)drafted.append(group('Widget settings',settingsForm({schema:pkg.settings,draft:draft.packageSettings,brand:pkg.title,icon:'/widget-icon/'+encodeURIComponent(pkg.id),choices:{kind:s.kind,source:s.source||''},onChange:update})));
+  if(pkg){
+    // This placement's values, and how far they are from the widget's defaults.
+    const defaults=defaultValues(config,s.kind,pkg.settings),scope=el('div','settings-scope'),delta=el('small','sub');
+    const reset=button('Use widget defaults',()=>persist({packageSettings:defaultValues(config,s.kind,pkg.settings)}),'quiet');
+    scope.append(el('span','scope-tag here','This placement'),delta,reset);
+    paints.push(()=>{const n=differences(pkg.settings,settingValues(pkg.settings,draft.packageSettings),defaults);delta.textContent=n?n+' '+(n===1?'setting differs':'settings differ')+' from the widget’s defaults':'Same as the widget’s defaults';reset.hidden=!n||dirty()});
+    drafted.append(group('Widget settings',scope,settingsForm({schema:pkg.settings,draft:draft.packageSettings,brand:pkg.title,icon:'/widget-icon/'+encodeURIComponent(pkg.id),choices:{kind:s.kind,source:s.source||''},onChange:update})));
+  }
   drafted.append(bar);box.append(drafted);
   update();
   return box;
@@ -661,6 +669,32 @@ function connections(widget){
   }
   sources.append(tools);main.append(sources);
 }
+// A widget's defaults for new placements, on its widget page. Save keeps them for the
+// next placement; Apply to every placement also overwrites existing ones, after asking.
+function defaultsPanel(kind,pkg){
+  const schema=pkg.settings,draft=defaultValues(config,kind,schema),saved=savedDefaults(config,kind);
+  const box=panel('Defaults for new placements');
+  box.querySelector('h2').append(el('span','scope-tag','Every new placement'));
+  const uses=placements(config,kind).length,status=el('small','sub');
+  const save=button('Save defaults',()=>{
+    change(()=>setDefaults(config,kind,settingValues(schema,draft)),false);
+    notice('New '+pkg.title+' placements start with these settings.');
+  },'primary');
+  const reset=button('Use the widget’s own defaults',()=>change(()=>setDefaults(config,kind,null),false),'quiet');reset.hidden=!saved;
+  const apply=button('Apply to every placement…',()=>{
+    const values=settingValues(schema,draft);
+    formDialog('Use these settings on every '+pkg.title+' placement?',[el('p','',uses+' '+(uses===1?'placement':'placements')+' will use them. Undo puts their own values back.')],
+      ()=>{change(()=>{setDefaults(config,kind,values);applyEverywhere(config,kind,values)})},'Apply to all');
+  });
+  apply.hidden=!uses;
+  const changed=()=>JSON.stringify(settingValues(schema,draft))!==JSON.stringify(defaultValues(config,kind,schema));
+  const paint=()=>{save.disabled=!changed();status.textContent=changed()?'Not saved yet.':saved?'Saved for this widget.':'The widget’s own defaults.'};
+  box.append(el('p','sub','New placements start with these. Each placement can still change its own; existing placements keep theirs.'),
+    settingsForm({schema,draft,brand:pkg.title,icon:'/widget-icon/'+encodeURIComponent(pkg.id),choices:{kind,source:defaultSource(config,kind)},onChange:paint}),
+    row(save,apply,reset,status));
+  paint();
+  return box;
+}
 function widgetDetail(kind){
   const info=widgetInfo(config,kind),uses=placements(config,kind);
   main.append(button('‹ Widget Studio',()=>go('Widget Studio'),'back-link'));
@@ -674,7 +708,7 @@ function widgetDetail(kind){
       localStorage.getItem('edge.'+kind+'.disc')||'record',value=>localStorage.setItem('edge.'+kind+'.disc',value));
     const spectrum=select([['off','Off'],['on','On']],localStorage.getItem('edge.'+kind+'.spectrum')||(kind==='applemusic'?'on':'off'),
       value=>localStorage.setItem('edge.'+kind+'.spectrum',value));
-    main.append(panel('Appearance',field('Disc behind the album cover',disc),field('Playback bar spectrum',spectrum)));
+    main.append(panel('Appearance',field('Disc behind the album cover',disc),field('Playback bar spectrum',spectrum),el('small','sub','Applies to every '+info.title+' placement.')));
   }
   if(kind==='markets')main.append(panel('Alpaca market data',marketConnection()));
   if(slackWidgets[kind])main.append(panel('Slack workspace',slackSettings()));
@@ -704,6 +738,8 @@ function widgetDetail(kind){
   }
   if(kind==='clock'||kind==='world')main.append(panel('Clock settings',settingRow('Show seconds',preference('showSeconds','checkbox')),el('small','sub','Applies to every Clock and World Clock placement.')));
   if(kind==='focus')main.append(panel('Timer settings',settingRow('Focus length (minutes)',preference('focusMinutes','number'))));
+  const own=info.apiVersion===2?info:packageInfo.get(kind);
+  if(own?.settings?.length)main.append(defaultsPanel(kind,own));
   const locations=panel('Used on pages');
   for(const {page,index:i} of uses){
     const link=button(page.name+' · Section '+(i+1)+'  ›',()=>{chosen=page.id;index=i;go('Layouts')},'placement-link');

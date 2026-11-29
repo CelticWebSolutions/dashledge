@@ -17,6 +17,9 @@ export function assignWidget(config,kind,previous){
   const instance=slot(kind);
   if(previous)instance.id=previous.id;
   instance.source=defaultSource(config,kind);
+  // A widget's own defaults for new placements (setting-defaults.js).
+  const defaults=config.settingDefaults?.[kind];
+  if(defaults)instance.packageSettings=structuredClone(defaults);
   return instance;
 }
 
