@@ -2,6 +2,7 @@ import {slackAvatar} from './slack-avatar.js';
 import {renderMessage} from './slack-message.js';
 import {el,button,invoke} from './common.js';
 import {slackTarget} from './slack-catalog.js';
+import {openSettingsAt} from './settings-route.js';
 import {previewFeed,previewWorkspace} from './slack-workspace-preview.js';
 import {openTouchKeyboard} from './search-keyboard.js';
 
@@ -56,7 +57,7 @@ export function renderWorkspace(box,info,feed){
     info=previewWorkspace;feed=previewFeed;
     if(!v.welcome){
       v.welcome=true;
-      const connect=button('Connect Slack',()=>{localStorage.setItem('edge.slack.setup','slackworkspace');invoke('open_settings').catch(e=>v.issue.textContent=String(e))},'sw-primary');
+      const connect=button('Connect Slack',()=>openSettingsAt({tab:'Widget Studio',widget:'slackworkspace'}).catch(e=>v.issue.textContent=String(e)),'sw-primary');
       v.accountAction.append(el('span','sw-demo-label','Sample workspace'),connect);
     }
   }

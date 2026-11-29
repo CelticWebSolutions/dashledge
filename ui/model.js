@@ -54,6 +54,60 @@ function renameLeaves(node,ids){
   if(typeof node==='string')return ids.get(node)??node;
   return {...node,parts:node.parts.map(part=>({...part,node:renameLeaves(part.node,ids)}))};
 }
+// What choosing `preset` would do to a page, without changing it: the widgets that keep a
+// section, in reading order, and those that don't fit.
+export function resizePlan(page,preset){
+  if(!Object.hasOwn(presets,preset))throw Error('Unknown preset');
+  const n=count(preset),occupied=page.slots.filter(s=>s.kind!=='empty');
+  return occupied.length<=n?{kept:occupied,overflow:[]}:{kept:occupied.slice(0,n),overflow:occupied.slice(n)};
+}
+// Empty sections on a page that a widget can move into.
+export const freeSections=page=>page.slots.filter(s=>s.kind==='empty').length;
+// A page name not used yet: `base`, then `base 2`, `base 3`…
+export function uniquePageName(config,base){
+  const names=new Set(config.pages.map(p=>p.name));
+  let name=base;for(let n=2;names.has(name);n++)name=base+' '+n;
+  return name;
+}
+// A split layout names its sections by ID: rename one leaf.
+function renameSection(node,from,to){
+  if(typeof node==='string')return node===from?to:node;
+  return {...node,parts:node.parts.map(part=>({...part,node:renameSection(part.node,from,to)}))};
+}
+// Choose a smaller preset and send each widget that doesn't fit where `moves` says, by its
+// section ID: {page: id} fills that page's next empty section, {newPage: name} adds a
+// one-section page after this one, {remove: true} drops it. A moved widget keeps its
+// section ID, settings and connection, so state kept per placement follows it. Throws, changing
+// nothing, if a widget has no destination or a page has too few empty sections.
+export function resizeMoving(config,page,preset,moves={}){
+  const {overflow}=resizePlan(page,preset);
+  const free=new Map(),added=[],into=new Map();
+  for(const s of overflow){
+    const move=moves[s.id];
+    if(move?.remove)continue;
+    if(move?.newPage){
+      const next=makePage(uniquePageName({pages:[...config.pages,...added]},String(move.newPage).trim().slice(0,60)||'Page'),'One');
+      next.slots[0]=s;added.push(next);continue;
+    }
+    const target=move?.page&&move.page!==page.id&&config.pages.find(p=>p.id===move.page);
+    if(!target)throw Error('Choose where each widget that doesn’t fit should go.');
+    if(!free.has(target.id))free.set(target.id,target.slots.map((v,i)=>v.kind==='empty'?i:-1).filter(i=>i>=0));
+    const open=free.get(target.id);
+    if(!open.length)throw Error(target.name+' doesn’t have enough empty sections.');
+    into.set(s.id,[target,open.shift()]);
+  }
+  // Every destination is valid: move, then shrink the page.
+  for(const s of overflow){
+    const [target,i]=into.get(s.id)||[];
+    if(!target)continue;
+    if(target.divisions)target.divisions=renameSection(target.divisions,target.slots[i].id,s.id);
+    target.slots[i]=s;
+  }
+  page.slots=page.slots.filter(s=>!overflow.includes(s));
+  config.pages.splice(config.pages.indexOf(page)+1,0,...added);
+  resize(page,preset);
+  return added;
+}
 export function plugin(raw){
   if(!raw||raw.apiVersion!==1||!/^plugin\.[a-z0-9.-]{1,72}$/.test(raw.id)||typeof raw.title!=='string'||!raw.title.trim()||raw.title.length>64)throw Error('A widget needs an ID beginning with plugin., a title and API version 1.');
   if(!['mac','json'].includes(raw.feed)||typeof raw.field!=='string'||!raw.field.split('.').every(k=>/^[\w-]{1,64}$/.test(k)&&!['__proto__','constructor','prototype'].includes(k)))throw Error('Choose a data source and valid field path.');

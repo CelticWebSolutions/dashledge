@@ -1,6 +1,6 @@
-import {slackSettings,takeSlackSetup} from './slack.js';
+import {slackSettings} from './slack.js';
 import {slackWidgets,slackTarget} from './slack-catalog.js';
-import {googleSettings,takeGoogleSetup} from './google-desk.js';
+import {googleSettings} from './google-desk.js';
 import {mountDmd} from './rundmd/player.js';
 import {editWatchlist} from './market-watchlist.js';
 import {marketConnection,marketPicker} from './markets.js';
@@ -16,8 +16,9 @@ import {general,loadGeneral,updateGeneral,dimensions,onGeneral} from './general.
 import {icon} from './admin-icons.js';
 import {renderMarketplace,submissionFields} from './marketplace.js';
 import {widgetState,widgetTrust,NEEDS_YOU,ATTENTION} from './widget-state.js';
+import {ROUTE_KEY,takeSettingsRoute,settingsTarget} from './settings-route.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
-import {presets,titles,id,resize,split,removeSection,layout,plugin,movePage,duplicatePage} from './model.js';
+import {presets,titles,id,resize,resizePlan,resizeMoving,freeSections,split,removeSection,layout,plugin,movePage,duplicatePage} from './model.js';
 import {addBundledDmdPage,ensure,state,current,activate,save,invoke,el,button,field,select} from './common.js';
 import {loadPackages,packageInfo,installedPackages} from './packages.js';
 await loadPackages();
@@ -333,6 +334,37 @@ function liveStage(){
   stage=st;
   return st;
 }
+// A preset with room for every widget applies at once. A smaller one first shows where
+// each widget goes and asks where the ones that don't fit should go.
+function choosePreset(p,key){
+  const plan=resizePlan(p,key);
+  if(!plan.overflow.length)return change(()=>resize(p,key));
+  const name=kind=>widgetInfo(config,kind)?.title||titles[kind]||'Widget';
+  const sections=count=>count+' '+(count===1?'section':'sections');
+  const line=(s,where)=>{const r=el('div','preset-move');r.append(tag(s.kind),el('span','',name(s.kind)),el('span','preset-arrow','→'),where);return r};
+  const kept=plan.kept.map((s,i)=>line(s,el('span','sub','Section '+(i+1))));
+  // Pages with room, then a new page, then off this page.
+  const others=config.pages.filter(v=>v.id!==p.id&&freeSections(v));
+  const choices=s=>[...others.map(v=>['page:'+v.id,v.name+' · '+sections(freeSections(v))+' free']),['new','A new page'],['remove','Remove from '+p.name]];
+  const picks=new Map();
+  const moved=plan.overflow.map(s=>{
+    const choice=select(choices(s),others.length?'page:'+others[0].id:'new',()=>{});
+    choice.setAttribute('aria-label','Where '+name(s.kind)+' goes');picks.set(s.id,choice);
+    return line(s,choice);
+  });
+  const intro=el('p','',plan.kept.length+' of '+(plan.kept.length+plan.overflow.length)+' widgets keep a section on '+p.name+'. Choose where the '+(plan.overflow.length===1?'other one goes.':'other '+plan.overflow.length+' go.'));
+  const dialog=formDialog(p.name+': '+key+' layout',[intro,...kept,el('h3','','Doesn’t fit'),...moved,el('p','sub','Moved widgets keep their settings and connections. Undo puts everything back.')],()=>{
+    const moves={};
+    for(const s of plan.overflow){
+      const value=picks.get(s.id).value;
+      moves[s.id]=value==='remove'?{remove:true}:value==='new'?{newPage:name(s.kind)}:{page:value.slice(5)};
+    }
+    let failure;
+    const live=()=>config.pages.find(v=>v.id===p.id);
+    if(!change(()=>{try{resizeMoving(config,live(),key,moves)}catch(e){failure=e;throw e}}))throw failure||Error('This page changed. Choose the layout again.');
+  },'Apply layout');
+  dialog.classList.add('preset-dialog');
+}
 function layouts(){
   const p=page();index=Math.min(index,p.slots.length-1);
   const pages=el('div','page-tabs'),strip=el('div','page-strip');
@@ -396,7 +428,7 @@ function layouts(){
     const cells=presets[key].reduce((a,b)=>a+b,0);
     for(let n=0;n<cells;n++)visual.append(el('i'));
     layout(visual,key,undefined,vertical);
-    const control=button(key,()=>change(()=>resize(p,key)),p.preset===key&&!p.regions?'selected':'');
+    const control=button(key,()=>choosePreset(p,key),p.preset===key&&!p.regions?'selected':'');
     control.prepend(visual);control.setAttribute('aria-pressed',String(p.preset===key&&!p.regions));presetGrid.append(control);
   }
   const work=el('div','layout-work'),left=el('div','layout-stage');
@@ -1096,10 +1128,22 @@ function syncEditor(){
 }
 window.addEventListener('storage',e=>{if(e.key==='edge-workbench.layout.v1')syncEditor()});
 window.addEventListener('pagehide',clearPreview);
-window.addEventListener('storage',e=>{if(e.key==='edge.google.setup'&&takeGoogleSetup())widgetSettings('googledesk')});
-function openSlackSetup(){if(localStorage.getItem("edge.market.setup")){localStorage.removeItem("edge.market.setup");widgetSettings("markets");return true}const kind=takeSlackSetup();if(kind)widgetSettings(kind);return !!kind}
-window.addEventListener('storage',e=>{if(['edge.market.setup','edge.slack.setup'].includes(e.key))openSlackSetup()});
-if(!openSlackSetup()){if(takeGoogleSetup())widgetSettings('googledesk');else render()}
+// A tile on the Edge asked for the screen that fixes it (see settings-route.js).
+function followRoute(){
+  const route=takeSettingsRoute();if(!route)return false;
+  config=state();
+  const target=settingsTarget(config,route);if(!target)return false;
+  if(target.tab==='Marketplace'){marketState.detail=target.widget||null;go('Marketplace')}
+  else if(target.tab==='Layouts'){chosen=target.page;index=target.index;go('Layouts')}
+  else if(target.widget){
+    widgetSettings(target.widget);
+    if(target.connect&&Object.hasOwn(sourceNames,widgetInfo(config,target.widget)?.feed))sourceForm(target.widget);
+  }
+  else go(target.tab);
+  return true;
+}
+window.addEventListener('storage',e=>{if(e.key===ROUTE_KEY&&e.newValue)followRoute()});
+if(!followRoute())render();
 invoke('plugin:app|version').then(version=>{document.querySelector('#app-version').textContent='Version '+version}).catch(()=>{});
 loadGeneral().then(()=>{if(tab==='General'||tab==='Layouts')render()}).catch(e=>notice(String(e)));
 invoke('display_info').then(d=>{

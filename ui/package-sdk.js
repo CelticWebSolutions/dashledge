@@ -368,6 +368,9 @@
     if (g.page && Math.abs(dx) >= threshold && Math.abs(dx) >= Math.abs(e.clientY - g.y) * 1.4) {
       suppressClick = true;
       send({type: 'swipe', step: dx < 0 ? 1 : -1});
+    } else if (g.axis === 'y' && !g.blocked && e.clientY < g.y) {
+      // An upward drag may start on the display's home strip; the host knows where this frame sits.
+      send({type: 'lift', from: [g.x, g.y], to: [e.clientX, e.clientY]});
     }
   }, true);
   document.addEventListener('pointercancel', e => { if (e.isTrusted) browser = null; }, true);
