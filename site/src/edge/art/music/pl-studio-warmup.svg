@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600"><defs><filter id="g" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.16 0"/></filter></defs><rect width="600" height="600" fill="#efe6d8"/>
-      <rect x="60" y="60" width="240" height="480" fill="#1d3557"/>
-      <circle cx="300" cy="300" r="170" fill="#e63946" opacity=".93"/>
-      <path d="M300 130 A170 170 0 0 1 300 470 Z" fill="#457b9d"/>
-      <rect x="380" y="70" width="150" height="150" fill="#f4a261" transform="rotate(8 455 145)"/>
-      <circle cx="470" cy="470" r="46" fill="none" stroke="#f4a261" stroke-width="10"/>
-      <line x1="40" y1="426.9532575737685" x2="560" y2="394.66977429110557" stroke="#1d3557" stroke-width="6"/><rect width="600" height="600" filter="url(#g)"/></svg>
