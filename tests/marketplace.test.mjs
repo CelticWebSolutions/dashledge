@@ -45,6 +45,7 @@ test('each plugin shows where it stands and offers the right action', () => {
 
   const newer = plugin({available: null});
   assert.equal(pluginStatus(newer).label, 'Needs a newer Dashledge');
+  assert.match(pluginStatus(newer).text, /in General/, 'the app updater is in General, not About');
   assert.equal(pluginAction(newer), null);
   assert.equal(pluginAction(plugin({installed: '1.1.0', origin: 'marketplace'})), null, 'up to date');
 });

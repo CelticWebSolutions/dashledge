@@ -45,6 +45,8 @@ function panel(title,...children){const p=section(title,...children);p.classList
 let detail=null,studioCategory;
 function go(next){tab=next;detail=null;render()}
 function widgetSettings(kind){studioCategory=widgetInfo(config,kind)?.category;tab='Widget Studio';detail=kind;render()}
+// A package's Marketplace page, where its updates and pulled versions are handled.
+function openInMarketplace(kind){marketState.detail=kind;go('Marketplace')}
 
 const sourceNames={json:'JSON endpoint'};
 function notice(text){const n=document.querySelector('#notice');n.textContent=text;clearTimeout(statusTimer);statusTimer=setTimeout(()=>n.textContent='',6000)}
@@ -590,6 +592,8 @@ function widgetDetail(kind){
   main.append(button('‹ Widget Studio',()=>go('Widget Studio'),'back-link'));
   const title=heading(info.title);title.prepend(tag(kind));main.append(title);
   if(info.description)main.append(el('p','detail-description',info.description));
+  if(info.disabled)main.append(panel('Turned off',el('p','sub','The Marketplace pulled this version: '+info.disabled),
+    button('Update in Marketplace',()=>openInMarketplace(kind),'primary')));
   if(Object.hasOwn(sourceNames,info.feed))connections(kind);
   if(['spotify','applemusic'].includes(kind)){
     const disc=select([['record','Vinyl record'],['cd','Compact disc'],['none','None']],
@@ -805,7 +809,9 @@ function plugins(){
       card.append(title,el('p','card-description',info.description||(info.feed==='json'?'Reads '+info.field+' from a JSON connection.':'Reads '+info.field+' from this Mac.')),el('small','card-meta',meta));
       const settings=button('Settings',()=>widgetSettings(kind)),remove=button('Remove',()=>removePackage(info),'quiet');
       settings.setAttribute('aria-label',info.title+' settings');remove.setAttribute('aria-label','Remove '+info.title);
-      card.append(row(settings,remove));grid.append(card);
+      const actions=row(settings,remove);
+      if(info.disabled){const update=button('Update in Marketplace',()=>openInMarketplace(kind),'primary');update.setAttribute('aria-label','Update '+info.title+' in the Marketplace');actions.prepend(update)}
+      card.append(actions);grid.append(card);
     }
     section.append(grid);main.append(section);
   }
