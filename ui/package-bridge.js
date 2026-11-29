@@ -8,6 +8,7 @@ import {openTouchKeyboard} from './search-keyboard.js';
 import {settingValues} from './package-settings.js';
 import {placementColors} from './placement-colors.js';
 import {cleanOptions, onRefreshRequest, storeChoices} from './package-choices.js';
+import {openSettingsAt} from './settings-route.js';
 
 const frames = new Map(); // contentWindow → entry
 // Every registered frame. A view's SDK says `ready` while its document is still
@@ -167,7 +168,7 @@ async function reminders(entry, name, args) {
     return invoke('reminders_create', {title: args.title, list: text('list') || null, due: text('due') || null, time: text('time') || null, priority});
   }
   if (name === 'reminders.voice.set') return invoke('voice_update', {patch: reminderVoicePatch(args.settings)});
-  if (name === 'reminders.voice.settings') return invoke('open_settings');
+  if (name === 'reminders.voice.settings') return openSettingsAt({tab: 'Voice'});
   if (name === 'reminders.voice.test') return invoke('voice_test', {patch: null});
   if (name === 'reminders.privacy') return invoke('reminders_privacy');
   throw new Error('Unknown widget command');

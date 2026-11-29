@@ -1,6 +1,7 @@
 import {el,button,invoke,field,select} from './common.js';
+import {openSettingsAt} from './settings-route.js';
 
-const clientKey='edge.desk.mailClient', pinsKey='edge.desk.sparkPins', peopleKey='edge.desk.sparkPeople', enableKey='edge.desk.appleMail', setupKey='edge.google.setup';
+const clientKey='edge.desk.mailClient', pinsKey='edge.desk.sparkPins', peopleKey='edge.desk.sparkPeople', enableKey='edge.desk.appleMail';
 const mailClient=()=>localStorage.getItem(clientKey)==='spark'?'Spark':'Apple Mail';
 const feeds=new Map(),tiles=new WeakMap();
 const date=(d,options)=>new Intl.DateTimeFormat(undefined,options).format(d);
@@ -48,7 +49,7 @@ function pins(){
 }
 function setup(v,section){
   localStorage.setItem('edge.desk.edit',section||'pins');
-  localStorage.setItem(setupKey,String(Date.now()));invoke('open_settings').catch(e=>v.status.textContent=String(e));
+  openSettingsAt({tab:'Widget Studio',widget:'googledesk'}).catch(e=>v.status.textContent=String(e));
 }
 function people(){
   try{return JSON.parse(localStorage.getItem(peopleKey)||'[]').filter(p=>p.name&&validAddress(p.address))}catch{return []}
@@ -282,4 +283,3 @@ export function googleSettings(){
     button('Open Internet Accounts',()=>openLink('accounts',{status:msg})));
   renderOptions();return group;
 }
-export function takeGoogleSetup(){const at=Number(localStorage.getItem(setupKey));localStorage.removeItem(setupKey);return at>0&&Date.now()-at<30000}
