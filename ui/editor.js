@@ -1,4 +1,4 @@
-import {slackSettings} from './slack.js';
+import {slackSettings,slackAccount} from './slack.js';
 import {slackWidgets,slackTarget} from './slack-catalog.js';
 import {googleSettings} from './google-desk.js';
 import {mountDmd} from './rundmd/player.js';
@@ -186,7 +186,7 @@ function placementPanel(p,i,s,assign,vertical){
   const name=s.kind==='empty'?'Empty section':widgetInfo(config,s.kind)?.title||titles[s.kind]||custom?.title||'Missing widget';
   const box=el('section','panel placement-panel');box.setAttribute('aria-label','Placement: '+name);
   const head=el('header','placement-head'),label=el('div','placement-name');
-  label.append(el('strong','',name),el('small','sub',p.name+' · Section '+(i+1)));
+  label.append(el('strong','',name),el('small','sub',p.slots.length===1?'Fills the page':'Section '+(i+1)+' of '+p.slots.length));
   head.append(tag(s.kind),label,button(s.kind==='empty'?'Add widget':'Change',()=>pickWidget(config,kind=>assign(i,kind),{stateOf})));
   box.append(head);
   const group=(title,...children)=>{const g=el('section','placement-group');g.setAttribute('aria-label',title);g.append(el('h3','',title),...children);return g};
@@ -677,7 +677,7 @@ function certificateField(kind,existing){
 // allows without asking it, and opens the pane where each answer changes.
 function connectionsTab(){
   const tests=[];
-  const testAll=button('Test all',async()=>{testAll.disabled=true;try{await Promise.all(tests.map(test=>test()))}finally{testAll.disabled=false}});
+  const testAll=button('Test all',async()=>{testAll.disabled=true;try{await Promise.all(tests.map(t=>t.test()))}finally{testAll.disabled=false}});
   testAll.disabled=!config.sources.length;
   main.append(heading('Connections',row(testAll,decorated('Add connection',addConnection,'plus','primary'))));
   main.append(el('p','detail-description','Everything Dashledge can reach: your servers, shared accounts, and what macOS lets it read. Credentials stay in Dashledge’s encrypted store on this Mac.'));
@@ -685,34 +685,43 @@ function connectionsTab(){
   // Servers.
   const servers=panel('Servers'),groups=serverGroups(config,titleOf);
   if(!groups.length)servers.append(el('p','empty-info','No servers yet. Add a connection to show a server on the Edge.'));
-  const healthText={connected:['Connected','ok'],attention:['Needs attention','danger'],untested:['Not tested','muted']};
+  const healthText={connected:['Connected','ok'],attention:['Needs attention','danger'],checking:['Checking…','muted'],untested:['Not tested','muted']};
+  const local=host=>['127.0.0.1','localhost','::1'].includes(host);
   for(const group of groups){
     const box=el('section','server-group'),head=el('div','server-head'),badge=el('span','market-badge');
-    head.append(el('strong','',group.host),badge);box.append(head);
+    head.append(el('strong','',local(group.host)?'This Mac':group.host),badge);box.append(head);
     const paint=()=>{const [text,tone]=healthText[serverHealth(group.connections.map(c=>sourcesStatus.get(c.source.kind+'|'+c.source.address)))];badge.textContent=text;badge.className='market-badge '+tone};
     for(const c of group.connections){
       const s=c.source,kind=c.users[0]||s.kind,key=s.kind+'|'+s.address,known=!!widgetInfo(config,kind);
       const line=el('div','service-row'),details=el('div','service-identity'),health=el('small','service-health'),actions=el('div','service-actions');
-      health.textContent=sourcesStatus.get(key)||'';
-      const use=[connectionLabel(s),c.placements?c.placements+' '+(c.placements===1?'placement':'placements'):'Not on a page',c.isDefault?'Default':null].filter(Boolean).join(' · ');
-      details.append(el('strong','',c.users.map(titleOf).join(', ')||'No widget'),el('small','sub',use),el('code','endpoint',s.address));
+      // The host's badge already says Connected; a row speaks up only while testing or failing.
+      const said=result=>{health.classList.toggle('bad',!!result&&result!=='Connected'&&result!=='Testing…');return result==='Connected'?'':result||''};
+      health.textContent=said(sourcesStatus.get(key));
+      const use=[connectionLabel(s),c.placements?c.placements+' '+(c.placements===1?'placement':'placements'):'Not on a page',c.isDefault?'Default connection':null].filter(Boolean).join(' · ');
+      // The widget's name opens its widget page, as a card's title does in Widgets.
+      const name=c.users.map(titleOf).join(', ')||'No widget';
+      const title=known?button(name,()=>widgetSettings(kind),'market-open service-name'):el('strong','',name);
+      if(known)title.setAttribute('aria-label',titleOf(kind)+' widget page');
+      details.append(title,el('small','sub',use),el('code','endpoint',s.address),health);
       const test=async()=>{
-        sourcesStatus.set(key,health.textContent='Testing…');paint();
-        try{await invoke('source_read',{kind:s.kind,address:s.address,sourceType:s.type||null});health.textContent='Connected'}
-        catch(e){health.textContent=String(e)}finally{sourcesStatus.set(key,health.textContent);paint()}
+        sourcesStatus.set(key,'Testing…');health.textContent=said('Testing…');paint();
+        let result='Connected';
+        try{await invoke('source_read',{kind:s.kind,address:s.address,sourceType:s.type||null})}
+        catch(e){result=String(e)}finally{sourcesStatus.set(key,result);health.textContent=said(result);paint()}
       };
-      tests.push(test);
+      tests.push({key,test});
       const testButton=button('Test',async()=>{testButton.disabled=true;try{await test()}finally{testButton.disabled=false}});
       testButton.setAttribute('aria-label','Test '+connectionLabel(s));actions.append(testButton);
       if(known){
         const edit=button('Edit',()=>sourceForm(kind,s));edit.setAttribute('aria-label','Edit '+connectionLabel(s));
-        const page=button('Widget page',()=>widgetSettings(kind),'quiet');page.setAttribute('aria-label',titleOf(kind)+' widget page');
-        actions.append(edit,page);
+        actions.append(edit);
       }
-      line.append(known?tag(kind):el('span','kind-icon'),details,health,actions);box.append(line);
+      line.append(known?tag(kind):el('span','kind-icon'),details,actions);box.append(line);
     }
     paint();servers.append(box);
   }
+  // Test what hasn't been tested while Settings has been open, so every host says how it is.
+  for(const t of tests)if(!sourcesStatus.has(t.key))t.test();
   // Accounts several widgets share.
   const accounts=panel('Accounts'),account=(title,uses,node)=>{const b=el('section','account-block');b.append(el('h3','',title),el('small','sub','Used by '+uses+'.'),node);return b};
   if(Object.keys(slackWidgets).some(k=>installed(config,k)))accounts.append(account('Slack workspace','every Slack widget',slackSettings()));
@@ -901,17 +910,18 @@ function widgetDetail(kind){
 }
 // Remove a widget after confirming. `done` runs after it's gone, for example to redraw
 // the Marketplace.
-function removePackage(info,done){
+function removePackage(info,done,{hide=false}={}){
   const uses=placements(config,info.kind),count=uses.length;
-  const message=count?'Removing this widget will clear '+count+' '+(count===1?'section':'sections')+' across your pages.':'This widget isn’t used on any pages.';
+  const message=(count?(hide?'Hiding':'Removing')+' this widget will clear '+count+' '+(count===1?'section':'sections')+' across your pages.':'This widget isn’t used on any pages.')
+    +(hide?' Bring it back with Restore bundled widgets, at the top of Widgets.':'');
   // A package's files go too. `info.package` says so even when the layout lost its entry.
   const v2=info.package||config.plugins.find(p=>p.id===info.kind)?.apiVersion===2;
-  formDialog('Remove '+info.title+'?',[el('p','',message+' Saved connections are kept.')],async()=>{
+  formDialog((hide?'Hide ':'Remove ')+info.title+'?',[el('p','',message+' Saved connections are kept.')],async()=>{
     if(v2)await invoke('remove_widget_package',{id:info.kind});
     change(()=>removeWidget(config,info.kind),false);
     loadMarketIds();
     await done?.();
-  },'Remove widget');
+  },hide?'Hide widget':'Remove widget');
 }
 // API version 2: show what the package may do, then install its files on confirm.
 function installV2(info,bytes){
@@ -993,14 +1003,17 @@ function studioCard(kind){
   const name=el('h3');name.append(open);
   const title=el('div','card-title');title.append(tag(kind),name);
   const badges=el('div','card-badges');badges.append(badge(trust));
-  if(info.version)badges.append(el('small','card-meta','v'+info.version));
+  // Built-in widgets update with Dashledge, so their own version means nothing here.
+  if(info.version&&trust.key!=='builtin')badges.append(el('small','card-meta','v'+info.version));
   badges.append(badge(state));
   const description=info.description||(info.apiVersion===2?'':info.feed==='json'?'Reads '+info.field+' from a JSON connection.':'Reads '+info.field+' from this Mac.');
   card.append(title,el('p','card-description',description),badges);
   const primary=button(state.action,()=>fixState(kind,state),state.key==='ready'?'':'primary');
   primary.setAttribute('aria-label',state.action+': '+info.title);
   const actions=row(primary);
-  const remove=button('Remove',()=>removePackage(info),'quiet');remove.setAttribute('aria-label','Remove '+info.title);
+  // A built-in widget can't be uninstalled, only hidden until Restore bundled widgets.
+  const hide=trust.key==='builtin',verb=hide?'Hide':'Remove';
+  const remove=button(verb,()=>removePackage(info,null,{hide}),'quiet');remove.setAttribute('aria-label',verb+' '+info.title);
   actions.append(remove);card.append(actions);
   return card;
 }
@@ -1066,16 +1079,8 @@ function plugins(){
   }
   if(studioCategory!==null&&!groups.some(([name])=>name===studioCategory))studioCategory=groups[0][0];
   const sections=new Map();
-  const jump=select([['','Choose a section'],...groups.map(([name])=>[name,name])],studioCategory||'',name=>{
-    if(name)activateSection(name);
-  });
-  jump.options[0].disabled=true;
-  jump.id='studio-jump';
-  const label=el('label','','Jump to section');label.htmlFor=jump.id;
-  const navigation=el('div','studio-navigation');navigation.append(label,jump);main.append(navigation);
   function activateSection(name){
     studioCategory=name;
-    jump.value=name||'';
     for(const [category,{toggle,grid}] of sections){
       toggle.setAttribute('aria-expanded',String(category===name));
       grid.hidden=category!==name;
@@ -1149,7 +1154,7 @@ function touchState(d,prefs){
   return {on:['Touch on','ok'],starting:['Connecting touch','muted'],needsPermission:['Touch needs Input Monitoring','warning'],failed:['Touch unavailable','danger']}[d.touch?.state]||['Touch off','muted'];
 }
 function overviewTab(){
-  main.append(heading('Overview',previewButton()));
+  main.append(heading('Overview'));
   loadCatalogQuietly();
   const d=signals.display,prefs=general(),counts=overviewCounts(config,bundledNeedsSource),showing=current(config);
   const card=(key,value,detail,[text,tone],open)=>{
@@ -1165,10 +1170,12 @@ function overviewTab(){
     el('small','sub','The Edge is showing '+showing.name),fixes?[fixes+(fixes===1?' tile needs':' tiles need')+' a fix','warning']:['Every tile ready','ok'],
     ()=>{chosen=showing.id;index=0;go('Layouts')});
   const waiting=marketState.view?marketState.view.plugins.filter(p=>p.update).length:null;
-  const updateLine=el('small','sub',updateMessage||'Checks for updates at launch and daily.');updateLine.setAttribute('role','status');
+  // "Version 0.15.0 is up to date." under "Version 0.15.0" says the version twice.
+  const updateWords=message=>appVersion&&message?.startsWith('Version '+appVersion+' is ')?message.slice(('Version '+appVersion+' is ').length).replace(/^./,c=>c.toUpperCase()):message;
+  const updateLine=el('small','sub',updateWords(updateMessage)||'Checks for updates at launch and daily.');updateLine.setAttribute('role','status');
   const app=card('Dashledge',appVersion?'Version '+appVersion:'Dashledge',updateLine,
     waiting===null?['Checking widgets','muted']:waiting?[waiting+(waiting===1?' widget update':' widget updates')+' waiting','accent']:['Widgets up to date','ok'],()=>go('Updates'));
-  invoke('update_status').then(message=>{updateMessage=message;if(updateLine.isConnected)updateLine.textContent=message}).catch(()=>{});
+  invoke('update_status').then(message=>{updateMessage=message;if(updateLine.isConnected)updateLine.textContent=updateWords(message)}).catch(()=>{});
   const cards=el('div','overview-cards');cards.append(edge,pages,app);main.append(cards);
   // Needs you: one fix per row, the same routes the Edge's tiles use.
   const items=needsList(),needs=el('section','panel needs-panel'),title=el('h2','','Needs you');
@@ -1190,15 +1197,31 @@ function overviewTab(){
   }
   main.append(needs);
   // Quick actions and a summary of Connections.
-  const actions=panel('Quick actions',row(button('Edit '+showing.name,()=>{chosen=showing.id;index=0;go('Layouts')}),
+  const actions=panel('Quick actions',row(button('Edit the '+showing.name+' page',()=>{chosen=showing.id;index=0;go('Layouts')}),
     button('Add a widget',()=>go('Widget Studio')),button('Browse the Marketplace',()=>go('Marketplace'))));
-  const servers=serverGroups(config).length;
-  const accounts=[Object.keys(slackWidgets).some(k=>installed(config,k)),installed(config,'markets'),installed(config,'googledesk')].filter(Boolean).length;
+  // What Connections holds, counted the way that page shows it: hosts and their
+  // connections, accounts that are actually connected, and Mac access by answer.
+  const hosts=serverGroups(config),links=hosts.reduce((n,g)=>n+g.connections.length,0);
   const permissions=MAC_ACCESS.filter(item=>!item.kinds||item.kinds.some(k=>installed(config,k)));
-  const allowed=signals.access?permissions.filter(item=>accessValue(signals.access,item.key)==='allowed').length:null;
-  const summary=[servers+(servers===1?' server':' servers'),accounts+(accounts===1?' shared account':' shared accounts'),
-    allowed===null?'Mac access unknown':allowed+' of '+permissions.length+' Mac permissions allowed'].join(' · ');
-  const reach=panel('Connections',el('p','sub',summary),button('Open Connections',()=>go('Connections')));
+  const reachLines=el('div','reach-lines');
+  // `alpaca` is true, false, or null while it can't be checked (a locked vault).
+  const drawReach=alpaca=>{
+    const accounts=[];
+    if(Object.keys(slackWidgets).some(k=>installed(config,k)))accounts.push(!!slackAccount());
+    if(installed(config,'markets'))accounts.push(alpaca);
+    if(installed(config,'googledesk'))accounts.push(true);
+    const linked=accounts.filter(a=>a===true).length,unknown=accounts.filter(a=>a===null).length;
+    const answers=permissions.map(item=>signals.access?accessValue(signals.access,item.key):undefined);
+    const allowed=answers.filter(a=>a==='allowed').length,off=answers.filter(a=>a==='denied').length,later=answers.length-allowed-off;
+    const access=!signals.access?'Checking Mac access':[allowed+' allowed',off?off+' off':'',later?later+' not checked yet':''].filter(Boolean).join(' · ');
+    reachLines.replaceChildren(
+      el('p','sub',hosts.length+(hosts.length===1?' server':' servers')+' · '+links+(links===1?' connection':' connections')),
+      el('p','sub',accounts.length?linked+' of '+accounts.length+' shared accounts connected'+(unknown?' · '+unknown+' not checked':''):'No shared accounts'),
+      el('p','sub','Mac access: '+access));
+  };
+  drawReach(installed(config,'markets')?null:false);
+  if(installed(config,'markets'))invoke('markets_status').then(state=>{if(reachLines.isConnected)drawReach(state==='connected')},()=>{});
+  const reach=panel('Connections',reachLines,button('Open Connections',()=>go('Connections')));
   const grid=el('div','general-grid');grid.append(actions,reach);main.append(grid);
   const poll=setInterval(()=>refreshSignals().catch(()=>{}),5000);
   cleanupTab=()=>clearInterval(poll);
@@ -1242,7 +1265,8 @@ function displayTab(){
     if(!show.isConnected)return;
     const prefs=general();
     const [text]=touchState(d,prefs);status.textContent=d.touch?.state==='failed'&&d.enabled&&prefs.directTouch?d.touch.detail||text:text;
-    retry.disabled=!d.enabled||!prefs.directTouch;
+    // Retry only when touch is stuck; while it works, there is nothing to retry.
+    retry.hidden=!['failed','needsPermission','starting'].includes(d.touch?.state)||!d.enabled||!prefs.directTouch;
     tryTouch.disabled=!d.enabled||!d.connected||!prefs.directTouch;
     tryTouch.title=tryTouch.disabled?'Turn on Show on the Edge and direct touch first.':'';
     paintDevice(d);
@@ -1277,7 +1301,7 @@ function displayTab(){
   const refresh=()=>Promise.all([invoke('display_info'),invoke('mac_access').catch(()=>signals.access)])
     .then(([d,access])=>{signals.display=d;signals.access=access;draw(d)}).catch(e=>{status.textContent=String(e)});
   const grid=el('div','general-grid'),left=el('div','general-column'),right=el('div','general-column');
-  left.append(show);right.append(touch,preview);grid.append(left,right);main.append(grid);
+  left.append(show,preview);right.append(touch);grid.append(left,right);main.append(grid);
   if(signals.display)draw(signals.display);
   refresh();
   const poll=setInterval(()=>{if(!show.isConnected){clearInterval(poll);return}refresh()},3000);

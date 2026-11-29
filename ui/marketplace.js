@@ -3,6 +3,7 @@
 // and installs only bytes it verified (src-tauri/src/marketplace.rs). This page only
 // shows what Rust returns and asks it to act.
 import {packageFacts, grantSummary} from './package-manifest.js';
+import {categories} from './widget-catalog.js';
 
 // First-party plugins: built and released by Dashledge from dashledge-official-plugins.
 // The registry admits only Dashledge maintainers under this prefix, so a plugin from the
@@ -30,7 +31,9 @@ export function marketplaceGroups(view, query = '') {
     if (!groups.has(category)) groups.set(category, []);
     groups.get(category).push(plugin);
   }
-  const sorted = [...groups].sort(([a], [b]) => (a === 'Other') - (b === 'Other') || a.localeCompare(b));
+  // Installed widgets' order (widget-catalog.js), then other categories alphabetically, then Other.
+  const known = Object.keys(categories), rank = name => name === 'Other' ? Infinity : known.includes(name) ? known.indexOf(name) : known.length;
+  const sorted = [...groups].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b));
   for (const [, list] of sorted) list.sort((a, b) => a.title.localeCompare(b.title));
   return {attention, groups: sorted};
 }
@@ -148,7 +151,8 @@ export function renderMarketplace(ui, state) {
   });
   // The automatic-update choice lives in Updates & about, beside Dashledge's own.
   const autoNote = el('span', 'market-auto', autoUpdateText(state.view?.autoUpdate));
-  const change = button('Change in Updates & about', () => ui.openTab?.('Updates'), 'quiet');
+  const change = button('Change', () => ui.openTab?.('Updates'), 'quiet market-change');
+  change.setAttribute('aria-label', 'Change automatic updates in Updates & about');
   const actions = row(autoNote, change, check);
   actions.classList.add('market-actions');
   main.append(heading('Marketplace', actions));
@@ -209,15 +213,22 @@ export function renderMarketplace(ui, state) {
     const status = pluginStatus(plugin), action = pluginAction(plugin);
     // A pulled version or an update that asks for more says why on the card itself.
     if (status && (status.tone === 'danger' || status.tone === 'warning')) article.append(el('p', 'market-status ' + status.tone, status.text));
-    article.append(el('small', 'card-meta', 'by ' + pluginPublisher(plugin) + (plugin.available ? ' · v' + plugin.available : '')));
+    const byline = el('div', 'card-byline');
+    // The Dashledge badge already says who made it; anyone else is named.
+    const first = isFirstParty(plugin.id), version = plugin.available ? 'v' + plugin.available : '';
+    if (first) byline.append(firstPartyBadge());
+    const by = first ? version : 'by ' + pluginPublisher(plugin) + (version ? ' · ' + version : '');
+    if (by) byline.append(el('small', 'card-meta', by));
+    article.append(byline);
     const actions = row();
-    if (isFirstParty(plugin.id)) actions.append(firstPartyBadge());
-    if (status) {
+    actions.classList.add('card-actions');
+    // "On 1 page" already says it's installed, so Installed shows only when there's no such line.
+    const local = localBadge(plugin);
+    if (status && !(local && status.label === 'Installed')) {
       const badge = el('span', 'market-badge ' + status.tone, status.label);
       badge.title = status.text;
       actions.append(badge);
     }
-    const local = localBadge(plugin);
     if (local) actions.append(local);
     if (action) actions.append(button(action.label, () => install(plugin, action.version), 'primary'));
     if (pluginCanRemove(plugin)) actions.append(removeButton(plugin));

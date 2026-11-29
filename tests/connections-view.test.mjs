@@ -43,7 +43,9 @@ test('a server is connected only when every connection passed its last Test', ()
   assert.equal(serverHealth(['Connected', undefined]), 'untested');
   assert.equal(serverHealth([]), 'untested');
   assert.equal(serverHealth(['Connected', 'Error: 401 Unauthorized']), 'attention');
-  assert.equal(serverHealth(['Testing…']), 'untested');
+  assert.equal(serverHealth(['Testing…']), 'checking');
+  assert.equal(serverHealth(['Connected', 'Testing…']), 'checking', 'a test still running is neither done nor failed');
+  assert.equal(serverHealth(['Testing…', 'Error: 401 Unauthorized']), 'attention', 'a failure shows at once');
 });
 
 test('each Mac permission names its pane and says what its status means', () => {
@@ -53,7 +55,9 @@ test('each Mac permission names its pane and says what its status means', () => 
   assert.equal(accessValue(answer, 'automation.spotify'), 'denied');
   assert.deepEqual(accessState('denied'), {label: 'Off', tone: 'bad', fix: true}, 'only a refusal offers the fix first');
   assert.equal(accessState('allowed').fix, false);
-  assert.equal(accessState('notRunning').label, 'Checked while the app is open');
+  assert.equal(accessState('notRunning', 'automation.mail').label, 'Checked when Mail is open');
+  assert.equal(accessState('notRunning', 'automation.music').label, 'Checked when Music is open');
+  assert.equal(accessState('notRunning').label, 'Checked when the app is open');
   assert.equal(accessState('unknown', 'inputMonitoring').label, 'Checked while direct touch is on');
   assert.equal(accessState(undefined).label, 'Unknown');
   assert.deepEqual([...new Set(MAC_ACCESS.map(item => item.pane))].sort(), ['automation', 'calendars', 'inputMonitoring', 'photos', 'reminders'],

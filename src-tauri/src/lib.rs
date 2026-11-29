@@ -331,6 +331,7 @@ pub fn run() {
             widget_host::markets_watch,
             widget_host::widget_command,
             markets::markets_connect,
+            markets::markets_status,
             photos::photos_read,
             photos::photos_set_favorite,
             mac_shortcuts::mac_shortcuts_list,
