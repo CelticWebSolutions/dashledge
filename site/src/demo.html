@@ -1,0 +1,7 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Dashledge demo harness</title>
+<style>.full iframe{transform:none}html,body{margin:0;background:#0b0b0b}iframe{display:block;width:2560px;height:720px;border:0;transform-origin:0 0;transform:scale(.5)}</style></head>
+<body><script type="module">
+import {seed} from './edge/host.js';
+const q=new URLSearchParams(location.search);seed(q.get('page'));if(q.has('full'))document.documentElement.className='full';
+const f=document.createElement('iframe');f.src='/app/index.html';document.body.append(f);
+</script></body></html>

@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "tauri dev",
     "build": "tauri build",
-    "test": "node --no-experimental-webstorage --test tests/*.test.mjs && cargo test --manifest-path src-tauri/Cargo.toml --workspace"
+    "test": "node --no-experimental-webstorage --test tests/*.test.mjs && cargo test --manifest-path src-tauri/Cargo.toml --workspace",
+    "site": "node site/build.mjs",
+    "site:deploy": "node site/build.mjs && vercel deploy site/dist --scope dgruhin-projects"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
