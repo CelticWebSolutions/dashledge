@@ -118,16 +118,28 @@
   // images: an image the manifest's `images` patterns allow, from the connection or a
   // declared host. Resolves with a blob: URL for <img src> or CSS. The same path reuses
   // its URL; `{fresh: true}` fetches again (a camera snapshot) and revokes the old one.
+  // `{keepUntil}` (a Date or epoch milliseconds, at most 48 hours ahead) keeps the image
+  // on disk until then, so the server is asked once across reloads and restarts.
   const images = new Map();
+  const kept = new Map(); // key → the longest keepUntil sent for it
   api.image = (path, options = {}) => {
     const key = (options.connection ?? 0) + ' ' + String(path);
     const known = images.get(key);
-    if (known && !options.fresh) return known;
-    const next = api.command('image', {path: String(path), fresh: options.fresh === true, connection: options.connection})
+    const asked = options.keepUntil instanceof Date ? options.keepUntil.getTime() : Number(options.keepUntil);
+    const keepUntil = Number.isFinite(asked) && asked > 0 ? asked : 0;
+    const longer = keepUntil > (kept.get(key) ?? 0);
+    if (longer) kept.set(key, keepUntil);
+    const args = {path: String(path), connection: options.connection, ...(keepUntil ? {keepUntil} : {})};
+    if (known && !options.fresh) {
+      // Kept longer than before: Dashledge extends the keep from its cache, not the server.
+      if (longer) api.command('image', {...args, fresh: false}).catch(() => {});
+      return known;
+    }
+    const next = api.command('image', {...args, fresh: options.fresh === true})
       .then(({type, bytes}) => URL.createObjectURL(new Blob([bytes], {type})));
     images.set(key, next);
     next.then(() => known?.then(url => URL.revokeObjectURL(url)).catch(() => {}),
-      () => { if (images.get(key) === next) images.delete(key); });
+      () => { if (images.get(key) === next) { images.delete(key); kept.delete(key); } });
     return next;
   };
   // stream: a route the manifest's `streams` declare, opened by Dashledge on the
