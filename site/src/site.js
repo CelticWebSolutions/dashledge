@@ -4,10 +4,6 @@ import packages from '/edge/packages.js';
 const $ = s => document.querySelector(s);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// Navigation border once the page scrolls.
-const nav = $('.nav');
-const onScroll = () => nav.classList.toggle('scrolled', scrollY > 8);
-addEventListener('scroll', onScroll, {passive: true}); onScroll();
 
 // The newest release's version, from the same lookup /download uses.
 fetch('/api/release').then(r => r.ok ? r.json() : null).then(info => {
@@ -16,7 +12,7 @@ fetch('/api/release').then(r => r.ok ? r.json() : null).then(info => {
 }).catch(() => {});
 
 // ── The live Edge ─────────────────────────────────────────────────────────────
-const screen = $('#screen'), glass = $('#glass'), device = $('#device'), chips = $('#chips');
+const screen = $('#screen'), glass = $('#glass'), chips = $('#chips');
 let frame = null;
 
 function fit() {
@@ -36,13 +32,11 @@ function boot() {
   fit();
 }
 
-// Start the dashboard as it nears the viewport, and lay the device flat as it arrives.
+// Start the dashboard as it nears the viewport.
 new IntersectionObserver(entries => {
   for (const e of entries) if (e.isIntersecting) boot();
 }, {rootMargin: '400px'}).observe(glass);
-new IntersectionObserver(entries => {
-  for (const e of entries) device.classList.toggle('flat', e.intersectionRatio > .55 || reduced);
-}, {threshold: [0, .55, 1]}).observe(device);
+
 
 // Page chips: choosing one writes edge.current, which the dashboard watches.
 const current = () => localStorage.getItem('edge.current');
@@ -103,34 +97,35 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 addEventListener('keydown', e => { if (e.key === 'Escape' && live.classList.contains('immersive')) immersive(false); });
 addEventListener('resize', () => requestAnimationFrame(fitImmersive));
 
-// ── Widget cards ──────────────────────────────────────────────────────────────
+// ── The widget index: each row puts that page on the Edge ─────────────────────
 const icon = id => packages.find(p => p.id === id)?.iconData;
-const cards = [
-  ['spotify', 'Spotify', 'Cover art, the queue, your playlists and a live spectrum. Skip a track without leaving your work.', '/app/widget-icons/spotify.svg', '#1ed760'],
-  ['system', 'Mac instruments', 'CPU, GPU, memory, disk and network, with 90 seconds of history and per-core activity.', '/app/widget-icons/cpu.svg', '#f88d4f'],
-  ['weather', 'Weather', 'The conditions over a live sky, a 24-hour curve with the chance of rain, and the week ahead.', icon('weather'), '#5aa9ff'],
-  ['plans', 'AI Plan Monitor', 'How much of your Claude or Codex allowance is left, when it resets, and whether your pace runs it out first.', icon('plans'), '#d97757'],
-  ['omlx', 'oMLX', 'Your local model’s decode speed as it generates, memory by loaded model, and a week of usage.', icon('omlx'), '#a394ff'],
-  ['desk', 'Mail & Calendar', 'Your inbox beside the week ahead. Tap a meeting link to join.', '/app/widget-icons/googledesk.svg', '#5ac8fa'],
-  ['today', 'Reminders & Shortcuts', 'Check off reminders with a fingertip, and run Mac Shortcuts from big, colourful buttons.', icon('reminders'), '#ff9f0a'],
-  ['markets', 'Market Watch', 'Real-time trades for the US stocks and ETFs you follow, with pre-market and after-hours sessions.', '/app/widget-icons/markets.svg', '#30d158'],
-  ['unraid', 'Unraid', 'Array health, disk temperatures, storage activity and your containers.', icon('unraid'), '#ff6b3d'],
-  ['proxmox', 'Proxmox', 'Cluster nodes, virtual machines and guest GPU telemetry.', icon('proxmox'), '#e57000'],
-  ['comfy', 'ComfyUI', 'Render queues, worker activity and your newest images as they finish.', icon('comfy'), '#bf5af2'],
-  ['emby', 'Emby & Jellyfin', 'Who’s watching what, at what bitrate, with playback controls.', icon('emby'), '#52b54b'],
-  ['everyday', 'Everyday tools', 'Clocks for every time zone, a focus timer, a scratchpad and a readout of this Mac.', '/app/widget-icons/clock.svg', '#f4f1ea'],
+const rows = [
+  ['spotify', 'Spotify', 'The cover, the queue, your playlists and a live spectrum. Skip a track without leaving your work.', '/app/widget-icons/spotify.svg'],
+  ['system', 'Mac instruments', 'CPU, GPU, memory, disk and network, with ninety seconds of history and every core.', '/app/widget-icons/cpu.svg'],
+  ['weather', 'Weather', 'Conditions over a live sky, the next 24 hours with the chance of rain, and the week ahead.', icon('weather')],
+  ['plans', 'AI Plan Monitor', 'How much of your Claude or Codex allowance is left, when it resets, and whether your pace runs it out first.', icon('plans')],
+  ['omlx', 'oMLX', 'Your local model’s decode speed as it writes, memory by loaded model, a week of usage.', icon('omlx')],
+  ['desk', 'Mail & Calendar', 'Your inbox beside the week ahead. Tap a meeting link to join it.', '/app/widget-icons/googledesk.svg'],
+  ['today', 'Reminders & Shortcuts', 'Tick off reminders with a fingertip and run Mac Shortcuts from big buttons.', icon('reminders')],
+  ['markets', 'Market Watch', 'Real-time trades for the US stocks and ETFs you follow, before and after the bell.', '/app/widget-icons/markets.svg'],
+  ['unraid', 'Unraid', 'Array health, disk temperatures, storage activity and your containers.', icon('unraid')],
+  ['proxmox', 'Proxmox', 'Cluster nodes, virtual machines and guest GPU telemetry.', icon('proxmox')],
+  ['comfy', 'ComfyUI', 'Render queues, worker load and your newest images as they finish.', icon('comfy')],
+  ['emby', 'Emby & Jellyfin', 'Who’s watching what, at what bitrate, on which screen.', icon('emby')],
+  ['everyday', 'Everyday tools', 'World clocks, a focus timer, a scratchpad and a readout of this Mac.', '/app/widget-icons/clock.svg'],
 ];
-const cardBox = $('#cards');
-for (const [page, title, text, src, glow] of cards) {
+const index = $('#cards');
+for (const [page, title, text, src] of rows) {
   if (!layout.pages.some(p => p.id === page)) continue;
+  const li = document.createElement('li');
   const b = document.createElement('button');
-  b.type = 'button'; b.className = 'card reveal'; b.style.setProperty('--glow', glow);
-  b.innerHTML = `<span class="ico">${src ? `<img src="${src}" alt="">` : ''}</span><h3></h3><p></p><span class="go">Put it on the Edge →</span>`;
+  b.type = 'button'; b.className = 'row';
+  b.innerHTML = `<span class="ico">${src ? `<img src="${src}" alt="">` : ''}</span><h3></h3><p></p><span class="go">Show it ↑</span>`;
   b.querySelector('h3').textContent = title; b.querySelector('p').textContent = text;
   b.onclick = () => { go(page); $('#live').scrollIntoView({behavior: reduced ? 'auto' : 'smooth', block: 'center'}); };
-  cardBox.append(b);
+  li.append(b); index.append(li);
 }
-$('#also').textContent = 'Apple Music, Slack Workspace, Apple Photos, Run-DMD, Ember, world clocks, a JSON widget for your own endpoint — and whatever the community builds next.';
+$('#also').textContent = 'Apple Music, Slack, Apple Photos, Run-DMD, Ember, a JSON widget for your own endpoint, and whatever people build next.';
 
 // ── Layout presets: light up one section after another ───────────────────────
 const cells = [...document.querySelectorAll('.preset i')];
@@ -145,10 +140,3 @@ if (!reduced) {
     n++;
   }, 1100);
 }
-
-// Reveal sections as they scroll in.
-for (const el of document.querySelectorAll('.trio article, .section-head, .layout-copy, .presets, .plugin-grid, .final > *')) el.classList.add('reveal');
-const reveal = new IntersectionObserver(entries => {
-  for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); reveal.unobserve(e.target); }
-}, {rootMargin: '0px 0px -8% 0px'});
-for (const el of document.querySelectorAll('.reveal')) reveal.observe(el);

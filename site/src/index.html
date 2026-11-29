@@ -3,25 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Dashledge — a touch dashboard for the XENEON EDGE on Mac</title>
-  <meta name="description" content="Dashledge turns the CORSAIR XENEON EDGE into a touch dashboard for your Mac. Music, live metrics, your servers and your day, on the screen under your screen. Free and open source.">
+  <title>Dashledge · a touch dashboard for the XENEON EDGE on Mac</title>
+  <meta name="description" content="Dashledge turns the CORSAIR XENEON EDGE into a touch dashboard for your Mac: music, live metrics, your servers and your day on the screen under your screen. Free and open source.">
   <link rel="canonical" href="https://dashledge.com/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://dashledge.com/">
-  <meta property="og:title" content="Dashledge — put it on the ledge">
+  <meta property="og:title" content="Dashledge · put it on the ledge">
   <meta property="og:description" content="A touch dashboard for the XENEON EDGE on Mac. Try the real app in your browser.">
   <meta property="og:image" content="https://dashledge.com/og.png">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="theme-color" content="#0b0b0a">
+  <meta name="theme-color" content="#f3efe7">
   <link rel="icon" href="/brand/dashledge-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/brand/dashledge-icon.png">
+  <link rel="stylesheet" href="/fonts/fonts.css">
   <link rel="stylesheet" href="/site.css">
   <script type="module" src="/site.js"></script>
 </head>
 <body>
-  <header class="nav">
+  <header class="masthead">
     <a class="brand" href="/" aria-label="Dashledge home">
-      <img src="/brand/dashledge-icon.svg" width="34" height="34" alt="">
+      <img src="/brand/dashledge-icon.svg" width="36" height="36" alt="">
       <svg class="wordmark" viewBox="0 0 1410 300" aria-hidden="true"><use href="/brand/wordmark.svg#w"/></svg>
     </a>
     <nav aria-label="Sections">
@@ -29,23 +30,23 @@
       <a href="#widgets">Widgets</a>
       <a href="#plugins">Plugins</a>
       <a href="https://github.com/dgruhin-hrizn/dashledge">GitHub</a>
+      <a class="nav-get" data-download href="/download">Download</a>
     </nav>
-    <a class="btn small" data-download href="/download">Download</a>
   </header>
 
   <main>
-    <section class="hero">
-      <p class="eyebrow">For the CORSAIR XENEON EDGE <span>·</span> on Mac</p>
-      <h1>Put it on<br>the <em>ledge.</em></h1>
-      <p class="lede">Dashledge turns the 2560&thinsp;×&thinsp;720 touchscreen under your monitor into a dashboard you can reach. Your music, your Mac’s vitals, your servers and your day&nbsp;— one swipe apart, while the app you’re working in stays in front.</p>
-      <div class="ctas">
-        <a class="btn" data-download href="/download">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4.1zM13.9 5c.7-.9 1.2-2 1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5z"/></svg>
-          <span>Download for Mac</span>
-        </a>
-        <a class="btn ghost" href="#live">Try it live <span aria-hidden="true">↓</span></a>
+    <section class="hero" aria-labelledby="hero-title">
+      <h1 id="hero-title"><span class="line">Put it on</span> <span class="line">the <span class="ledge">ledge.</span></span></h1>
+      <div class="hero-aside">
+        <p class="lede">Dashledge turns the long touchscreen under your monitor, the CORSAIR XENEON EDGE, into a dashboard for your Mac. Your music, your machine, your servers and your day, a swipe apart and a fingertip away.</p>
+        <div class="actions">
+          <a class="button" data-download href="/download">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9-1.7 0-3.3 1-4.2 2.6-1.8 3.1-.5 7.7 1.3 10.2.9 1.2 1.9 2.6 3.2 2.6 1.3-.1 1.8-.8 3.3-.8 1.6 0 2 .8 3.4.8 1.4 0 2.3-1.3 3.1-2.5 1-1.4 1.4-2.8 1.4-2.9 0 0-2.7-1-2.7-4.1zM13.9 5c.7-.9 1.2-2 1-3.2-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.1 1.2.1 2.3-.6 3.1-1.5z"/></svg>
+            Download for Mac
+          </a>
+          <span class="meta"><span data-version>Free</span>, open source, for Apple Silicon</span>
+        </div>
       </div>
-      <p class="fine"><span data-version>Free and open source</span> · Apple Silicon · MIT licensed</p>
     </section>
 
     <!-- The live Edge: Dashledge's real dashboard, running here with demo data. -->
@@ -55,59 +56,38 @@
           <div class="glass" id="glass">
             <div class="screen" id="screen"><div class="boot"><img src="/brand/dashledge-mark-light.svg" alt=""></div></div>
           </div>
-          <div class="chin"><span class="led"></span></div>
         </div>
-        <div class="foot" aria-hidden="true"></div>
       </div>
-      <div class="controls">
-        <button class="arrow" id="prev" aria-label="Previous page">‹</button>
-        <div class="chips" id="chips" role="tablist" aria-label="Pages"></div>
-        <button class="arrow" id="next" aria-label="Next page">›</button>
-        <button class="arrow expand" id="expand" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+      <div class="deck">
+        <div class="pages" id="chips" role="tablist" aria-label="Pages on the Edge"></div>
+        <div class="steppers">
+          <button class="step" id="prev" aria-label="Previous page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+          <button class="step" id="next" aria-label="Next page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <button class="step" id="expand" aria-label="Full screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        </div>
       </div>
-      <p class="hint"><b>This is the real app.</b> Swipe or drag across the screen to change pages, tap the controls, skip the track. It’s Dashledge’s own code running in your browser with made-up data.<span class="phone-only"> On a phone, tap <b>⛶</b> to see it full size.</span></p>
+      <p class="caption">That’s the actual app, running in your browser on made-up data. Drag across it to change pages, skip a song, check off a reminder.<span class="phone-only"> On a phone, the corner button turns it sideways and full size.</span></p>
     </section>
 
-    <section class="trio" aria-label="What it’s for">
-      <article>
-        <span class="num">01</span>
-        <h2>Keep the track in reach.</h2>
-        <p>See what’s playing and skip a song while the app you’re working in stays in front. Spotify or Apple Music get the whole strip, with cover art, the queue and a live spectrum.</p>
-      </article>
-      <article>
-        <span class="num">02</span>
-        <h2>Give the numbers their own screen.</h2>
-        <p>Follow CPU and GPU load, memory pressure and network traffic. Check your Unraid array, your Proxmox guests, or your local model’s token rate as it generates.</p>
-      </article>
-      <article>
-        <span class="num">03</span>
-        <h2>Make room for your day.</h2>
-        <p>Mail beside your calendar, reminders you can check off with a fingertip, Mac Shortcuts as big buttons, the weather over a live sky. Swipe to another page when you change tasks.</p>
-      </article>
+    <section class="why" aria-labelledby="why-title">
+      <h2 id="why-title">A second screen for the things you keep checking.</h2>
+      <div class="why-notes">
+        <p><b>Keep the track in reach.</b> See what’s playing and skip it with one hand while the app you’re working in stays in front. Spotify or Apple Music get the whole strip, with the cover, the queue and a live spectrum.</p>
+        <p><b>Give the numbers their own screen.</b> CPU and GPU load, memory pressure, network traffic. Your Unraid array, your Proxmox guests, your local model’s tokens per second as it writes.</p>
+        <p><b>Make room for your day.</b> Mail beside the calendar, reminders you tick off with a fingertip, Shortcuts as big buttons, the weather over a live sky.</p>
+      </div>
     </section>
 
-    <section class="widgets" id="widgets">
-      <header class="section-head">
-        <p class="eyebrow">Widgets</p>
-        <h2>Everything you keep switching windows to check.</h2>
-        <p>Tap a card to put it on the Edge above.</p>
-      </header>
-      <div class="cards" id="cards"></div>
-      <p class="also">Also on the ledge: <span id="also"></span></p>
+    <section class="widgets" id="widgets" aria-labelledby="widgets-title">
+      <div class="widgets-head">
+        <h2 id="widgets-title">What goes on the ledge</h2>
+        <p>Pick one and it goes up on the Edge above.</p>
+      </div>
+      <ol class="index" id="cards"></ol>
+      <p class="also">Also: <span id="also"></span></p>
     </section>
 
     <section class="layouts" aria-labelledby="layouts-title">
-      <div class="layout-copy">
-        <p class="eyebrow">Pages &amp; layouts</p>
-        <h2 id="layouts-title">One widget, or six.</h2>
-        <p>Give a widget the whole screen, or split a page into sections. Every page is drawn at the panel’s real resolution, so type stays sharp and every control is a fingertip wide. Swipe from the bezel to move between pages, or tap the edge for the page picker.</p>
-        <ul class="ticks">
-          <li>Each placement keeps its own settings</li>
-          <li>Edit live from Settings on your main display</li>
-          <li>A floating preview window when the Edge isn’t plugged in</li>
-        </ul>
-        <p class="note"><b>Standing it up?</b> Dashledge can run the Edge in portrait, but today’s widgets are designed for the wide, landscape panel. Vertical layouts are on the way.</p>
-      </div>
       <div class="presets" id="presets" aria-hidden="true">
         <div class="preset p-one"><i></i></div>
         <div class="preset p-featured"><i></i><i></i><i></i></div>
@@ -115,16 +95,29 @@
         <div class="preset p-five"><i></i><i></i><i></i><i></i><i></i></div>
         <div class="preset p-six"><i></i><i></i><i></i><i></i><i></i><i></i></div>
       </div>
+      <div class="layout-copy">
+        <h2 id="layouts-title">One widget, or six.</h2>
+        <p>Give a widget the whole panel, or split a page into sections. Full-screen widgets draw at the panel’s real 2560 by 720, so type stays sharp and every control is a fingertip wide. Swipe in from the bezel to change pages, or tap the edge for the page picker.</p>
+        <p>Each placement keeps its own settings. You arrange it all live from Settings on your main display, and a floating preview stands in when the Edge isn’t plugged in.</p>
+        <p class="aside"><b>Standing it up?</b> Dashledge can run the Edge in portrait, but today’s widgets are designed for the wide panel. Vertical layouts are coming.</p>
+      </div>
     </section>
 
-    <section class="plugins" id="plugins">
-      <header class="section-head">
-        <p class="eyebrow">Plugins</p>
-        <h2>Every widget is a plugin. Build yours.</h2>
-        <p>A widget is a folder: a manifest, an HTML view and, if it needs one, a small JavaScript connector. Point it at your server, and Dashledge does the rest.</p>
-      </header>
-      <div class="plugin-grid">
-        <pre class="code" aria-label="Example widget.json"><code><span class="k">{</span>
+    <section class="plugins" id="plugins" aria-labelledby="plugins-title">
+      <div class="plugins-inner">
+        <div class="plugins-copy">
+          <h2 id="plugins-title">Every widget is a plugin.</h2>
+          <p class="plugins-lede">A widget is a folder: a manifest, an HTML view and, when it needs one, a small connector. Give it a server’s address and a key, and Dashledge does the polling, the sign-in and the drawing.</p>
+          <dl class="points">
+            <div><dt>Sandboxed</dt><dd>Each view runs in an isolated frame with no network, no files and no other widgets. It gets what its manifest declares, nothing more.</dd></div>
+            <div><dt>Declarative, or not</dt><dd>List the routes to poll and the actions a tap sends, and no plugin code runs outside the view. Need WebSockets or live video? Add a sandboxed connector.</dd></div>
+            <div><dt>Keys stay put</dt><dd>Credentials live in the macOS Keychain. Dashledge adds them on the connection’s own origin and scrubs any echo, so plugins never see them.</dd></div>
+            <div><dt>Shared</dt><dd>Install widgets built by Dashledge and by the community from the Marketplace, each reviewed before it’s listed.</dd></div>
+          </dl>
+          <a class="more" href="https://github.com/dgruhin-hrizn/dashledge/blob/main/widgets/README.md">Read the widget guide</a>
+        </div>
+        <pre class="code" aria-label="An example widget.json"><code><span class="c">// widget.json</span>
+{
   <span class="p">"id"</span>: <span class="s">"plugin.you.printer"</span>,
   <span class="p">"title"</span>: <span class="s">"3D Printer"</span>,
   <span class="p">"view"</span>: { <span class="p">"entry"</span>: <span class="s">"view/index.html"</span>,
@@ -138,43 +131,20 @@
     { <span class="p">"id"</span>: <span class="s">"pause"</span>, <span class="p">"method"</span>: <span class="s">"POST"</span>,
       <span class="p">"path"</span>: <span class="s">"/api/job/pause"</span> }
   ]
-<span class="k">}</span></code></pre>
-        <div class="points">
-          <article>
-            <h3>Sandboxed by default</h3>
-            <p>Each view runs in an isolated frame. It can’t reach the network, your files, your credentials or other widgets — only what its manifest declares.</p>
-          </article>
-          <article>
-            <h3>Declarative or connector</h3>
-            <p>List the routes to poll and the actions a tap sends, and no package code runs outside the view. Need joins, WebSockets or live video? Add a sandboxed connector.</p>
-          </article>
-          <article>
-            <h3>Credentials never leave Rust</h3>
-            <p>Your API keys and sign-ins live in the macOS Keychain. Dashledge adds them to requests on the connection’s own origin and scrubs any echo, so plugins never see them.</p>
-          </article>
-          <article>
-            <h3>A Marketplace to share them</h3>
-            <p>Install widgets built by Dashledge and by the community, each reviewed before it’s listed. Widget Studio packs and submits yours.</p>
-          </article>
-          <a class="link" href="https://github.com/dgruhin-hrizn/dashledge/blob/main/widgets/README.md">Read the widget guide →</a>
-        </div>
+}</code></pre>
       </div>
     </section>
 
-    <section class="final">
-      <img class="final-icon" src="/brand/dashledge-icon.svg" width="112" height="112" alt="">
-      <h2>Your Edge, finally useful.</h2>
-      <p>Free and open source. Needs a Mac with Apple Silicon and a CORSAIR XENEON EDGE — or just run it in a window.</p>
-      <div class="ctas">
-        <a class="btn" data-download href="/download"><span>Download for Mac</span></a>
-        <a class="btn ghost" href="https://github.com/dgruhin-hrizn/dashledge">View on GitHub</a>
-      </div>
+    <section class="get" aria-labelledby="get-title">
+      <img src="/brand/dashledge-icon.svg" width="96" height="96" alt="">
+      <h2 id="get-title"><a data-download href="/download">Download for&nbsp;Mac</a></h2>
+      <p>Free and open source under the MIT license. Needs a Mac with Apple Silicon, and a XENEON EDGE, or just a window on the screen you have. <a href="https://github.com/dgruhin-hrizn/dashledge/releases">Release notes</a></p>
     </section>
   </main>
 
-  <footer class="foot-bar">
-    <div class="brand small"><img src="/brand/dashledge-icon.svg" width="22" height="22" alt=""><svg class="wordmark" viewBox="0 0 1410 300" aria-hidden="true"><use href="/brand/wordmark.svg#w"/></svg></div>
-    <p>Dashledge is an independent project and isn’t affiliated with or endorsed by CORSAIR. XENEON EDGE is a trademark of CORSAIR. Spotify, Apple Music and other names belong to their owners. Music and artwork in the demo come from Apple’s iTunes catalog; TV and movie information and images are provided by <a href="https://thetvdb.com">TheTVDB</a>. Please consider supporting them. Everything else in the demo is made up.</p>
+  <footer class="colophon">
+    <svg class="wordmark" viewBox="0 0 1410 300" aria-hidden="true"><use href="/brand/wordmark.svg#w"/></svg>
+    <p>Dashledge is an independent project, not affiliated with or endorsed by CORSAIR. XENEON EDGE is a trademark of CORSAIR. Spotify, Apple Music, Emby and other names belong to their owners. Music and artwork in the demo come from Apple’s iTunes catalog. TV and movie information and images are provided by <a href="https://thetvdb.com">TheTVDB</a>; please consider supporting them. Everything else in the demo is made up.</p>
     <p><a href="https://github.com/dgruhin-hrizn/dashledge">GitHub</a> · <a href="https://github.com/dgruhin-hrizn/dashledge/blob/main/LICENSE">MIT License</a> · <a href="https://github.com/dgruhin-hrizn/dashledge/releases">Releases</a></p>
   </footer>
 </body>
