@@ -134,11 +134,13 @@ console.log(`Built ${packages.length} widget packages into ${out}`);
 }
 
 // 6. Search and sharing: JSON-LD on each page, the Marketplace list rendered into its HTML (the
-// script replaces it on load), and a sitemap. The version is the checkout's, which is what the
-// site ships with; the download button itself asks /api/release at runtime.
+// script replaces it on load), and a sitemap.
 {
   const SITE = 'https://dashledge.com';
-  const {version} = JSON.parse(await readFile(join(repo, 'package.json'), 'utf8'));
+  // The released version, as /api/release reports it; left out offline rather than guessed.
+  const version = await fetch('https://api.github.com/repos/dgruhin-hrizn/dashledge/releases/latest',
+    {headers: {'user-agent': 'dashledge.com build', accept: 'application/vnd.github+json'}})
+    .then(r => r.ok ? r.json() : null).then(r => r?.tag_name?.replace(/^v/, '')).catch(() => undefined);
   const today = new Date().toISOString().slice(0, 10);
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
   const ld = data => `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`;
@@ -159,7 +161,7 @@ console.log(`Built ${packages.length} widget packages into ${out}`);
   const app = {'@type': 'SoftwareApplication', '@id': SITE + '/#app', name: 'Dashledge',
     description: 'A touch dashboard for the CORSAIR XENEON EDGE on your Mac: music, live system stats, weather, mail and calendar, your homelab and more, with widgets from the Dashledge Marketplace.',
     url: SITE + '/', applicationCategory: 'UtilitiesApplication', applicationSubCategory: 'Dashboard',
-    operatingSystem: 'macOS (Apple silicon)', softwareVersion: version, downloadUrl: SITE + '/download',
+    operatingSystem: 'macOS (Apple silicon)', ...(version ? {softwareVersion: version} : {}), downloadUrl: SITE + '/download',
     installUrl: SITE + '/download', license: 'https://opensource.org/licenses/MIT', isAccessibleForFree: true,
     image: SITE + '/og.png', screenshot: SITE + '/og.png',
     offers: {'@type': 'Offer', price: '0', priceCurrency: 'USD', availability: 'https://schema.org/InStock'},
