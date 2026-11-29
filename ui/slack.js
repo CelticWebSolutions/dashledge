@@ -4,17 +4,14 @@ import {el,button,field,invoke} from './common.js';
 import {memberDirectory,memberNames,personalize} from './slack-members.js';
 import {renderWorkspace} from './slack-workspace.js';
 import {slackWidgets,slackTarget} from './slack-catalog.js';
+import {openSettingsAt} from './settings-route.js';
 
-const accountKey='edge.slack.account',setupKey='edge.slack.setup';
+const accountKey='edge.slack.account';
 const views=new WeakMap(),feeds=new Map();
 let generation,directory;
 const messageKinds=new Set(['slackmentions','slackdm','slackchannel','slacksearch','slackthread','slackpins']);
 function account(){
   try{return JSON.parse(localStorage.getItem(accountKey))}catch{return null}
-}
-export function takeSlackSetup(){
-  const kind=localStorage.getItem(setupKey);localStorage.removeItem(setupKey);
-  return Object.hasOwn(slackWidgets,kind)?kind:'';
 }
 const scopes=['search:read','pins:read','bookmarks:read','channels:history','groups:history','im:history','mpim:history','users:read','users.profile:read','users.profile:write','dnd:read','dnd:write'];
 export function slackSettings(){
@@ -117,9 +114,12 @@ export function renderSlack(box,slot){
   }
   if(!info){
     hero(w.name,w.description);
-    v.body.append(button('Connect Slack',()=>{localStorage.setItem(setupKey,kind);invoke('open_settings').catch(e=>v.note.textContent=String(e))},'sl-action'));return;
+    v.body.append(button('Connect Slack',()=>openSettingsAt({tab:'Widget Studio',widget:kind}).catch(e=>v.note.textContent=String(e)),'sl-action'));return;
   }
-  if(!ready){hero(w.name,'Choose this tile in Pages & layouts to set its '+w.field.toLowerCase()+'.');return}
+  if(!ready){
+    hero(w.name,'Choose the '+w.field.toLowerCase()+' this tile shows.');
+    v.body.append(button('Choose '+w.field.toLowerCase(),()=>openSettingsAt({tab:'Layouts',slot:slot.id}).catch(e=>v.note.textContent=String(e)),'sl-action'));return;
+  }
   if(!f.data){hero(f.error?'Sync paused':'Connecting…',w.name);return}
   if(['slacksnooze','slackstatus'].includes(kind)){
     const control=readControl(kind,f.data);hero(control.title,control.meta,control.symbol||w.symbol);

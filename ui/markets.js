@@ -1,4 +1,5 @@
 import {button,el,field,invoke,select} from './common.js';
+import {openSettingsAt} from './settings-route.js';
 
 import {marketLogo,showMarketLogo} from './market-logo.js';
 import {editWatchlist,watchlist} from './market-watchlist.js';
@@ -67,7 +68,7 @@ export function mountMarkets(box,slot,save){
   const rail=el('aside','mw-rail'),rows=el('div','mw-rows'),controls=el('div','mw-controls');
   const choose=s=>save({marketSymbol:s,marketSymbols:tickers});
   const picker=marketPicker(slot,choose);picker.setAttribute('aria-label','Featured symbol');
-  const setup=button('Connect Alpaca',()=>{localStorage.setItem('edge.market.setup','1');invoke('open_settings').catch(e=>state.textContent=String(e))});
+  const setup=button('Connect Alpaca',()=>openSettingsAt({tab:'Widget Studio',widget:'markets'}).catch(e=>state.textContent=String(e)));
   setup.hidden=true;
   const logoSurfaces=new Map();
   const heroMark=marketLogo(selected),session=el('span','mw-session');
