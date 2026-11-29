@@ -120,6 +120,7 @@ What each part does:
 - **`displayName.serverField`** points at the server's own name inside your data. Dashledge shows the name the user gave the connection, else this field, else the host.
 - **`images`** lets the view load posters from routes that match the pattern. `*` matches within one path segment.
 - **`ui`** links Dashledge's stylesheet, with its `dl-*` classes and tokens.
+- **`category`** groups the widget in the Marketplace, Widget Studio and the Pages & layouts library. Use one of Dashledge's (Music & media, Productivity, Clocks, Finance, Mac system, Servers & storage, AI & development) to sit beside related widgets. A new name makes its own group. Without one, the widget goes under Installed packages.
 - Optional **`minAppVersion`**, **`homepage`** and **`license`** describe the package on the install sheet; see the [manifest reference](example/README.md#widgetjson).
 
 **2. The view.** `index.html`:
