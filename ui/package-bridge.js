@@ -46,6 +46,14 @@ const granted = (entry, permission) => !!entry.permissions?.includes(permission)
 // A package may raise a sheet only while its frame is on the displayed page.
 const onScreen = entry => typeof document === 'undefined' ||
   (!document.hidden && entry.frame.isConnected !== false && !entry.frame.closest?.('[hidden]'));
+// The user acted on this frame just now: the host forwarded it an Edge touch (`touch.js`
+// stamps `__lastTouch`), or it holds keyboard focus after a click in the preview.
+const TOUCH_WINDOW_MS = 1500;
+const touchedRecently = entry => {
+  const at = entry.frame.__lastTouch;
+  return typeof at === 'number' && Date.now() - at < TOUCH_WINDOW_MS;
+};
+const focused = entry => globalThis.document?.activeElement === entry.frame;
 
 // The documented subset of read_metrics that `mac.metrics` packages receive. Fields are
 // copied one by one, so volume names, interfaces and the host name stay private.
@@ -349,11 +357,14 @@ export async function handleMessage(entry, message) {
       entry.frame.__gestureVerdict = message.page === true;
       return;
     case 'swipe':
-      if (message.step === 1 || message.step === -1)
+      // Only the page on screen turns: a view on a hidden page can't move the Edge, and
+      // one that turns away from itself is then off screen.
+      if ((message.step === 1 || message.step === -1) && onScreen(entry))
         window.dispatchEvent(new CustomEvent('edgepageswipe', {detail: message.step}));
       return;
     case 'pagepicker':
-      window.dispatchEvent(new CustomEvent('edgepagepicker'));
+      if (onScreen(entry) && (touchedRecently(entry) || focused(entry)))
+        window.dispatchEvent(new CustomEvent('edgepagepicker'));
       return;
     case 'lift': {
       // A mouse drag inside the view, in its coordinates. Map it to the dashboard's.
@@ -368,7 +379,8 @@ export async function handleMessage(entry, message) {
       return;
     }
     case 'focus-window':
-      invoke('focus_window').catch(() => {});
+      // The SDK asks while handling a tap on a text field, which the host just forwarded.
+      if (onScreen(entry) && touchedRecently(entry)) invoke('focus_window').catch(() => {});
       return;
     case 'command': {
       const reply = (value, error) => post(entry, {type: 'reply', id: message.id, value, error});

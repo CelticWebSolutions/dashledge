@@ -83,6 +83,7 @@ test('swipes, the page picker and gesture verdicts are forwarded safely', async 
   window.addEventListener('edgepagepicker', () => picker++);
   await handleMessage(entry, {type: 'swipe', step: 1});
   await handleMessage(entry, {type: 'swipe', step: 40});
+  frame.__lastTouch = Date.now(); // the picker opens only after a touch
   await handleMessage(entry, {type: 'pagepicker'});
   await handleMessage(entry, {type: 'gesture', page: 'yes'});
   assert.deepEqual(steps, [1]);
@@ -143,4 +144,49 @@ test('a package’s server name is read from its data and sent with its state', 
 test('a view learns its connection type from state', () => {
   assert.equal(packageState({viewer: 'x', connectionType: 'jellyfin'}).connectionType, 'jellyfin');
   assert.equal(packageState({viewer: 'x'}).connectionType, '');
+});
+
+test('views turn pages, open the picker and focus the window only after the user acts', async () => {
+  const {frame} = fakeFrame();
+  const entry = {frame, viewer: 'v-nav', feed: 'f-nav'};
+  const seen = [];
+  const swipe = e => seen.push(['swipe', e.detail]), picker = () => seen.push(['picker']);
+  window.addEventListener('edgepageswipe', swipe);
+  window.addEventListener('edgepagepicker', picker);
+  const focusCalls = () => calls.filter(([cmd]) => cmd === 'focus_window').length;
+  const before = focusCalls();
+
+  // No touch yet: the picker and focus are refused; an on-screen swipe still turns.
+  await handleMessage(entry, {type: 'pagepicker'});
+  await handleMessage(entry, {type: 'focus-window'});
+  await handleMessage(entry, {type: 'swipe', step: 1});
+  await handleMessage(entry, {type: 'swipe', step: 5});
+  assert.deepEqual(seen, [['swipe', 1]]);
+  assert.equal(focusCalls(), before);
+
+  // Right after a forwarded touch, both are honored.
+  frame.__lastTouch = Date.now();
+  await handleMessage(entry, {type: 'pagepicker'});
+  await handleMessage(entry, {type: 'focus-window'});
+  assert.deepEqual(seen.at(-1), ['picker']);
+  assert.equal(focusCalls(), before + 1);
+
+  // A stale touch counts for nothing.
+  frame.__lastTouch = Date.now() - 5000;
+  await handleMessage(entry, {type: 'focus-window'});
+  assert.equal(focusCalls(), before + 1);
+
+  // A frame on a hidden page can't turn pages at all.
+  frame.closest = selector => selector === '[hidden]' ? {} : null;
+  globalThis.document = {hidden: false};
+  try {
+    await handleMessage(entry, {type: 'swipe', step: -1});
+    frame.__lastTouch = Date.now();
+    await handleMessage(entry, {type: 'pagepicker'});
+  } finally {
+    delete globalThis.document;
+  }
+  assert.equal(seen.length, 2);
+  window.removeEventListener('edgepageswipe', swipe);
+  window.removeEventListener('edgepagepicker', picker);
 });

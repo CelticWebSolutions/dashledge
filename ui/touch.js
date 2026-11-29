@@ -28,6 +28,8 @@
     return [x, y];
   }
   function forward(frame, message) {
+    // The bridge lets a view turn pages or focus the window only right after a real touch.
+    frame.__lastTouch = Date.now();
     frame.contentWindow?.postMessage({dashledge: 1, type: 'touch', ...message}, '*');
   }
   function scroller(target, axis) {
