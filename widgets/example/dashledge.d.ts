@@ -215,7 +215,7 @@ declare namespace DashledgeView {
     settings: {
       /** This placement's values, with manifest defaults filled in. */
       readonly values: Record<string, SettingValue>;
-      /** Open this placement's settings editor (the same one as Pages & layouts). Resolves with the saved values, or null if cancelled. */
+      /** Open this placement's settings editor (the same one as Pages & layouts). Resolves with the saved values, or null if cancelled. Call it from a tap: it opens only on screen, after a tap in your widget, one sheet at a time. */
       open(): Promise<Record<string, SettingValue> | null>;
       /** Requires `settings.choices`. Offer the options you found for one of your `dynamic` settings (at most 64). Settings editors list the latest offer, even when no view is on screen. Offer again only when the list changes. */
       offer(setting: string, options: Choice[]): Promise<true>;
@@ -240,7 +240,7 @@ declare namespace DashledgeView {
       readonly suggestions?: true;
       /** Open the shared touch keyboard with live suggestions: `suggest` gets the text as it's typed and returns rows, which appear beside the keys. Resolves with {text, id}, or null when closed. */
       open(options: KeyboardSuggestOptions): Promise<KeyboardChoice | null>;
-      /** Open the shared touch keyboard. Resolves with the text, or null when closed. Opens only while the widget is on screen. */
+      /** Open the shared touch keyboard. Resolves with the text, or null when closed. Call it from a tap: it opens only on screen, after a tap in your widget, one sheet at a time. */
       open(options?: KeyboardOptions): Promise<string | null>;
     };
     /** Requires the `reminders` permission, which only bundled widgets may declare. */
@@ -262,7 +262,7 @@ declare namespace DashledgeView {
         set(settings: Partial<Pick<ReminderVoice, 'enabled' | 'lead' | 'muted'>>): Promise<ReminderVoice>;
         /** Say a sample in the saved voice, even while muted. Only while the widget is on screen. */
         test(): Promise<void>;
-        /** Open Dashledge Settings, where the voice, volume and quiet hours are. Only while the widget is on screen. */
+        /** Open Dashledge Settings, where the voice, volume and quiet hours are. Only on screen and after a tap in the widget. */
         openSettings(): Promise<void>;
       };
     };
