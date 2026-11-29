@@ -328,7 +328,7 @@ Before you share a widget, try it full screen and in a small tile. Test a long r
 cd my-widget && zip -r ../my-widget.zip . -x '.*' '*/.*'
 ```
 
-Packages are limited to 8 MiB, 4 MiB per file and 256 files. Allowed files are HTML, JS, CSS, JSON, images, fonts, text, license and TypeScript sources. Links and hidden files are refused.
+Packages are limited to 8 MiB, 4 MiB per file and 256 files. Allowed files are HTML, JS, CSS, JSON, images, fonts, text, license and TypeScript sources. Links and hidden files are refused, and so are two names that differ only in capitals (`App.js` and `app.js`), since a Mac's disk would keep only one.
 
 **Install.** Choose **Studio → Install package…** and pick the ZIP. The install sheet lists where the data comes from, the hosts, and every capability.
 
