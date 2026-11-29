@@ -12,7 +12,7 @@ import {settingsForm,settingValues} from './package-settings.js';
 import {HIGHLIGHTS,TEXTS,followsColors,placementOverride,writePreview,clearPreview} from './placement-colors.js';
 import {connectionLabel} from './display-name.js';
 import {guestRows,parseGuests} from './proxmox-guests.js';
-import {general,loadGeneral,updateGeneral,fitDashboard,dimensions,onGeneral} from './general.js';
+import {general,loadGeneral,updateGeneral,dimensions,onGeneral} from './general.js';
 import {icon} from './admin-icons.js';
 import {renderMarketplace,submissionFields,isFirstParty} from './marketplace.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
@@ -34,7 +34,7 @@ function loadMarketIds(){invoke('marketplace_installed').then(ids=>{marketIds=ne
 loadMarketIds();
 let tab='General',chosen=current(config).id,index=0,undo=[],statusTimer;
 const main=document.querySelector('#editor');
-const links=[['General','General','general'],['Layouts','Pages & layouts','pages'],['Widget Studio','Widget Studio','studio'],['Marketplace','Marketplace','market'],['Voice','Voice','voice'],['Preview','Live preview','preview'],['About','About','info']];
+const links=[['General','General','general'],['Layouts','Pages & layouts','pages'],['Widget Studio','Widget Studio','studio'],['Marketplace','Marketplace','market'],['Voice','Voice','voice'],['About','About','info']];
 const sourcesStatus=new Map();
 function decorated(label,action,symbol,cls=''){const b=button(label,action,cls);b.prepend(icon(symbol));return b}
 function heading(text,actions){const h=el('header','admin-heading');h.append(el('h1','',text));if(actions)h.append(actions);return h}
@@ -648,7 +648,7 @@ function widgetDetail(kind){
     main.append(panel('Player',preview,button('Open Run-DMD menu',()=>preview.querySelector('button').click())));
     cleanupTab=mountDmd(preview);
   }
-  if(kind==='clock'||kind==='world')main.append(panel('Clock settings',settingRow('Show seconds',preference('showSeconds','checkbox'))));
+  if(kind==='clock'||kind==='world')main.append(panel('Clock settings',settingRow('Show seconds',preference('showSeconds','checkbox')),el('small','sub','Applies to every Clock and World Clock placement.')));
   if(kind==='focus')main.append(panel('Timer settings',settingRow('Focus length (minutes)',preference('focusMinutes','number'))));
   const locations=panel('Used on pages');
   for(const {page,index:i} of uses){
@@ -838,7 +838,7 @@ function preference(key,type){
 }
 function generalTab(){
   main.append(heading('General',previewButton()));
-  const appearance=panel('Appearance',settingRow('Text color',preference('primary','color')),settingRow('Highlight color',preference('accent','color')),settingRow('Show seconds on the clock',preference('showSeconds','checkbox')));
+  const appearance=panel('Appearance',settingRow('Text color',preference('primary','color')),settingRow('Highlight color',preference('accent','color')));
   const p=general(),orient=el('div','segments');
   for(const [name,v] of [['Horizontal',false],['Vertical',true]]){
     const b=button(name,()=>{updateGeneral({vertical:v}).catch(e=>notice(String(e)));render()},p.vertical===v?'selected':'');
@@ -879,8 +879,16 @@ function generalTab(){
     updateText.textContent='Checking for updates…';
     try{await invoke('check_and_install');await restoreUpdate()}catch(e){notice(String(e))}finally{check.disabled=false}
   });
-  const updates=panel('Updates',settingRow('Automatically install updates',preference('autoUpdates','checkbox')),row(check,updateText));
+  const updates=panel('Updates',settingRow('Automatically install Dashledge updates',preference('autoUpdates','checkbox')),row(check,updateText));
   updates.append(el('small','sub','Checks at launch and daily. Dashledge reopens after installing an update.'));
+  // Marketplace widgets: the same choice for the widgets you installed, kept beside the app's.
+  const widgetAuto=el('input');widgetAuto.type='checkbox';widgetAuto.id='pref-marketAutoUpdate';widgetAuto.disabled=true;
+  invoke('marketplace_auto_update').then(on=>{widgetAuto.checked=on;widgetAuto.disabled=false}).catch(e=>notice(String(e)));
+  widgetAuto.onchange=()=>invoke('marketplace_set_auto_update',{on:widgetAuto.checked})
+    .then(()=>notice(widgetAuto.checked?'Widget updates that ask for nothing new install on their own.':'Every widget update waits for you in the Marketplace.'))
+    .catch(e=>{widgetAuto.checked=!widgetAuto.checked;notice(String(e))});
+  updates.append(settingRow('Automatically update Marketplace widgets',widgetAuto),
+    el('small','sub','Only updates that ask for nothing new. Updates that ask for more access wait for you in the Marketplace.'));
   const grid=el('div','general-grid'),hardware=el('div','general-column'),preferences=el('div','general-column');
   hardware.append(display,touch);
   preferences.append(appearance,updates);
@@ -984,21 +992,15 @@ function render(){
       });
     }
   }
-  if(tab==='Layouts'){const h=heading('Pages & layouts');if(keep)main.insertBefore(h,keep);else main.append(h);layouts()}else discardDraft();
+  if(tab==='Layouts'){const h=heading('Pages & layouts',previewButton());if(keep)main.insertBefore(h,keep);else main.append(h);layouts()}else discardDraft();
   if(tab==='Widget Studio'){if(detail&&installed(config,detail))widgetDetail(detail);else plugins()}
   if(tab==='General')generalTab();
-  if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading,notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()}},marketState);
+  if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading,notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()},openTab:go},marketState);
   if(tab==='Voice')voiceTab();
-  if(tab==='Preview'){
-    main.append(heading('Live preview',row(button('Edit layout',()=>go('Layouts')),previewButton())));
-    const frame=el('section','panel preview-panel'),f=el('iframe','preview');f.title='Current dashboard';f.src='index.html';
-    const screen=el('div','preview-screen');screen.append(f);frame.append(screen);main.append(frame);
-    cleanupTab=fitDashboard(screen,f);
-  }
 }
 function syncEditor(){
   config=state();undo=[];
-  if(tab!=='Preview'&&!document.querySelector('dialog[open]'))render();
+  if(!document.querySelector('dialog[open]'))render();
 }
 window.addEventListener('storage',e=>{if(e.key==='edge-workbench.layout.v1')syncEditor()});
 window.addEventListener('pagehide',clearPreview);
