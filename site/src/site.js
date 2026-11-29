@@ -200,6 +200,8 @@ setInterval(markNote, 1200);
 
 // ── The Marketplace: what's listed today, read from the registry when the site was built ──
 const shelf = $('#listings'), feature = $('#feature-shots');
+// How a publisher's GitHub login reads on the page; links still use the real login.
+const byline = l => l.firstParty ? 'by Dashledge' : 'by ' + l.publisher.replace(/-hrizn$/, '');
 fetch('/marketplace/listings.json').then(r => r.ok ? r.json() : []).then(listings => {
   for (const l of listings) {
     const li = document.createElement('li');
@@ -210,7 +212,7 @@ fetch('/marketplace/listings.json').then(r => r.ok ? r.json() : []).then(listing
     if (l.icon) { const img = document.createElement('img'); img.src = '/marketplace/' + l.icon; img.alt = ''; li.querySelector('.l-ico').append(img); }
     li.querySelector('b').textContent = l.title;
     const badge = li.querySelector('.badge');
-    badge.textContent = l.firstParty ? 'by Dashledge' : 'by ' + l.publisher;
+    badge.textContent = byline(l);
     badge.classList.toggle('first', l.firstParty);
     li.querySelector('.l-sum').textContent = l.summary;
     li.querySelector('.l-meta').textContent = [l.category, 'v' + l.version].filter(Boolean).join(' · ');
@@ -227,7 +229,7 @@ fetch('/marketplace/listings.json').then(r => r.ok ? r.json() : []).then(listing
     feature.append(img);
   }
   $('#feature-name').textContent = star.title;
-  $('#feature-by').textContent = star.firstParty ? 'by Dashledge' : 'by ' + star.publisher;
+  $('#feature-by').textContent = byline(star);
   $('#feature-sum').textContent = star.summary;
   $('#feature-link').href = star.homepage;
   const shots = [...feature.children];
