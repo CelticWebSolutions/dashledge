@@ -92,6 +92,20 @@ test('swipes, the page picker and gesture verdicts are forwarded safely', async 
   assert.equal(frame.__gestureVerdict, true);
 });
 
+test('a mouse swipe-up inside a view reaches the host in dashboard coordinates', async () => {
+  // A frame drawn at half size along the bottom of the dashboard.
+  const frame = {getBoundingClientRect: () => ({left: 640, top: 270, width: 640, height: 270}),
+    offsetWidth: 1280, offsetHeight: 540, clientLeft: 0, clientTop: 0};
+  const lifts = [];
+  window.__edgeLift = (...points) => lifts.push(points);
+  const entry = {frame, viewer: 'v9', feed: 'f9', commands: []};
+  await handleMessage(entry, {type: 'lift', from: [640, 530], to: [640, 330]});
+  await handleMessage(entry, {type: 'lift', from: ['640', 530], to: [640, 330]});
+  await handleMessage(entry, {type: 'lift', from: [640, 530]});
+  assert.deepEqual(lifts, [[960, 535, 960, 435]]);
+  delete window.__edgeLift;
+});
+
 test('package data reaches the frame once its SDK is ready, and only declared actions run', async () => {
   const {frame, posted, load} = fakeFrame();
   const unregister = registerFrame(frame, {viewer: 'v5', feed: 'pkg-1', actions: ['toggle']});
