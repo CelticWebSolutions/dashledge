@@ -76,6 +76,28 @@ declare namespace DashledgeView {
     maxLength?: number;
   }
 
+  /** A row offered under the field while the user types. Dashledge shows at most 10, as text: `title` up to 80 characters, `detail` up to 120, `id` up to 128. */
+  interface KeyboardSuggestion {
+    /** Your own key for the row, handed back when it's tapped. Keep it stable across lists, so a tap that lands as the list changes still means the same thing. */
+    id: string | number;
+    title: string;
+    detail?: string;
+  }
+
+  /** Rows, or rows plus a short note shown under them, such as "No matches" (up to 160 characters). */
+  type KeyboardSuggestions = KeyboardSuggestion[] | {items: KeyboardSuggestion[]; note?: string};
+
+  interface KeyboardSuggestOptions extends KeyboardOptions {
+    /** Called with the field's text when the keyboard opens and after each pause in typing. Answers to older text are dropped. A throw shows no rows. */
+    suggest(text: string): KeyboardSuggestions | Promise<KeyboardSuggestions>;
+  }
+
+  /** How a keyboard opened with `suggest` was submitted: `id` is the tapped row's, as a string, or null for the action key or Enter. */
+  interface KeyboardChoice {
+    text: string;
+    id: string | null;
+  }
+
   /** The `mac.metrics` readings, about once a second. Values are null while unavailable. */
   /** A Reminders list. `color` is `#RRGGBB` or empty. */
   interface ReminderList {
@@ -214,6 +236,10 @@ declare namespace DashledgeView {
     };
     /** Requires the `keyboard` permission. */
     keyboard: {
+      /** True when this Dashledge can show suggestions (releases after 0.13.0); undefined on older ones. Check it before passing `suggest`. */
+      readonly suggestions?: true;
+      /** Open the shared touch keyboard with live suggestions: `suggest` gets the text as it's typed and returns rows, which appear beside the keys. Resolves with {text, id}, or null when closed. */
+      open(options: KeyboardSuggestOptions): Promise<KeyboardChoice | null>;
       /** Open the shared touch keyboard. Resolves with the text, or null when closed. Opens only while the widget is on screen. */
       open(options?: KeyboardOptions): Promise<string | null>;
     };

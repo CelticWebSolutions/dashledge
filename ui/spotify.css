@@ -354,6 +354,16 @@
 .sp-search-sheet .sp-result {padding-block:clamp(7px,1.6vh,14px)}
 .sp-search-sheet .sp-result button {border:1px solid #ffffff24;background:#ffffff09;color:#ecf6ee}
 .sp-search-sheet .sp-result button:first-of-type {color:#7dea9b;font-size:22px}
+/* A package's suggestions for what's typed (package-bridge.js): one full-width touch row each. */
+.package-suggestions {display:grid}
+.package-suggestions:empty {display:none}
+.package-suggestion {display:flex;align-items:center;width:100%;min-width:0;min-height:max(44px,clamp(52px,11vh,84px));padding:clamp(6px,1.4vh,12px) 14px;
+  border:0;border-bottom:1px solid #ffffff16;border-radius:0;background:transparent;color:#ecf6ee;text-align:left;font:inherit;touch-action:manipulation}
+.package-suggestion .sp-qmeta {width:100%}
+.package-suggestion .sp-qmeta b {font-size:clamp(17px,4.2vh,30px);letter-spacing:-.03em}
+.package-suggestion .sp-qmeta small {font-size:clamp(14px,3.2vh,22px)}
+.package-suggestion:active,.package-suggestion.edge-pressed {background:#ffffff12}
+.package-suggestion:focus-visible {outline:2px solid #71e997;outline-offset:-2px}
 @media(max-height:320px){.sp-search-panes {padding-block:0}.sp-search-left {gap:6px}.sp-search-left h2 {font-size:24px}.sp-search-current .sp-library-cover {width:48px}}
 @media(max-height:235px){.sp-search-sheet header {height:44px}.sp-search-left h2 {display:none}}
 @media(max-width:1050px){

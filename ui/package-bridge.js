@@ -2,7 +2,7 @@
 // module is the only way they reach Dashledge. A message counts only when its
 // source is a registered frame's window, and a command runs only when that
 // frame's package declares it.
-import {invoke} from './common.js';
+import {el, invoke} from './common.js';
 import {general, onGeneral} from './general.js';
 import {openTouchKeyboard} from './search-keyboard.js';
 import {settingValues} from './package-settings.js';
@@ -71,11 +71,31 @@ export function deliverMetrics(raw) {
     if (entry.ready && entry.metrics && granted(entry, 'mac.metrics')) post(entry, {type: 'metrics', metrics: latestMetrics});
 }
 
+// Suggestions a view offers while its keyboard is open: at most 10 rows of plain text,
+// each with the view's own ID, and an optional note such as "No matches".
+export const SUGGESTION_LIMIT = 10;
+export function cleanSuggestions(value) {
+  const list = Array.isArray(value) ? value : Array.isArray(value?.items) ? value.items : [];
+  const items = [];
+  for (const item of list) {
+    if (items.length >= SUGGESTION_LIMIT) break;
+    if (!item || typeof item !== 'object' || !['string', 'number'].includes(typeof item.id)) continue;
+    const id = clean(item.id, 128), title = clean(item.title, 80).trim();
+    if (!id || !title || items.some(seen => seen.id === id)) continue;
+    items.push({id, title, detail: clean(item.detail, 120).trim()});
+  }
+  return {items, note: Array.isArray(value) ? '' : clean(value?.note, 160).trim()};
+}
+const SUGGEST_DELAY = 120; // ms of quiet typing before the view is asked
+
 // The shared touch keyboard, branded with the package's own title so a view can't
 // pass itself off as Dashledge or another widget. One sheet per frame.
+// With `suggest: true` the view is sent what's typed and answers with rows for the
+// sheet's left pane; the call then resolves with {text, id}, id null for the action key.
 function openKeyboard(entry, options = {}) {
   if (entry.keyboard) return Promise.reject(new Error('The keyboard is already open'));
   const maxLength = Math.min(1024, Math.max(1, Math.floor(Number(options.maxLength)) || 256));
+  const suggest = options.suggest === true;
   return new Promise(resolve => {
     const sheet = openTouchKeyboard({
       title: clean(options.title, 80) || entry.title,
@@ -84,19 +104,71 @@ function openKeyboard(entry, options = {}) {
       placeholder: clean(options.placeholder, 80) || 'Type here',
       actionLabel: clean(options.actionLabel, 16) || 'Done',
       maxLength,
-      onSubmit: () => { finish(sheet.input.value); sheet.dialog.close(); },
+      onSubmit: () => { finish(sheet.input.value, null); sheet.dialog.close(); },
     });
     sheet.input.value = clean(options.value, maxLength);
     let done = false;
-    const finish = value => {
+    const finish = (value, id) => {
       if (done) return;
       done = true;
+      clearTimeout(sheet.timer);
+      // Free the frame's sheet before resolving, so the view may open the next one at once.
       entry.keyboard = null;
-      resolve(value == null ? null : clean(value, maxLength));
+      if (value == null) return resolve(null);
+      const text = clean(value, maxLength);
+      resolve(suggest ? {text, id: id ?? null} : text);
     };
     sheet.dialog.addEventListener('close', () => finish(null));
     entry.keyboard = sheet;
+    if (!suggest) return;
+    sheet.seq = 0;
+    sheet.choose = id => { finish(sheet.input.value, id); sheet.dialog.close(); };
+    sheet.list = el('div', 'package-suggestions');
+    sheet.list.setAttribute('role', 'group');
+    sheet.list.setAttribute('aria-label', 'Suggestions');
+    // A physical keyboard's arrows move between the field and the rows.
+    const rows = () => [...sheet.list.children];
+    const step = (event, from) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      const list = rows(), at = from ? list.indexOf(from) : -1;
+      const next = event.key === 'ArrowDown' ? list[at + 1] : at > 0 ? list[at - 1] : sheet.input;
+      if (!next) return;
+      event.preventDefault();
+      next.focus();
+    };
+    sheet.input.addEventListener('keydown', event => step(event, null));
+    sheet.list.addEventListener('keydown', event => step(event, event.target.closest?.('.package-suggestion')));
+    sheet.note = el('div', 'sp-library-status');
+    sheet.note.setAttribute('role', 'status');
+    sheet.content.append(sheet.list, sheet.note);
+    const ask = () => {
+      sheet.sent = sheet.input.value;
+      post(entry, {type: 'keyboard', event: 'input', seq: ++sheet.seq, text: clean(sheet.input.value, maxLength)});
+    };
+    sheet.input.addEventListener('input', () => {
+      clearTimeout(sheet.timer);
+      if (sheet.input.value !== sheet.sent) sheet.timer = setTimeout(ask, SUGGEST_DELAY);
+    });
+    ask();
   });
+}
+
+// The view's rows for what was typed; an answer to anything but the latest text is dropped.
+export function showSuggestions(entry, args) {
+  const sheet = entry.keyboard;
+  if (!sheet?.list || !Number.isInteger(args?.seq) || args.seq !== sheet.seq) return false;
+  const {items, note} = cleanSuggestions({items: args.items, note: args.note});
+  sheet.list.replaceChildren(...items.map(item => {
+    const row = el('button', 'package-suggestion'), meta = el('span', 'sp-qmeta');
+    row.type = 'button';
+    meta.append(el('b', '', item.title));
+    if (item.detail) meta.append(el('small', '', item.detail));
+    row.append(meta);
+    row.addEventListener('click', () => sheet.choose(item.id));
+    return row;
+  }));
+  sheet.note.textContent = note;
+  return true;
 }
 
 // `transfer` moves ArrayBuffers (images, stream frames) into the frame instead of copying.
@@ -308,6 +380,9 @@ export async function handleMessage(entry, message) {
           if (!onScreen(entry)) return reply(undefined, 'The keyboard opens only while the widget is on screen');
           return reply(await openKeyboard(entry, message.args && typeof message.args === 'object' ? message.args : {}));
         }
+        // Rows for the open keyboard's latest text, when the view opened it with suggestions.
+        if (message.name === 'keyboard.suggest' && granted(entry, 'keyboard'))
+          return reply(showSuggestions(entry, message.args && typeof message.args === 'object' ? message.args : {}));
         // Options for one of the package's own dynamic settings, kept for the settings editor.
         if (message.name === 'settings.offer' && granted(entry, 'settings.choices')) {
           const setting = entry.schema.find(item => item.id === message.args?.setting && item.dynamic);
