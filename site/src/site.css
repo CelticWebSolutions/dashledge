@@ -342,6 +342,8 @@ section[id] { scroll-margin-top: 80px; }
 .guide-hero { padding: clamp(40px, 8vh, 96px) var(--gutter) 0; }
 .guide-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 440px); align-items: end; gap: 28px 64px; }
 .guide-head h1 { font-size: clamp(48px, 7.4vw, 132px); letter-spacing: -.058em; line-height: .9; }
+/* Here the ledge stays under its word: the facts sit beside the headline, where a full-width bar would cut through them. */
+.guide-head .ledge::after { width: calc(100% - .03em); }
 .facts-row { display: flex; gap: 10px; margin: 26px 0 0; padding: 0; list-style: none; }
 .facts-row li { flex: 1; display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 4px; background: rgb(255 255 255 / .35); }
 .facts-row b { font: 700 24px/1 var(--display); letter-spacing: -.03em; }
