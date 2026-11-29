@@ -15,7 +15,7 @@ fn store() -> Url {
 fn account() -> Result<Value, String> {
     let entry = crate::vault::get("slack", &store())?
         .key
-        .ok_or("Connect a Slack workspace in Widget Studio.")?;
+        .ok_or("Connect a Slack workspace in Settings › Connections.")?;
     serde_json::from_str(&entry).map_err(|_| "Reconnect your Slack workspace.".into())
 }
 async fn api(
@@ -56,7 +56,7 @@ async fn api(
                 body["needed"].as_str().unwrap_or("required")
             ),
             "invalid_auth" | "token_revoked" | "token_expired" => {
-                "Reconnect your Slack account in Widget Studio.".into()
+                "Reconnect your Slack account in Settings › Connections.".into()
             }
             e => format!("Slack: {}", e.replace('_', " ")),
         });
@@ -66,7 +66,7 @@ async fn api(
 #[tauri::command]
 pub async fn slack_connect(window: tauri::WebviewWindow, token: String) -> Result<Value, String> {
     if window.label() != "settings" {
-        return Err("Open Widget Studio to connect Slack.".into());
+        return Err("Open Settings to connect Slack.".into());
     }
     let token = token.trim();
     if token.is_empty() {

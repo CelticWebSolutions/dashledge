@@ -83,7 +83,7 @@ test('an installed package sits in the category its manifest declares', () => {
   recordPackage(config, {...info, id: 'plugin.nas', title: 'NAS', category: 'Servers & storage'});
   recordPackage(config, {...info, id: 'plugin.alarm', title: 'Alarm', category: 'Security'});
   recordPackage(config, {...info, id: 'plugin.loose', title: 'Loose'});
-  assert.equal(widgetInfo(config, 'plugin.nas').category, 'Servers & storage', 'Widget Studio opens the right group');
+  assert.equal(widgetInfo(config, 'plugin.nas').category, 'Servers & storage', 'Widgets opens the right group');
   const groups = new Map(catalogGroups(config));
   assert.ok(groups.get('Servers & storage').includes('plugin.nas'), 'beside the bundled widgets of that category');
   assert.deepEqual(groups.get('Security'), ['plugin.alarm'], 'a new category makes its own group');

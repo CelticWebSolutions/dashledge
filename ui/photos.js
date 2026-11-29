@@ -39,7 +39,7 @@ function coverImage(id,cls='ph-cover'){
   queueMicrotask(()=>io.observe(box));return box;
 }
 
-// One editor for the live gear, Pages & layouts and Widget Studio. Changes stay in a
+// One editor for the live gear, Pages & layouts and Widgets. Changes stay in a
 // draft until Save; Cancel discards them.
 export function editPhotos(initial,save,{title='Apple Photos',touch=false}={}){
   const draft=normalize(initial);

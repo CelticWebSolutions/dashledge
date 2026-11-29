@@ -1,6 +1,6 @@
 # Build a Dashledge widget package
 
-This ZIP is a working package: a weather widget that shows current conditions and today's temperatures from Open-Meteo. Install it as it is from **Widget Studio → Install package**, then add **Weather (example)** to a page. Edit the files to make your own widget.
+This ZIP is a working package: a weather widget that shows current conditions and today's temperatures from Open-Meteo. Install it as it is from **Settings → Studio → Install package…**, then add **Weather (example)** to a page. Edit the files to make your own widget.
 
 This file is the reference for the manifest and the APIs. For a step-by-step walkthrough, see "Build widgets for Dashledge" in the `widgets` folder of the Dashledge repository on GitHub (github.com/dgruhin-hrizn/dashledge).
 
@@ -21,7 +21,7 @@ Compress the files into a ZIP with `widget.json` at the top level, or in a singl
 
 ## Where the data comes from
 
-Every view runs isolated. It can't reach the network, other widgets, Dashledge's settings, your files or your credentials. Data reaches it in one of three ways, and Widget Studio shows which before you install.
+Every view runs isolated. It can't reach the network, other widgets, Dashledge's settings, your files or your credentials. Data reaches it in one of three ways, and the install sheet shows which before you install.
 
 1. **Declarative.** The manifest lists `data` routes for Dashledge to poll and `actions` it may send. Dashledge makes the requests to the connection you choose, adding the credential you saved. No package code runs outside the view. See `samples/declarative.widget.json`.
 2. **Connector.** `connector.js` runs in its own JavaScript context with no files, processes or modules. Its `fetch` and `WebSocket` reach only the connection's address and the `hosts` listed in the manifest; install shows those hosts. Dashledge adds the connection's credential itself, so connector code never sees it. A manifest with a connector runs no `data` polls: the view receives what the connector emits. `actions`, `images` and `streams` still work beside it.
@@ -34,7 +34,7 @@ Every view runs isolated. It can't reach the network, other widgets, Dashledge's
   "apiVersion": 2,
   "id": "plugin.your-widget",
   "title": "Your widget",
-  "description": "One line for Widget Studio.",
+  "description": "One line for the widget list and the Marketplace.",
   "version": "1.0.0",
   "minAppVersion": "0.9.0",
   "homepage": "https://github.com/you/your-widget",
@@ -261,7 +261,7 @@ With `"sources": {"min": 1, "max": 4}` a placement holds up to four connections:
 
 ## Develop with an unpacked folder
 
-In **Widget Studio**, choose **Load unpacked package** and pick the folder that holds `widget.json`. Dashledge checks it like an install and runs it from that folder. When a file in it changes, open views reload and the connector restarts. After editing `widget.json`, choose **Reload** on the widget's page to pick up new settings or permissions. An unpacked folder takes the place of an installed package with the same ID. Removing it unlinks the folder and leaves your files where they are.
+In **Settings → Studio**, choose **Load unpacked package** and pick the folder that holds `widget.json`. Dashledge checks it like an install and runs it from that folder. When a file in it changes, open views reload and the connector restarts. After editing `widget.json`, choose **Reload** on the widget's page to pick up new settings or permissions. An unpacked folder takes the place of an installed package with the same ID. Removing it unlinks the folder and leaves your files where they are.
 
 A connector widget's page has **Connector log**, with the last 50 lines it wrote with `console` and any error that stopped it.
 

@@ -37,9 +37,9 @@ The menu-bar icon reopens Settings. It opens on **Overview**, which lists anythi
 
 ### Connect a service
 
-Widget Studio and the layout picker group widgets by purpose. Studio opens with the first available category expanded. Use **Jump to section** or select a category heading to switch sections.
+**Settings → Widgets** and the layout picker group widgets by purpose. Widgets opens with the first available category expanded. Use **Jump to section** or select a category heading to switch sections.
 
-In **Widget Studio**, open the widget’s settings, choose **Add connection**, enter the server details, and select **Test**. Pick that connection in the layout inspector. Saved credentials are protected by the macOS Keychain. Existing installations retain their layouts and the Keychain item named **Edge Workbench Connections**.
+In **Widgets**, open the widget’s page, choose **Add connection**, enter the server details, and select **Test**. Pick that connection in the layout inspector. Saved credentials are protected by the macOS Keychain. Existing installations retain their layouts and the Keychain item named **Edge Workbench Connections**.
 
 The connection name is optional. Left blank, widgets show the name the server reports, such as Emby’s server name, Unraid’s host name or the Proxmox cluster, and otherwise the address’s host. Type a name to rename it everywhere that connection appears.
 
@@ -47,7 +47,7 @@ For Spotify playlists, search, and queue access, register `http://127.0.0.1:4848
 
 ### Choose your Slack view
 
-Open a Slack widget’s settings in **Widget Studio** and choose **Create workspace app**. Install the preconfigured Slack app in your workspace, copy its **User OAuth Token** from **OAuth & Permissions**, and paste it into **Connect workspace**. All eleven Slack widgets share that connection.
+In **Settings → Connections**, under the Slack workspace, choose **Create workspace app**. Install the preconfigured Slack app in your workspace, copy its **User OAuth Token** from **OAuth & Permissions**, and paste it into **Connect workspace**. All eleven Slack widgets share that connection.
 
 Use **Slack Workspace** for the full reader. For a split page, choose the widget that matches what you want to follow or control.
 
@@ -64,7 +64,7 @@ Add **Mail & Calendar** in Pages & layouts. Tap **Allow calendar access** on the
 
 Use the swap button beside **Calendar** to choose which pane comes first. Each placement remembers its own order. On narrow tiles the panes stack. Tap **Calendars** to show or hide individual calendars grouped by account. Each widget placement remembers its selection. Tap a date to filter the agenda.
 
-In the **Inbox** pane, choose **Use Apple Mail** for the unified inbox, unread count, recent messages and compose. Approve the macOS Automation prompt to read inbox headers. Choose **Use Spark** to see the latest eight cached inbox messages and unread total across Spark accounts. Dashledge reads local message headers in read-only mode every 20 seconds while the mail view is visible. Tap a recent message to expand its header. Use pinned deep links to open specific conversations in Spark, or save recipients for one-tap compose. In Widget Studio you can switch clients or pin messages using Spark’s **Copy Deep Link** command.
+In the **Inbox** pane, choose **Use Apple Mail** for the unified inbox, unread count, recent messages and compose. Approve the macOS Automation prompt to read inbox headers. Choose **Use Spark** to see the latest eight cached inbox messages and unread total across Spark accounts. Dashledge reads local message headers in read-only mode every 20 seconds while the mail view is visible. Tap a recent message to expand its header. Use pinned deep links to open specific conversations in Spark, or save recipients for one-tap compose. On the widget’s page in **Widgets** you can switch clients or pin messages using Spark’s **Copy Deep Link** command.
 
 ### Load a Run-DMD card
 
@@ -72,7 +72,7 @@ Add **Run-DMD** to a page and tap the dot matrix to open its menu. Under **Anima
 
 ### Add your own widget
 
-Widgets are plugins: a folder with a manifest, an HTML view and, if needed, a small JavaScript connector. You give a plugin a server’s address and its API key or sign-in. **[Build widgets for Dashledge](widgets/README.md)** walks through writing, testing and sharing one, and [`widgets/example/`](widgets/example/README.md) holds the full reference. **Widget Studio → Download example** gives you the same working package as a ZIP. Edit it and use **Install package** to add it. Keep its package ID to update an existing widget; its placements stay.
+Widgets are plugins: a folder with a manifest, an HTML view and, if needed, a small JavaScript connector. You give a plugin a server’s address and its API key or sign-in. **[Build widgets for Dashledge](widgets/README.md)** walks through writing, testing and sharing one, and [`widgets/example/`](widgets/example/README.md) holds the full reference. **Settings → Studio → Download example** gives you the same working package as a ZIP. Edit it and use **Install package…** to add it. Keep its package ID to update an existing widget; its placements stay.
 
 Every widget view runs in a sandbox. It can’t reach the network, your files, your credentials or other widgets. A package gets its data in one of two ways, and the install sheet says which before you confirm:
 
@@ -96,7 +96,7 @@ Packages can also ask for Dashledge capabilities, listed at install:
 
 **Settings → Marketplace** lists plugins that passed the registry's checks and a maintainer's review. Updates that ask for nothing new install on their own; the rest wait for your approval. Packages installed from a file show as Unverified. To publish your own, see [Publish to the Marketplace](widgets/README.md#publish-to-the-marketplace).
 
-For widget authors, **Load unpacked package** runs a package straight from its folder and reloads it when files change. A connector widget’s page in Widget Studio shows its recent console output. `dashledge.d.ts` in the example declares the view and connector APIs for TypeScript.
+For widget authors, **Settings → Studio** has the example package, **Load unpacked package**, which runs a package straight from its folder and reloads it when files change, and **Install package…** for a ZIP. A connector widget’s page in **Widgets** shows its recent console output. `dashledge.d.ts` in the example declares the view and connector APIs for TypeScript.
 
 ## Development
 

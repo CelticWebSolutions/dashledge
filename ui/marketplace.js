@@ -43,7 +43,7 @@ export function pluginStatus(plugin) {
     : {label: 'Update available', tone: 'accent', text: 'Version ' + plugin.update + ' is ready.'};
   if (plugin.installed) {
     if (plugin.origin === 'marketplace') return {label: 'Installed', tone: 'ok', text: 'Version ' + plugin.installed + ' from the Marketplace.'};
-    if (plugin.origin === 'unpacked') return {label: 'Unpacked', tone: 'muted', text: 'A folder with this ID is loaded in Widget Studio.'};
+    if (plugin.origin === 'unpacked') return {label: 'Unpacked', tone: 'muted', text: 'A folder with this ID is loaded in Studio.'};
     return {label: 'Unverified', tone: 'muted', text: 'Installed from a file, not from the Marketplace.'};
   }
   if (!plugin.available) return {label: 'Needs a newer Dashledge', tone: 'muted', text: 'Update Dashledge in Updates & about to install it.'};
@@ -66,7 +66,7 @@ export function autoUpdateText(on) {
   return on ? 'Widgets update automatically' : 'Widget updates wait for you';
 }
 
-// What an author does after Widget Studio saves their package for the Marketplace.
+// What an author does after Dashledge saves their package for the Marketplace.
 export function submissionSteps(prepared) {
   const {repo, tag, asset} = prepared.listing.source;
   return [
@@ -88,7 +88,7 @@ export function submissionFields(el, prepared) {
 }
 
 // Installed plugins can be removed from the Marketplace too. An author's unpacked folder
-// is only unlinked, which Widget Studio does.
+// is only unlinked, which Widgets does.
 export const pluginCanRemove = plugin => !!plugin.installed && plugin.origin !== 'unpacked';
 
 export const publishedDate = seconds => new Date(seconds * 1000).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'});

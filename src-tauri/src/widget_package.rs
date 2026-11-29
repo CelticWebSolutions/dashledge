@@ -63,7 +63,7 @@ pub(crate) fn unpack(bytes: Vec<u8>) -> Result<Value, String> {
     Ok(manifest)
 }
 
-/// The example package Widget Studio offers: installable as downloaded.
+/// The example package Studio offers: installable as downloaded.
 fn example() -> Result<Vec<u8>, String> {
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     for (name, bytes) in [
@@ -91,7 +91,7 @@ fn example() -> Result<Vec<u8>, String> {
 #[tauri::command]
 pub async fn save_widget_example(window: tauri::WebviewWindow) -> Result<bool, String> {
     if window.label() != "settings" {
-        return Err("Open Widget Studio in Settings.".into());
+        return Err("Open Settings.".into());
     }
     let Some(file) = rfd::AsyncFileDialog::new()
         .set_file_name("Weather-example.dashledge.zip")

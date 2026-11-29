@@ -951,11 +951,11 @@ pub fn logs_for(kind: &str) -> Vec<LogLine> {
     LOGS.lock().unwrap().as_ref().and_then(|l| l.get(kind)).map(|l| l.iter().cloned().collect()).unwrap_or_default()
 }
 
-/// A package's recent connector output, for Widget Studio.
+/// A package's recent connector output, for its widget page in Settings.
 #[tauri::command]
 pub fn package_logs(window: tauri::WebviewWindow, id: String) -> Result<Vec<LogLine>, String> {
     if window.label() != "settings" {
-        return Err("Open Widget Studio in Settings.".into());
+        return Err("Open Settings.".into());
     }
     Ok(logs_for(&id))
 }
@@ -1015,7 +1015,7 @@ pub fn package_open(window: tauri::WebviewWindow, app: tauri::AppHandle, kind: S
     let mut connections = connections.unwrap_or_else(|| connection.into_iter().collect());
     connections.truncate(manifest.sources.as_ref().map_or(0, |s| s.max as usize));
     if needs && connections.is_empty() {
-        return Err("Choose a connection for this widget in Widget Studio.".into());
+        return Err("Choose a connection for this widget in Settings › Widgets.".into());
     }
     let revision = crate::package_store::revision(&kind);
     let mut feeds = FEEDS.lock().unwrap();

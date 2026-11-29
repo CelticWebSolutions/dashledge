@@ -41,10 +41,10 @@ Every plugin this project builds is **first-party**: Dashledge's own, built in [
 |---|---|---|
 | ID | `plugin.dashledge.<name>`. The registry lists it only from a maintainer. | `plugin.<GitHub login>.<name>` |
 | Source | `plugins/<name>/` in dashledge-official-plugins | The author's own repository |
-| Release | Tag `<name>-v<version>`. CI packs it with `dashledge-package pack` and creates the GitHub release. | Widget Studio's **Submit to Marketplace**, or `dashledge-package pack` |
+| Release | Tag `<name>-v<version>`. CI packs it with `dashledge-package pack` and creates the GitHub release. | **Submit to Marketplace** on the unpacked widget's page, or `dashledge-package pack` |
 | Listing | A maintainer's pull request to the registry | The author's pull request, reviewed by a maintainer |
 | Rules | The first-party spec, enforced by that repository's CI | The validator's rules. The spec's look and behaviour are recommendations. |
-| In the app | **by Dashledge** with a Dashledge badge in the Marketplace. Widget Studio labels it **Dashledge**. | **by** the author's login. Widget Studio labels it **Marketplace**. |
+| In the app | **by Dashledge** with a Dashledge badge in the Marketplace. Widgets labels it **Dashledge**. | **by** the author's login. Widgets labels it **Marketplace**. |
 
 - **Never build a plugin in this repository.** `widgets/example` is the third-party author template that ships in the downloadable example. It isn't a Marketplace plugin.
 - **The first-party spec** requires, among other things:
@@ -78,7 +78,7 @@ When reviewing a widget PR, exercise its main task in the full Edge viewport and
 
 ## Widget settings
 
-- **Put each choice where its effect is clear.** Widget Studio manages a widget's named connections and defaults. Connections lists everything Dashledge can reach in one place: saved connections grouped by server, shared accounts, and macOS permissions (`ui/connections-view.js`, `access.rs`). A new shared account or macOS permission gets a row there, with the widgets that use it. Pages & layouts configures a specific page and section. A gear on the live widget edits that same placement. Identify the scope in the editor, especially when changing a default or disconnecting a shared account.
+- **Put each choice where its effect is clear.** A widget's page in Widgets manages its named connections and defaults. Studio holds the author tools: the example, unpacked folders and package files. Connections lists everything Dashledge can reach in one place: saved connections grouped by server, shared accounts, and macOS permissions (`ui/connections-view.js`, `access.rs`). A new shared account or macOS permission gets a row there, with the widgets that use it. Pages & layouts configures a specific page and section. A gear on the live widget edits that same placement. Identify the scope in the editor, especially when changing a default or disconnecting a shared account.
 - **Reuse the same editor across entry points.** Follow Apple Photos and Mac Shortcuts, which open the same configuration interface from the layout editor and the display. Start with the placement’s saved values. Give a new placement useful defaults and offer setup immediately if it needs a source or selection to work.
 - **Use controls that show the choice.** Use named source pickers, grouped calendar or album lists, and visual samples for appearance settings. Show ordering for pinned shortcuts. Make selected items easy to identify and find again in large libraries. Support the shared touch keyboard on the Edge and ordinary typing in desktop Settings.
 - **Make saving predictable.** Keep multi-step edits in a draft. Save applies the draft to the indicated scope and updates the widget. Cancel discards it. For immediate controls such as swapping panes, reflect the change immediately and remember it for that placement. Keep independent placements and their explicit overrides intact when editing one of them.

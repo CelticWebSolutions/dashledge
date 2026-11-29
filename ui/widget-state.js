@@ -1,5 +1,5 @@
 // One widget's trust and state, worked out the same way for every list that shows it:
-// Widget Studio, the Marketplace, the Pages & layouts library and the widget picker on
+// Widgets, the Marketplace, the Pages & layouts library and the widget picker on
 // the Edge. Pure, so it's tested without Settings.
 import {connectionsFor, placements} from './widget-catalog.js';
 import {isFirstParty} from './marketplace.js';
@@ -39,7 +39,7 @@ export function widgetState(config, kind, {bundled = null, market = null} = {}) 
   return {key: 'ready', label: 'On ' + pages + ' ' + (pages === 1 ? 'page' : 'pages'), tone: 'ok', action: 'Settings'};
 }
 
-// States that need the user: they head Widget Studio and, later, the Overview.
+// States that need the user: they head Widgets and fill the Overview.
 export const NEEDS_YOU = new Set(['pulled', 'approve', 'update', 'connect']);
 // States worth showing in a compact list (the Pages & layouts library, the Edge picker).
 export const ATTENTION = new Set(['pulled', 'connect']);

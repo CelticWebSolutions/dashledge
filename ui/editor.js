@@ -35,21 +35,32 @@ async function syncLayout(){
   const list=await invoke('list_packages');
   if(syncInstalled(config,list)){save(config);syncSourceTables();if(tab!=='Marketplace')render()}
 }
-function loadMarketIds(){invoke('marketplace_installed').then(ids=>{marketIds=new Set(ids);if(tab==='Widget Studio')render()}).catch(()=>{})}
+function loadMarketIds(){invoke('marketplace_installed').then(ids=>{marketIds=new Set(ids);if(tab==='Widget Studio'||tab==='Studio')render()}).catch(()=>{})}
 loadMarketIds();
 let tab='Overview',chosen=current(config).id,index=0,undo=[],statusTimer;
 const main=document.querySelector('#editor');
 // The sidebar, in three groups. Keys are route keys (settings-route.js): keep them stable.
 const navGroups=[
-  ['Your Edge',[['Overview','Overview','overview'],['Layouts','Pages & layouts','pages'],['Widget Studio','Widget Studio','studio'],['Marketplace','Marketplace','market'],['Connections','Connections','connections']]],
+  ['Your Edge',[['Overview','Overview','overview'],['Layouts','Pages & layouts','pages'],['Widget Studio','Widgets','studio'],['Connections','Connections','connections']]],
   ['This Mac',[['Display','Display & touch','display'],['Appearance','Appearance','appearance'],['Voice','Voice','voice']]],
-  ['Dashledge',[['Updates','Updates & about','info']]],
+  ['Dashledge',[['Updates','Updates & about','info'],['Studio','Studio','studioFile']]],
 ];
 // Tabs that were split or merged, so an old route or button still lands somewhere.
 const tabAlias={General:'Display',About:'Updates'};
 const sourcesStatus=new Map();
 function decorated(label,action,symbol,cls=''){const b=button(label,action,cls);b.prepend(icon(symbol));return b}
 function heading(text,actions){const h=el('header','admin-heading');h.append(el('h1','',text));if(actions)h.append(actions);return h}
+// Widgets: what's installed and the Marketplace, one switch apart. The keys are routes.
+function widgetsHeading(current,actions){
+  const h=heading('Widgets',actions),views=el('div','segments widgets-switch');
+  views.setAttribute('role','group');views.setAttribute('aria-label','Widgets');
+  for(const [key,label] of [['Widget Studio','Installed'],['Marketplace','Marketplace']]){
+    const b=button(label,()=>{if(key!==tab)go(key)},key===current?'selected':'');
+    b.setAttribute('aria-pressed',String(key===current));views.append(b);
+  }
+  h.querySelector('h1').after(views);
+  return h;
+}
 function tag(kind){const t=el('span','kind-icon');t.dataset.kind=kind;const info=widgetInfo(config,kind);
   if(info?.icon){const image=el('img');image.src=info.icon;image.alt='';t.append(image)}else t.append(icon(kind));
   return t}
@@ -60,7 +71,7 @@ function widgetSettings(kind){studioCategory=widgetInfo(config,kind)?.category;t
 // A package's Marketplace page, where its updates and pulled versions are handled.
 function openInMarketplace(kind){marketState.detail=kind;go('Marketplace')}
 // A widget's trust and state, the same on every list (widget-state.js). Updates are known
-// once the Marketplace catalog has loaded, which Widget Studio asks for quietly.
+// once the Marketplace catalog has loaded, which Widgets asks for quietly.
 const marketEntry=kind=>marketState.view?.plugins?.find(p=>p.id===kind)||null;
 const stateOf=kind=>widgetState(config,kind,{bundled:packageInfo.get(kind)||null,market:marketEntry(kind)});
 const trustOf=kind=>widgetTrust(config,kind,{marketIds});
@@ -814,7 +825,7 @@ function defaultsPanel(kind,pkg){
 }
 function widgetDetail(kind){
   const info=widgetInfo(config,kind),uses=placements(config,kind);
-  main.append(button('‹ Widget Studio',()=>go('Widget Studio'),'back-link'));
+  main.append(button('‹ Widgets',()=>go('Widget Studio'),'back-link'));
   // One page for a widget, from wherever it was opened: who it's from, what it needs,
   // its connections and defaults, where it is, and what it can do.
   const state=stateOf(kind),market=marketEntry(kind),title=heading(info.title,row(button(uses.length?'Add to another page…':'Add to page…',()=>placeDialog(kind)),
@@ -973,7 +984,7 @@ function connectorLog(kind,title){
   dialog.onclose=()=>{clearTimeout(timer);dialog.remove()};
   document.body.append(dialog);dialog.showModal();draw();
 }
-// A widget's card in Widget Studio: who it's from, what it needs, and the action that fixes it.
+// A widget's card in Widgets: who it's from, what it needs, and the action that fixes it.
 function studioCard(kind){
   const info=widgetInfo(config,kind),card=el('article','panel studio-card'),state=stateOf(kind),trust=trustOf(kind);
   // The title opens the widget page, as a Marketplace card's title opens its listing.
@@ -992,7 +1003,9 @@ function studioCard(kind){
   actions.append(remove);card.append(actions);
   return card;
 }
-function plugins(){
+// Author tools: the example package, an unpacked folder that reloads as it changes, and a
+// package file. Studio shows them; Widgets keeps what's installed.
+function authorTools(){
   const upload=input('','file');upload.accept='.zip,.json';upload.hidden=true;
   upload.onchange=async()=>{
     try{
@@ -1030,8 +1043,10 @@ function plugins(){
       syncSourceTables();notice(info.title+' loaded from its folder. Edits reload it.');
     }catch(e){notice(e.message||String(e))}finally{unpacked.disabled=false}
   });
-  const actions=row(sample,unpacked,decorated('Install package',()=>upload.click(),'plus','primary'),upload);
-  main.append(heading('Widget Studio',actions));
+  return {upload,sample,unpacked,install:decorated('Install package…',()=>upload.click(),'plus','primary')};
+}
+function plugins(){
+  main.append(widgetsHeading('Widget Studio',row(button('Build a widget',()=>go('Studio'),'quiet'))));
   const removed=config.removedWidgets||[];
   if(removed.length){
     const restore=el('details','restore-widgets');restore.append(el('summary','','Restore bundled widgets'));
@@ -1341,6 +1356,31 @@ function updatesTab(){
   left.append(app,widgets);grid.append(left,about);main.append(grid);
   restoreUpdate();
 }
+// Studio: for people building widget packages. Start from the example, work on a folder
+// that reloads as you save, install a package file, and publish from the widget's page.
+function studioTab(){
+  const {upload,sample,unpacked,install}=authorTools();
+  main.append(heading('Studio'),upload);
+  main.append(el('p','detail-description','Build your own widget package. The example’s README walks you through it.'));
+  const start=panel('Start from the example',el('p','sub','A working package with a view, settings and a connection, as a ZIP you can unpack and edit.'),row(sample));
+  const folder=panel('Work on a folder',el('p','sub','Load a package folder in place. Its view and connector reload when you save; reload after editing widget.json.'),row(unpacked));
+  const mine=config.plugins.filter(p=>p.unpacked);
+  for(const pkg of mine){
+    const line=el('div','service-row'),info=el('div','service-identity');
+    info.append(el('strong','',pkg.title||pkg.id),el('code','endpoint',pkg.path||pkg.id));
+    const open=button('Widget page',()=>widgetSettings(pkg.id));open.setAttribute('aria-label',(pkg.title||pkg.id)+' widget page');
+    line.append(tag(pkg.id),info,open);folder.append(line);
+  }
+  const file=panel('Install a package file',el('p','sub','A ZIP from an author or from the dashledge-package tool. It shows as Unverified until it comes from the Marketplace.'),row(install));
+  const publish=panel('Publish',el('p','sub','Open an unpacked widget’s page and choose Submit to Marketplace. Dashledge packs it with the same rules as the registry’s checker and tells you what to do next.'));
+  const speak=panel('Speaking aloud');
+  const code=el('pre','voice-code');
+  code.textContent='// widget.json\n"permissions": ["speech"]\n\n// view\nconst result = await Dashledge.speech.say(\'Your export is ready\');\n// {spoken: true}, or {spoken: false, reason}:\n//   unavailable  natural voices aren’t installed\n//   muted        the user muted Dashledge’s voice\n//   quiet        it’s quiet hours\n//   busy         another line was said in the last second\nDashledge.speech.stop();';
+  speak.append(el('p','','Any widget, bundled or installed, can speak by declaring the speech permission. It speaks in the voice and at the volume chosen in Voice. A widget never picks either, and must still show anything important on screen.'),code,
+    el('small','sub','Details: docs/widget-packages.md (Speaking aloud) and the author guide in widgets/example/README.md.'));
+  const grid=el('div','general-grid'),left=el('div','general-column'),right=el('div','general-column');
+  left.append(start,folder,file);right.append(publish,speak);grid.append(left,right);main.append(grid);
+}
 // Voice: Dashledge's natural voice, used by spoken reminders and by any widget with
 // the `speech` permission. Settings apply at once and are the same everywhere.
 function voiceTab(){
@@ -1350,7 +1390,7 @@ function voiceTab(){
     el('p','','Dashledge can say your reminders out loud when they’re due, and read out what widgets want you to hear. It speaks with Kokoro, a free, natural-sounding voice that runs entirely on this Mac. What it says is never sent anywhere.'),
     el('p','sub','Dashledge stays silent until you download the natural voices. Everything on this page applies to the whole app.'));
   const install=panel('Natural voices'),choose=panel('Voice and volume'),quiet=panel('Quiet hours');
-  const how=panel('How it works'),who=panel('What can speak'),authors=panel('For widget authors');
+  const how=panel('How it works'),who=panel('What can speak');
   let timer=0,data=null;
   const update=async patch=>{try{data.settings=await invoke('voice_update',{patch});draw()}catch(e){notice(String(e))}};
   const minutes=value=>{const [h,m]=String(value).split(':').map(Number);return h*60+m};
@@ -1404,12 +1444,8 @@ function voiceTab(){
     'Spoken reminders: turn them on with the line under the Reminders widget’s ring, and choose whether it also warns you a few minutes early.',
     'Widgets with the Speak aloud permission: the install sheet says when a widget asks for it. They can speak only while they’re on screen, at most one line a second, and never while muted or in quiet hours.',
   ]));
-  const sample=el('pre','voice-code');
-  sample.textContent='// widget.json\n"permissions": ["speech"]\n\n// view\nconst result = await Dashledge.speech.say(\'Your export is ready\');\n// {spoken: true}, or {spoken: false, reason}:\n//   unavailable  natural voices aren’t installed\n//   muted        the user muted Dashledge’s voice\n//   quiet        it’s quiet hours\n//   busy         another line was said in the last second\nDashledge.speech.stop();';
-  authors.append(el('p','','Any widget, bundled or installed, can speak by declaring the speech permission. It speaks in the voice chosen here, at this volume. A widget never picks the voice or volume, and must still show anything important on screen.'),sample,
-    el('small','sub','Details: docs/widget-packages.md (Speaking aloud) and the author guide in widgets/example/README.md.'));
   const grid=el('div','general-grid'),left=el('div','general-column'),right=el('div','general-column');
-  left.append(install,choose,quiet);right.append(how,who,authors);grid.append(left,right);
+  left.append(install,choose,quiet);right.append(how,who,el('p','sub','Building a widget that speaks? Studio shows how.'));grid.append(left,right);
   main.append(intro,grid);
   const load=async()=>{clearTimeout(timer);try{data=await invoke('voice_settings');draw()}catch(e){install.replaceChildren(el('h2','','Natural voices'),el('small','sub',String(e)))}};
   load();
@@ -1424,8 +1460,10 @@ function paintNav(){
   for(const [group,items] of navGroups){
     nav.append(el('div','nav-heading',group));
     for(const [key,label,symbol] of items){
-      const b=decorated(label,()=>go(key),symbol,tab===key?'active':'');
-      if(tab===key)b.setAttribute('aria-current','page');
+      // Widgets holds what's installed and the Marketplace, so it's current for both.
+      const here=tab===key||key==='Widget Studio'&&tab==='Marketplace';
+      const b=decorated(label,()=>go(key),symbol,here?'active':'');
+      if(here)b.setAttribute('aria-current','page');
       if(key==='Overview'&&needs){
         const badge=el('span','nav-badge',String(needs));badge.setAttribute('aria-hidden','true');b.append(badge);
         b.setAttribute('aria-label','Overview, '+needs+(needs===1?' item needs':' items need')+' you');
@@ -1443,11 +1481,12 @@ function render(){
 
   if(tab==='Layouts'){const h=heading('Pages & layouts',previewButton());if(keep)main.insertBefore(h,keep);else main.append(h);layouts()}else discardDraft();
   if(tab==='Widget Studio'){if(detail&&installed(config,detail))widgetDetail(detail);else plugins()}
+  if(tab==='Studio')studioTab();
   if(tab==='Overview')overviewTab();
   if(tab==='Display')displayTab();
   if(tab==='Appearance')appearanceTab();
   if(tab==='Updates')updatesTab();
-  if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading,notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()},localState:stateOf,openWidget:widgetSettings,openTab:go},marketState);
+  if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading:(text,actions)=>text==='Marketplace'?widgetsHeading('Marketplace',actions):heading(text,actions),notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()},localState:stateOf,openWidget:widgetSettings,openTab:go},marketState);
   if(tab==='Connections')connectionsTab();
   if(tab==='Voice')voiceTab();
 }
