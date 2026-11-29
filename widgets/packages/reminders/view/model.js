@@ -127,8 +127,8 @@
     return minutes < 0 ? {text: text + ' overdue', late: true} : {text: 'in ' + text, late: false};
   }
 
-  // Text to set on a filled colour: near-black or white, whichever contrasts more
-  // (WCAG relative luminance). Highlight and list colours are #rgb or #rrggbb.
+  // Text to set on a filled color: near-black or white, whichever contrasts more
+  // (WCAG relative luminance). Highlight and list colors are #rgb or #rrggbb.
   const DARK = '#120c08', LIGHT = '#ffffff';
   const rgb = hex => {
     const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(hex || '').trim());
@@ -148,8 +148,8 @@
     return (l + 0.05) / 0.054 >= 1.05 / (l + 0.05) ? DARK : LIGHT;
   }
 
-  // A colour used as text on the dark cards: itself when it reads at 4.5:1 against
-  // the card, else mixed toward white just until it does. Keeps the hue recognisable.
+  // A color used as text on the dark cards: itself when it reads at 4.5:1 against
+  // the card, else mixed toward white just until it does. Keeps the hue recognizable.
   const CARD = luminance([0x13, 0x19, 0x24]);
   function readable(hex) {
     const c = rgb(hex);

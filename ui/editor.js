@@ -176,7 +176,7 @@ function configureSection(p,i,kind='shortcuts'){
   },titles[kind]+' · '+p.name+' · Section '+(i+1));
 }
 // The selected placement's panel. Connection, layout and widget-specific actions apply
-// at once. Colours and package settings are a draft that previews on the Edge until
+// at once. Colors and package settings are a draft that previews on the Edge until
 // Save or Discard; selecting another placement or leaving the tab discards it.
 let placementDraft=null;
 function discardDraft(){if(placementDraft){placementDraft=null;clearPreview()}}
@@ -261,7 +261,7 @@ function placementPanel(p,i,s,assign,vertical){
     if(!saved){clearPreview();render()}
   };
   const save=()=>{
-    // The Mac's colour panel may not have reported the last choice yet.
+    // The Mac's color panel may not have reported the last choice yet.
     for(const [key,picker] of Object.entries(pickers))if(last[key]==='custom'&&HEX.test(picker.value))draft.colors[key]=picker.value.toLowerCase();
     const next={};
     if(colors)next.colors=placementOverride(draft.colors,gen);
@@ -271,26 +271,26 @@ function placementPanel(p,i,s,assign,vertical){
   function drawBar(){
     const changed=dirty();bar.classList.toggle('dirty',changed);bar.replaceChildren();
     if(changed)bar.append(el('span','bar-note','Previewing on the Edge · not saved'),button('Discard',()=>{discardDraft();render()}),button('Save',save,'primary'));
-    else if(colors&&placementOverride(s.colors,gen))bar.append(el('span','bar-note','This placement has its own colours.'),button('Use app colours',()=>persist({colors:null})));
-    else bar.append(el('span','bar-note',colors?'Follows the app colours in Appearance. Changes preview on the Edge.':'Changes preview on the Edge.'));
+    else if(colors&&placementOverride(s.colors,gen))bar.append(el('span','bar-note','This placement has its own colors.'),button('Use app colors',()=>persist({colors:null})));
+    else bar.append(el('span','bar-note',colors?'Follows the app colors in Appearance. Changes preview on the Edge.':'Changes preview on the Edge.'));
   }
   if(colors){
     const swatches=(title,key,choices)=>{
       const list=el('div','swatches '+(key==='accent'?'highlight':'text'));
-      list.setAttribute('role','radiogroup');list.setAttribute('aria-label',title+' colour');
+      list.setAttribute('role','radiogroup');list.setAttribute('aria-label',title+' color');
       const pick=value=>{draft.colors[key]=value;update()};
-      for(const [choice,value] of [['App colour',null],...choices]){
+      for(const [choice,value] of [['App color',null],...choices]){
         const b=button('',()=>{last[key]='swatch';pick(value)},'swatch-choice');
         b.setAttribute('role','radio');b.style.setProperty('--swatch',value||gen[key]);
-        b.setAttribute('aria-label',value?choice+' '+value:'App colour '+gen[key]);b.title=b.getAttribute('aria-label');
+        b.setAttribute('aria-label',value?choice+' '+value:'App color '+gen[key]);b.title=b.getAttribute('aria-label');
         if(key==='accent'){if(!value)b.append(el('span','auto','AUTO'))}
         else b.append(el('span','aa','Aa'),el('span','',choice));
         paints.push(()=>b.setAttribute('aria-checked',String((draft.colors[key]||null)===value)));
         list.append(b);
       }
       const own=el('label','swatch-choice custom'),picker=el('input');
-      picker.type='color';picker.setAttribute('aria-label','Custom '+title.toLowerCase()+' colour');
-      // The Mac's colour panel may report a choice with input or only with change.
+      picker.type='color';picker.setAttribute('aria-label','Custom '+title.toLowerCase()+' color');
+      // The Mac's color panel may report a choice with input or only with change.
       picker.onclick=()=>{last[key]='custom'};
       picker.oninput=picker.onchange=()=>{last[key]='custom';if(HEX.test(picker.value))pick(picker.value.toLowerCase())};
       pickers[key]=picker;
@@ -304,7 +304,7 @@ function placementPanel(p,i,s,assign,vertical){
       list.append(own);
       return list;
     };
-    drafted.append(group('Colour',el('span','placement-label','Highlight'),swatches('Highlight','accent',HIGHLIGHTS),el('span','placement-label','Text'),swatches('Text','primary',TEXTS)));
+    drafted.append(group('Color',el('span','placement-label','Highlight'),swatches('Highlight','accent',HIGHLIGHTS),el('span','placement-label','Text'),swatches('Text','primary',TEXTS)));
   }
   if(pkg){
     // This placement's values, and how far they are from the widget's defaults.
@@ -320,7 +320,7 @@ function placementPanel(p,i,s,assign,vertical){
 }
 // The live stage: the dashboard itself, scaled into Pages & layouts, under a click
 // target for each section. It renders a full-screen widget at the Edge's real size, as
-// the display does, and shows a placement's draft colours and settings with it.
+// the display does, and shows a placement's draft colors and settings with it.
 const EDGE=[2560,720];
 let stage=null;
 function liveStage(){
@@ -1307,14 +1307,14 @@ function displayTab(){
   const poll=setInterval(()=>{if(!show.isConnected){clearInterval(poll);return}refresh()},3000);
   cleanupTab=()=>clearInterval(poll);
 }
-// Appearance: the text and highlight colours every placement follows unless it has its
+// Appearance: the text and highlight colors every placement follows unless it has its
 // own, and the placements that do.
 function appearanceTab(){
   main.append(heading('Appearance'));
   const p=general();
   const swatches=(title,key,choices)=>{
     const list=el('div','swatches '+(key==='accent'?'highlight':'text'));
-    list.setAttribute('role','radiogroup');list.setAttribute('aria-label',title+' colour');
+    list.setAttribute('role','radiogroup');list.setAttribute('aria-label',title+' color');
     const current=String(p[key]||'').toLowerCase(),all=[['Default',generalDefaults[key]],...choices];
     const write=value=>updateGeneral({[key]:value}).catch(e=>notice(String(e)));
     for(const [choice,value] of all){
@@ -1327,7 +1327,7 @@ function appearanceTab(){
       list.append(b);
     }
     const own=el('label','swatch-choice custom'),picker=el('input'),mine=!all.some(([,c])=>c.toLowerCase()===current);
-    picker.type='color';picker.value=current||generalDefaults[key];picker.setAttribute('aria-label','Custom '+title.toLowerCase()+' colour');
+    picker.type='color';picker.value=current||generalDefaults[key];picker.setAttribute('aria-label','Custom '+title.toLowerCase()+' color');
     picker.oninput=picker.onchange=()=>{if(HEX.test(picker.value)){write(picker.value.toLowerCase());own.classList.add('checked');own.style.setProperty('--swatch',picker.value)}};
     own.classList.toggle('checked',mine);if(mine)own.style.setProperty('--swatch',current);
     own.append(picker,el('span','',key==='accent'?'+':'Custom'));list.append(own);
@@ -1336,11 +1336,11 @@ function appearanceTab(){
   const scope=()=>el('span','scope-tag','Every placement without its own');
   const highlight=panel('Highlight',swatches('Highlight','accent',HIGHLIGHTS));highlight.querySelector('h2').append(scope());
   const text=panel('Text',swatches('Text','primary',TEXTS));text.querySelector('h2').append(scope());
-  // Placements with their own colours: Edit opens the placement, Reset follows the app again.
+  // Placements with their own colors: Edit opens the placement, Reset follows the app again.
   const own=config.pages.flatMap(pg=>pg.slots.flatMap((slot,i)=>placementOverride(slot.colors)?[{pg,slot,i}]:[]));
-  const overrides=panel('Placements with their own colours');
+  const overrides=panel('Placements with their own colors');
   if(own.length)overrides.querySelector('h2').append(el('span','scope-tag',String(own.length)));
-  else overrides.append(el('p','empty-info','None. Every placement follows these colours. Give one its own in Pages & layouts.'));
+  else overrides.append(el('p','empty-info','None. Every placement follows these colors. Give one its own in Pages & layouts.'));
   for(const {pg,slot,i} of own){
     const line=el('div','service-row'),info=el('div','service-identity'),actions=el('div','service-actions');
     const names={accent:'Highlight',primary:'Text'};
@@ -1348,7 +1348,7 @@ function appearanceTab(){
       el('small','sub',Object.entries(placementOverride(slot.colors)).map(([k,v])=>names[k]+' '+v).join(' · ')));
     const edit=button('Edit',()=>followTarget({tab:'Layouts',page:pg.id,index:i}));
     const reset=button('Reset',()=>change(()=>{const s=config.pages.find(x=>x.id===pg.id)?.slots.find(x=>x.id===slot.id);if(s)delete s.colors}),'quiet');
-    edit.setAttribute('aria-label','Edit '+pg.name+' section '+(i+1));reset.setAttribute('aria-label','Reset colours of '+pg.name+' section '+(i+1));
+    edit.setAttribute('aria-label','Edit '+pg.name+' section '+(i+1));reset.setAttribute('aria-label','Reset colors of '+pg.name+' section '+(i+1));
     actions.append(edit,reset);line.append(tag(slot.kind),info,actions);overrides.append(line);
   }
   const grid=el('div','general-grid'),left=el('div','general-column'),right=el('div','general-column');

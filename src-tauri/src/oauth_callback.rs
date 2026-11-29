@@ -46,7 +46,7 @@ pub fn receive(listener: TcpListener, redirect: &str, state: &str) -> Result<Str
             .query_pairs()
             .find(|(k, _)| k == "code")
             .map(|(_, v)| v.into_owned())
-            .ok_or("Sign-in cancelled.".into());
+            .ok_or("Sign-in canceled.".into());
     }
     Err("Sign-in timed out.".into())
 }

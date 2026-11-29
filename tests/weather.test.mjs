@@ -196,7 +196,7 @@ test('the view tells empty, loading, not found, failure, fresh and stale apart',
   assert.equal(M.keyOf('  Portland,  OR '), 'portland, or');
 });
 
-test('text on and in the highlight stays readable for any placement colour', () => {
+test('text on and in the highlight stays readable for any placement color', () => {
   assert.equal(M.onColor('#f88d4f'), '#0b1019', 'default orange keeps dark text');
   assert.equal(M.onColor('#3a1f6b'), '#ffffff', 'dark purple gets white text');
   assert.equal(M.onColor('bad'), '#0b1019');
@@ -229,8 +229,8 @@ test('the sky follows the condition and the time of day', () => {
   assert.equal(M.sky('storm', true), 'storm');
 });
 
-test('temperatures share one colour scale, and ranges sit on a shared axis', () => {
-  assert.equal(M.tempColor(-30), '#9278ff', 'colder than the scale: its coldest colour');
+test('temperatures share one color scale, and ranges sit on a shared axis', () => {
+  assert.equal(M.tempColor(-30), '#9278ff', 'colder than the scale: its coldest color');
   assert.equal(M.tempColor(40), '#ff5454');
   assert.notEqual(M.tempColor(0), M.tempColor(25));
   assert.equal(M.tempColor(null), '#9aa4b4');

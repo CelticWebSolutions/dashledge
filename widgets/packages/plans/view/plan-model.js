@@ -7,7 +7,7 @@ const LOW = 25, CRITICAL = 10;
 // A reading older than this is called out even if the collector didn't flag it.
 const OLD_READING = 10 * 60000;
 
-/** Whole percent left, so a changing reading can't shift its neighbours with decimals. */
+/** Whole percent left, so a changing reading can't shift its neighbors with decimals. */
 function remaining(w) { return Math.max(0, Math.min(100, Math.round(100 - w.used))); }
 
 /** A window as the view reads it. A window past its reset counts as full until the next reading. */

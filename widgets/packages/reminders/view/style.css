@@ -77,7 +77,7 @@ button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 .rm-icon:active{background:color-mix(in srgb,var(--hi) 30%,transparent)}
 :is(.rm-icon,.rm-new,.rm-button,.rm-check,.rm-choice,.rm-switch,.rm-voice-line,.rm-title-field):focus-visible{outline:calc(3px*var(--s)) solid var(--hi-2);outline-offset:calc(2px*var(--s))}
 
-/* ── List cards, tinted in each list's Reminders colour ──────────────── */
+/* ── List cards, tinted in each list's Reminders color ──────────────── */
 .rm-body{min-height:0;display:flex;flex-direction:column;gap:calc(12px*var(--s));overflow:auto;overscroll-behavior:contain;scrollbar-width:none}
 .rm-body::-webkit-scrollbar{display:none}
 .rm-group{--list:var(--hi);--on-list:var(--on-hi);--list-text:var(--hi-text);display:flex;flex-direction:column;min-height:0;flex:none;border-radius:var(--r);overflow:hidden;
@@ -97,7 +97,7 @@ button{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}
 .rm-row{--list:inherit;display:flex;align-items:flex-start;gap:calc(4px*var(--s));min-height:var(--hit);border-top:1px solid var(--line)}
 .rm-row:first-child{border-top-color:transparent}
 
-/* The check: a ring that fills with the list colour as a tick draws in. */
+/* The check: a ring that fills with the list color as a tick draws in. */
 .rm-check{flex:none;display:grid;place-items:center;width:calc(50px*var(--s));height:calc(50px*var(--s));min-width:var(--hit);min-height:var(--hit);padding:0;border:0;background:none;cursor:pointer}
 .rm-check svg{width:calc(28px*var(--s));height:calc(28px*var(--s));overflow:visible}
 .rm-check circle{fill:transparent;stroke:color-mix(in srgb,var(--list) 80%,var(--ink) 20%);stroke-width:2}

@@ -84,7 +84,7 @@
     return (k === 'clear' || k === 'partly') && isDay === false ? k + '-night' : k;
   }
 
-  // Colour helpers for the Dashledge highlight, which the user (or a placement) picks.
+  // Color helpers for the Dashledge highlight, which the user (or a placement) picks.
   const rgb = hex => {
     const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(hex || '').trim());
     if (!m) return null;
@@ -146,7 +146,7 @@
     return (kind === 'partly' ? 'partly-' : 'clear-') + (isDay === false ? 'night' : 'day');
   }
 
-  // A temperature (°C) as a colour on one scale for every view: icy blue to hot red.
+  // A temperature (°C) as a color on one scale for every view: icy blue to hot red.
   const STOPS = [[-15, [146, 120, 255]], [-5, [110, 170, 255]], [5, [90, 214, 230]], [14, [120, 228, 150]],
     [21, [255, 214, 102]], [28, [255, 150, 70]], [36, [255, 84, 84]]];
   function tempColor(celsius) {

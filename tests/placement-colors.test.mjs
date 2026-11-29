@@ -13,7 +13,7 @@ const {registerFrame, handleMessage} = await import('../ui/package-bridge.js');
 
 const general = {primary: '#edf0e6', accent: '#f88d4f'};
 
-test('two placements of one widget keep their own colours', () => {
+test('two placements of one widget keep their own colors', () => {
   const page = {slots: [{id: 'a', kind: 'cpu', colors: {accent: '#33aaff'}}, {id: 'b', kind: 'cpu'}]};
   assert.deepEqual(placementColors(page.slots[0], general), {primary: '#edf0e6', accent: '#33aaff'});
   assert.deepEqual(placementColors(page.slots[1], general), general);
@@ -26,7 +26,7 @@ test('only real changes are saved as an override', () => {
   assert.equal(placementOverride({primary: 'url(x)'}, general), null);
 });
 
-test('widgets that follow General colours are the ones that can override them', () => {
+test('widgets that follow General colors are the ones that can override them', () => {
   for (const kind of ['cpu', 'gpu', 'memory', 'disk', 'network', 'machine', 'power', 'interfaces', 'volumes', 'clock', 'world', 'focus', 'notes']) assert.ok(followsColors(kind), kind);
   for (const kind of ['spotify', 'applemusic', 'photos', 'markets', 'rundmd', 'googledesk', 'empty']) assert.ok(!followsColors(kind), kind);
   assert.ok(!followsColors('slackmentions', {slack: true}));
@@ -35,7 +35,7 @@ test('widgets that follow General colours are the ones that can override them', 
   assert.ok(!followsColors('emby', {bundled: packageInfo.get('emby')}));
   assert.ok(followsColors('plugin.x', {custom: packageEntry({id: 'plugin.x', title: 'X', tier: 'view', view: {theme: true}})}));
   assert.ok(!followsColors('plugin.y', {custom: packageEntry({id: 'plugin.y', title: 'Y', tier: 'view', view: {}})}));
-  assert.ok(followsColors('plugin.v1', {custom: {id: 'plugin.v1', feed: 'mac'}}), 'single-value widgets use the tile colours');
+  assert.ok(followsColors('plugin.v1', {custom: {id: 'plugin.v1', feed: 'mac'}}), 'single-value widgets use the tile colors');
 });
 
 test('a tile scopes its override and returns to General without one', () => {
@@ -50,7 +50,7 @@ test('a tile scopes its override and returns to General without one', () => {
   assert.ok(!attrs.has('data-colors'));
 });
 
-test('a package view gets its placement colours and live changes', async () => {
+test('a package view gets its placement colors and live changes', async () => {
   const posted = [];
   const frame = new EventTarget();
   frame.contentWindow = {postMessage: message => posted.push(message)};
@@ -66,11 +66,11 @@ test('a placement draft previews on one placement until it is cleared', () => {
   writePreview('slot-a', {colors: {primary: null, accent: '#33AAFF'}});
   assert.deepEqual(readPreview(), {slot: 'slot-a', colors: {accent: '#33aaff'}});
   writePreview('slot-a', {colors: {primary: '#edf0e6', accent: null}});
-  assert.deepEqual(readPreview(), {slot: 'slot-a', colors: {primary: '#edf0e6'}}, 'a preview shows even a General colour');
+  assert.deepEqual(readPreview(), {slot: 'slot-a', colors: {primary: '#edf0e6'}}, 'a preview shows even a General color');
   writePreview('slot-a', {colors: {primary: null, accent: null}});
   assert.deepEqual(readPreview(), {slot: 'slot-a', colors: null}, 'following General previews no override');
   writePreview('slot-b', {colors: null, packageSettings: {metric: 'memory', trace: false}});
-  assert.deepEqual(readPreview(), {slot: 'slot-b', colors: null, packageSettings: {metric: 'memory', trace: false}}, 'settings preview with the colours');
+  assert.deepEqual(readPreview(), {slot: 'slot-b', colors: null, packageSettings: {metric: 'memory', trace: false}}, 'settings preview with the colors');
   assert.equal(readPreview(JSON.stringify({slot: 'slot-b', colors: {}, packageSettings: [1], at: Date.now()})).packageSettings, undefined, 'settings must be an object');
   const stale = JSON.stringify({slot: 'slot-a', colors: {accent: '#33aaff'}, at: Date.now() - 11 * 60 * 1000});
   assert.equal(readPreview(stale), null, 'an abandoned preview expires');
@@ -80,7 +80,7 @@ test('a placement draft previews on one placement until it is cleared', () => {
   assert.equal(readPreview(), null);
 });
 
-test('the curated palettes are valid colours with names', () => {
+test('the curated palettes are valid colors with names', () => {
   for (const [name, value] of [...HIGHLIGHTS, ...TEXTS]) {
     assert.ok(name && /^#[0-9a-f]{6}$/.test(value), name);
     assert.deepEqual(placementOverride({accent: value}, general), value === general.accent ? null : {accent: value});

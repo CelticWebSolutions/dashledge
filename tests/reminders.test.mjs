@@ -109,7 +109,7 @@ test('the hero dial counts today and names what is next', () => {
   assert.equal(M.relative(item('a', 'x'), now), null);
 });
 
-test('text on a filled colour picks whichever of near-black and white contrasts more', () => {
+test('text on a filled color picks whichever of near-black and white contrasts more', () => {
   assert.equal(M.onColor('#f88d4f'), '#120c08', 'default orange highlight');
   assert.equal(M.onColor('#ffd60a'), '#120c08', 'yellow');
   assert.equal(M.onColor('#5ac8fa'), '#120c08', 'light blue');
@@ -118,10 +118,10 @@ test('text on a filled colour picks whichever of near-black and white contrasts 
   assert.equal(M.onColor('#5e5ce6'), '#ffffff', 'Reminders indigo');
   assert.equal(M.onColor('#a2845e'), '#120c08', 'Reminders brown');
   assert.equal(M.onColor('#000'), '#ffffff');
-  assert.equal(M.onColor('not a colour'), '#120c08', 'falls back to the dark default');
+  assert.equal(M.onColor('not a color'), '#120c08', 'falls back to the dark default');
 });
 
-test('a dark colour used as text is lifted toward white until it reads on the cards', () => {
+test('a dark color used as text is lifted toward white until it reads on the cards', () => {
   assert.equal(M.readable('#f88d4f'), '#f88d4f', 'already readable: unchanged');
   assert.equal(M.readable('#30d158'), '#30d158');
   const lifted = M.readable('#3a1f6b');

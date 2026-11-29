@@ -34,7 +34,7 @@ export function packageState(entry) {
     // 'native' when the widget fills the display at its real size; 'reference' in a
     // split page's 1920 × 540 canvas.
     viewport: entry.native ? 'native' : 'reference',
-    // General colours, or this placement's own when it overrides them.
+    // General colors, or this placement's own when it overrides them.
     theme: {mode: 'dark', ...placementColors({colors: entry.colors}, prefs)},
     // The capabilities the manifest declares, and this placement's settings.
     permissions: [...(entry.permissions || [])],

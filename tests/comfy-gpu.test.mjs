@@ -68,7 +68,7 @@ test('ComfyUI hardware cards identify Radeon and Arc, including ROCm CUDA aliase
   }
 });
 
-test('Apple GPUs are labelled and a worker without telemetry says how to add it', async()=>{
+test('Apple GPUs are labeled and a worker without telemetry says how to add it', async()=>{
   const {window,card}=await mount();
   const readings=card.children[1].children[1];
   const [,,,gpu,,note]=readings.children;

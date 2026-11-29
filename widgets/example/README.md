@@ -17,7 +17,7 @@ This file is the reference for the manifest and the APIs. For a step-by-step wal
 
 Compress the files into a ZIP with `widget.json` at the top level, or in a single folder. To update an installed widget, keep its `id`; its placements stay.
 
-**Limits:** 8 MiB per package, 4 MiB per file, 256 files. Allowed file types: HTML, JS, CSS, JSON, images, fonts, text, licence and TypeScript source files. Dashledge runs only `.js`. No links or hidden files.
+**Limits:** 8 MiB per package, 4 MiB per file, 256 files. Allowed file types: HTML, JS, CSS, JSON, images, fonts, text, license and TypeScript source files. Dashledge runs only `.js`. No links or hidden files.
 
 ## Where the data comes from
 
@@ -61,7 +61,7 @@ Every view runs isolated. It can't reach the network, other widgets, Dashledge's
 - **`version`** is yours to choose. Use `major.minor.patch` if you plan to publish to the Marketplace, which requires it.
 - **`minAppVersion`** (optional) is the oldest Dashledge that can run the widget, such as `0.9.0`. Dashledge refuses to install it on an older app, with a message to update. Versions of Dashledge from before this field existed refuse the package with an "unknown field" message.
 - **`homepage`** (optional, https) and **`license`** (optional, such as `MIT`) appear on the install sheet.
-- **`view.theme`**: `true` when your view follows Dashledge's text and highlight colours (`state.theme`, also the CSS variables `--text` and `--accent`). Pages & layouts then lets each placement choose its own colours, and your view receives them in the same theme.
+- **`view.theme`**: `true` when your view follows Dashledge's text and highlight colors (`state.theme`, also the CSS variables `--text` and `--accent`). Pages & layouts then lets each placement choose its own colors, and your view receives them in the same theme.
 - **`view.viewport`**: `native` renders at the Edge's real size (2560 × 720) when the widget fills a page; `reference` uses the scaled 1920 × 540 canvas. Size type with `clamp()` and viewport units so the widget reads well in a narrow tile too.
 - **`sources`** asks for connections. `test` lists routes the Test button reads. Each must answer 2xx with JSON, so pick routes the server refuses without a valid credential. Omit `sources` for a widget that needs no connection, like this example. `auth` says how Dashledge sends the saved credential to the connection, and only to it:
 
@@ -102,7 +102,7 @@ Every view runs isolated. It can't reach the network, other widgets, Dashledge's
   | --- | --- | --- |
   | `intro` | A sentence or two at the top: what connecting gives the user | 300 characters |
   | `steps` | Numbered steps: where to find the address and the credential | 6 steps of 240 |
-  | `link` | `{"label", "url"}`: one https page the form opens in the browser, labelled with its host | label 60 |
+  | `link` | `{"label", "url"}`: one https page the form opens in the browser, labeled with its host | label 60 |
   | `address`, `username` | `{"label", "placeholder", "hint"}`, the hint a line under the field | 40, 120, 240 |
   | `credential` | The same, plus `"optional": true` when the server works without one. Otherwise a new connection needs it. | 40, 120, 240 |
   | `name` | The same texts, or `false` to leave the connection's name out. Left blank, the name comes from `displayName.serverField` or the host. | 40, 120, 240 |
@@ -127,7 +127,7 @@ Dashledge injects this into every package view.
 
 ```js
 Dashledge.subscribe(state => {
-  // state.theme.primary and state.theme.accent follow the user's colours.
+  // state.theme.primary and state.theme.accent follow the user's colors.
   // They are also set as the CSS variables --text and --accent.
 });
 Dashledge.onData(({rev, data, error}) => {

@@ -16,7 +16,7 @@ The rail and Usage are sized in px on the 1920 × 540 reference canvas, as `calc
 
 ## Look
 
-- Colours follow the website's dark palette: page `#1b1a19`, cards `#262624`, hairlines `#3a3936`, clay `#e3936f` for accents, green, amber and red for remaining capacity.
+- Colors follow the website's dark palette: page `#1b1a19`, cards `#262624`, hairlines `#3a3936`, clay `#e3936f` for accents, green, amber and red for remaining capacity.
 - Titles and large figures use the serif (`Source Serif 4`, falling back to Iowan Old Style) with lining, tabular digits. Section labels are uppercase and tracked.
 - Range and measure choices are segmented controls, as on Ember's own Usage page.
 - The rail is a flat list. The chosen row sits on a raised fill with a clay icon, with no gradients or side stripes.

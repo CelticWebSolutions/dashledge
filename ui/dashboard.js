@@ -86,7 +86,7 @@ function saveSection(tile,kind,properties){
   target.slots[i]={...assignWidget(latest,kind,tile.slot),...properties};
   save(latest);mount();
 }
-// A placement draft from the settings window (colours and package settings), shown on
+// A placement draft from the settings window (colors and package settings), shown on
 // one placement until it's saved or discarded. `shown(slot)` is the slot as the tile
 // should draw it.
 let placementPreview=readPreview();
@@ -124,7 +124,7 @@ function openPackageSettings(t,custom){
 }
 function renderTile(t){
   const {slot:s,box}=t,kind=s.kind,custom=config.plugins.find(p=>p.id===kind);
-  // A placement's own colours override General on this tile only.
+  // A placement's own colors override General on this tile only.
   const colors=shown(s).colors;
   applyTileColors(box,{colors});
   const title=titles[kind]||custom?.title||'Missing plugin';box.style.setProperty('--accent',colors?.accent||custom?.accent||'var(--highlight)');
