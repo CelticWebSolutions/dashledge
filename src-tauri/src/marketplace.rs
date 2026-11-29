@@ -547,6 +547,14 @@ pub fn marketplace_installed(window: tauri::WebviewWindow, app: tauri::AppHandle
     Ok(load(&data_dir(&app)?).installed.into_keys().collect())
 }
 
+/// Whether updates that ask for nothing new install on their own, for the Updates panel.
+/// Reads only this Mac's record; nothing is fetched.
+#[tauri::command]
+pub fn marketplace_auto_update(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<bool, String> {
+    package_store::settings_only(&window)?;
+    Ok(load(&data_dir(&app)?).auto_update)
+}
+
 #[tauri::command]
 pub fn marketplace_set_auto_update(window: tauri::WebviewWindow, app: tauri::AppHandle, on: bool) -> Result<(), String> {
     package_store::settings_only(&window)?;
