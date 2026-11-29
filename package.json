@@ -3,9 +3,11 @@
   "version": "0.15.1",
   "private": true,
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
     "dev": "tauri dev",
     "build": "tauri build",
-    "test": "node --no-experimental-webstorage --test tests/*.test.mjs && cargo test --manifest-path src-tauri/Cargo.toml --workspace"
+    "test": "node --no-experimental-webstorage --test tests/*.test.mjs && cargo test --manifest-path src-tauri/Cargo.toml --workspace",
+    "check:rules": "node scripts/check-rules.mjs --base origin/main"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

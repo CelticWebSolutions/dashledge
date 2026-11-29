@@ -8,14 +8,19 @@ Thanks for helping. Bug fixes, widget improvements and docs are all welcome.
 ## Make a change
 
 1. Fork `dgruhin-hrizn/dashledge` and create a branch from the latest `main`.
-2. Install with `npm ci` and run the app with `npm run dev`.
-3. Make one change per pull request. Follow [`AGENTS.md`](AGENTS.md) for widget design, settings and package rules, and [`docs/widget-packages.md`](docs/widget-packages.md) if you touch how packages load.
+2. Install with `npm ci` and run the app with `npm run dev`. `npm ci` also turns on the Git hooks in `.githooks/`. They run the quick tests and the rules check at each commit, and `npm test` before a push that changes Rust.
+3. Make one change per pull request. Follow [`AGENTS.md`](AGENTS.md) for widget design, settings, package rules and the security rules in **Rules for widgets, plugins and the host**, and [`docs/widget-packages.md`](docs/widget-packages.md) if you touch how packages load.
 4. Run `npm test`. It runs the JavaScript and Rust tests.
 5. Open a pull request into `main` and fill in the template.
 
 ## Pull requests
 
-A check runs on every pull request. It reports **PR title, summary and type**, labels the PR, and leaves a comment that lists anything to fix. Edit the title or description and the check runs again. Nothing merges until the check passes and the maintainer approves.
+Two checks run on every pull request:
+
+- **PR title, summary and type** labels the PR and leaves a comment that lists anything to fix. Edit the title or description and it runs again.
+- **Tests and rules** runs `npm test` on macOS. It also runs `scripts/check-rules.mjs` on the lines your PR adds or removes, checking them against the security rules in `AGENTS.md`. Run it yourself with `npm run check:rules`. A finding names its rule and how to fix it. If the code is right as it is, add `// rules-allow: <rule> <reason>` on the line, or a `Rules-Allow: <rule> <reason>` trailer in a commit message.
+
+Nothing merges until both pass and the maintainer approves.
 
 ### Title
 

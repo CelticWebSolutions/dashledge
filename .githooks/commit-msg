@@ -1,0 +1,5 @@
+#!/bin/sh
+# The rules check (AGENTS.md → Rules for widgets, plugins and the host) on the staged
+# change. It runs here, not in pre-commit, so a `Rules-Allow: <rule> <reason>` trailer
+# in this commit's message counts.
+exec node scripts/check-rules.mjs --staged --message "$1"

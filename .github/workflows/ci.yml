@@ -1,0 +1,60 @@
+name: Tests and rules
+
+# Runs the PR's own code with a read-only token. A fork's pull request waits for the
+# maintainer to allow workflows (CONTRIBUTING.md → Review), and this workflow has no
+# secrets and no write access. The title check lives in pr-check.yml.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    name: Rules check
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # The lines this PR adds or removes, against AGENTS.md → Rules for widgets,
+      # plugins and the host. Trailers in the PR's commits count.
+      - run: node scripts/check-rules.mjs --base origin/${{ github.base_ref }}
+
+  tests:
+    name: Tests (macOS)
+    # spotify_spectrum.m uses macOS 26 API behind @available: it needs the macOS 26 SDK.
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      # The Marketplace registry builds this checker from main: keep it building.
+      - run: cargo build --locked --manifest-path src-tauri/package-core/Cargo.toml --bin dashledge-package
