@@ -242,6 +242,8 @@ Set `sources.auth` to how the server expects its credential:
 | A sign-in form, then a token | `{"login": {…, "body": "json", "session": {"token": "/access", "format": "Bearer {token}"}}}` | Dispatcharr |
 | Nothing | `"none"` | A server on your LAN without auth, public APIs |
 
+Every request Dashledge makes to a connection names it as `User-Agent: Dashledge/<version>`, such as `Dashledge/0.12.1`. Some servers refuse requests without one: CrowdSec's Local API refuses a machine's sign-in. A connector may send its own `User-Agent` instead.
+
 For sign-in forms, Dashledge signs in when it first needs to and keeps the session in memory. If the server answers 401 or 403 later, it signs in once more. Test always signs in fresh. The connection form asks for a username on its own when the auth sends one: `basic`, or `{user}` in a header format or sign-in form.
 
 **Tell the user how to connect.** The connection form shows only what your auth uses: no credential field for `"none"`, a username only when the auth sends one. `sources.setup` writes the rest:
