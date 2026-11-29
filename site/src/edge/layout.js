@@ -11,6 +11,5 @@ export const base = {
   plugins: [],
   pages: [
     page('system', 'System', 'Five', [slot('s-cpu', 'cpu'), slot('s-gpu', 'gpu'), slot('s-mem', 'memory'), slot('s-disk', 'disk'), slot('s-net', 'network')], 20),
-    page('everyday', 'Everyday', 'Four', [slot('s-clock', 'clock'), slot('s-focus', 'focus'), slot('s-world', 'world'), slot('s-mac', 'machine')], 80),
   ],
 };

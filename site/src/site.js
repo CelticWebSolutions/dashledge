@@ -1,7 +1,11 @@
-import {seed, layout} from '/edge/host.js';
+import {seed, layout, setColors, colors, defaultColors} from '/edge/host.js';
+import {HIGHLIGHTS, TEXTS} from '/app/placement-colors.js';
 import packages from '/edge/packages.js';
 
 const $ = s => document.querySelector(s);
+const masthead = $('.masthead');
+const onScroll = () => masthead.classList.toggle('scrolled', scrollY > 8);
+addEventListener('scroll', onScroll, {passive: true}); onScroll();
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 
@@ -61,6 +65,7 @@ export function go(id) {
   localStorage.setItem('edge.current', id);
   // The dashboard frame gets a storage event for this and switches pages.
   markCurrent();
+  markNote();
 }
 // The dashboard changes pages itself on a swipe: follow it.
 addEventListener('storage', e => { if (e.key === 'edge.current') markCurrent(); });
@@ -112,7 +117,6 @@ const rows = [
   ['proxmox', 'Proxmox', 'Cluster nodes, virtual machines and guest GPU telemetry.', icon('proxmox')],
   ['comfy', 'ComfyUI', 'Render queues, worker load and your newest images as they finish.', icon('comfy')],
   ['emby', 'Emby & Jellyfin', 'Who’s watching what, at what bitrate, on which screen.', icon('emby')],
-  ['everyday', 'Everyday tools', 'World clocks, a focus timer, a scratchpad and a readout of this Mac.', '/app/widget-icons/clock.svg'],
 ];
 const index = $('#cards');
 for (const [page, title, text, src] of rows) {
@@ -125,7 +129,7 @@ for (const [page, title, text, src] of rows) {
   b.onclick = () => { go(page); $('#live').scrollIntoView({behavior: reduced ? 'auto' : 'smooth', block: 'center'}); };
   li.append(b); index.append(li);
 }
-$('#also').textContent = 'Apple Music, Slack, Apple Photos, Run-DMD, Ember, a JSON widget for your own endpoint, and whatever people build next.';
+$('#also').textContent = 'Apple Music, Slack, Apple Photos, world clocks, a focus timer, Run-DMD, Ember, a JSON widget for your own endpoint, and whatever people build next.';
 
 // ── Layout presets: light up one section after another ───────────────────────
 const cells = [...document.querySelectorAll('.preset i')];
@@ -140,3 +144,95 @@ if (!reduced) {
     n++;
   }, 1100);
 }
+
+// ── Make it yours: the Appearance colours, as Settings sets them in the app ────
+// Pages whose widgets follow Appearance; the rest keep their own palette (album art, brands).
+const followers = ['system', 'studio', 'weather', 'omlx', 'proxmox', 'today'];
+const accents = [['Ember', defaultColors.accent], ...HIGHLIGHTS];
+const texts = [['Paper', defaultColors.primary], ...TEXTS];
+const note = $('#tint-note');
+const pageName = id => layout.pages.find(p => p.id === id)?.name || id;
+
+function swatches(box, list, key, label) {
+  for (const [name, hex] of list) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'swatch'; b.role = 'radio';
+    b.dataset.hex = hex; b.title = name;
+    b.setAttribute('aria-label', `${label}: ${name}`);
+    b.style.setProperty('--c', hex);
+    if (key === 'primary') b.textContent = 'Aa';
+    b.onclick = () => {
+      boot();
+      // On a page with its own palette, show the change where it lands.
+      if (!followers.includes(current())) go('system');
+      setColors({[key]: hex});
+      markColors();
+    };
+    box.append(b);
+  }
+}
+swatches($('#accents'), accents, 'accent', 'Highlight');
+swatches($('#texts'), texts, 'primary', 'Text');
+
+function markColors() {
+  const now = colors();
+  for (const b of document.querySelectorAll('#accents .swatch')) b.setAttribute('aria-checked', b.dataset.hex === now.accent);
+  for (const b of document.querySelectorAll('#texts .swatch')) b.setAttribute('aria-checked', b.dataset.hex === now.primary);
+  $('#tint').style.setProperty('--pick', now.accent);
+}
+function markNote() {
+  const id = current();
+  if (followers.includes(id) || !id) {
+    note.textContent = 'Pick a highlight and a text colour. Every widget that follows your colours changes as you tap.';
+    return;
+  }
+  note.replaceChildren(`${pageName(id)} keeps its own palette, the way it does in the app. These follow yours: `);
+  followers.filter(f => f !== 'studio').forEach((f, i, all) => {
+    const a = document.createElement('button');
+    a.type = 'button'; a.className = 'inline'; a.textContent = pageName(f);
+    a.onclick = () => go(f);
+    note.append(a, i < all.length - 1 ? ', ' : '.');
+  });
+}
+markColors(); markNote();
+addEventListener('storage', e => { if (e.key === 'edge.current') markNote(); });
+setInterval(markNote, 1200);
+
+// ── The Marketplace: what's listed today, read from the registry when the site was built ──
+const shelf = $('#listings'), feature = $('#feature-shots');
+fetch('/marketplace/listings.json').then(r => r.ok ? r.json() : []).then(listings => {
+  for (const l of listings) {
+    const li = document.createElement('li');
+    li.className = 'listing';
+    li.innerHTML = `<a><span class="l-ico"></span><span class="l-text"><span class="l-head"><b></b><span class="badge"></span></span><span class="l-sum"></span><span class="l-meta"></span></span></a>`;
+    const a = li.querySelector('a');
+    a.href = l.homepage;
+    if (l.icon) { const img = document.createElement('img'); img.src = '/marketplace/' + l.icon; img.alt = ''; li.querySelector('.l-ico').append(img); }
+    li.querySelector('b').textContent = l.title;
+    const badge = li.querySelector('.badge');
+    badge.textContent = l.firstParty ? 'by Dashledge' : 'by ' + l.publisher;
+    badge.classList.toggle('first', l.firstParty);
+    li.querySelector('.l-sum').textContent = l.summary;
+    li.querySelector('.l-meta').textContent = [l.category, 'v' + l.version].filter(Boolean).join(' · ');
+    shelf.append(li);
+  }
+  // The featured plugin: its own Edge screenshots, one after another.
+  const star = listings.find(l => l.screenshots?.some(s => /\.(jpe?g|png)$/.test(s)));
+  if (!star) { $('.feature')?.remove(); return; }
+  const wide = star.screenshots.filter(s => !/tile/.test(s));
+  for (const [i, shot] of wide.entries()) {
+    const img = document.createElement('img');
+    img.src = '/marketplace/' + shot; img.alt = `${star.title} on the Edge`; img.loading = 'lazy';
+    if (i === 0) img.className = 'on';
+    feature.append(img);
+  }
+  $('#feature-name').textContent = star.title;
+  $('#feature-by').textContent = star.firstParty ? 'by Dashledge' : 'by ' + star.publisher;
+  $('#feature-sum').textContent = star.summary;
+  $('#feature-link').href = star.homepage;
+  const shots = [...feature.children];
+  if (shots.length > 1 && !reduced) {
+    let n = 0;
+    setInterval(() => { shots[n].classList.remove('on'); n = (n + 1) % shots.length; shots[n].classList.add('on'); }, 4200);
+  }
+}).catch(() => $('.market')?.remove());
