@@ -327,7 +327,16 @@ fn queue(tx: &SyncSender<Job>, job: Job) -> bool {
     }
 }
 
-/// Queues a line for the speaker thread, so callers never wait on synthesis.
+/// Queue a job from Dashledge's own reminder loop, waiting for room: a widget filling the
+/// queue must not cost the user an alert. Widgets can't reach this path.
+fn send_waiting(job: Job) {
+    if let Some(tx) = SPEAKER.get() {
+        let _ = tx.send(job);
+    }
+}
+
+/// Queues a line for the speaker thread, so callers never wait on synthesis. False when
+/// the queue is full.
 fn say(text: &str, voice: &Voice) -> bool {
     send(Job::Say(text.to_string(), voice.clone(), stops()))
 }
@@ -416,6 +425,8 @@ fn run() {
         // Make the audio for alerts due in the next two minutes, so they play on time.
         if !voice.muted && crate::kokoro::ready() && !voice.quiet_at(local_minute()) {
             for (key, _, text) in alerts(&items, voice.lead, now + AHEAD, AHEAD) {
+                // Refused when the queue is full; the next pass asks again, and an alert that
+                // isn't ready by its time is said directly.
                 if !said.contains(&key) {
                     send(Job::Prepare(key, text, voice.clone()));
                 }
@@ -439,11 +450,11 @@ fn run() {
         if !held.is_empty() {
             let open: Vec<String> = held.drain(..).filter(|(id, _)| items.iter().any(|item| &item.id == id)).map(|(_, title)| title).collect();
             if let Some(summary) = held_summary(&open) {
-                say(&summary, &voice);
+                send_waiting(Job::Say(summary, voice.clone(), stops()));
             }
         }
         for (key, _, text) in fresh {
-            send(Job::Play(key, text, voice.clone(), stops()));
+            send_waiting(Job::Play(key, text, voice.clone(), stops()));
         }
     }
 }
@@ -579,6 +590,17 @@ mod tests {
         assert!(queued[0].stopped() && queued[1].stopped(), "lines queued before Stop stay silent");
         assert!(!queued[2].stopped(), "preparing audio isn't playing it");
         assert!(!after.stopped(), "a line after Stop still plays");
+    }
+
+    #[test]
+    fn a_full_queue_still_takes_a_due_alert() {
+        let (tx, rx) = sync_channel::<Job>(QUEUE);
+        while queue(&tx, Job::Prepare("k".into(), "ahead".into(), Voice::default())) {}
+        // The reminder loop waits for room instead of losing the alert.
+        let sender = std::thread::spawn(move || tx.send(Job::Play("due".into(), "Now".into(), Voice::default(), stops())).is_ok());
+        let drained: Vec<Job> = (0..=QUEUE).map(|_| rx.recv().unwrap()).collect();
+        assert!(sender.join().unwrap());
+        assert!(matches!(drained.last(), Some(Job::Play(key, ..)) if key == "due"));
     }
 
     #[test]
