@@ -2,6 +2,16 @@
 
 Install dependencies with `npm ci`. Run the app in development with `npm run dev`. Run `npm test` for the JavaScript and Rust tests before opening a pull request.
 
+# Pull requests
+
+Every pull request follows [`CONTRIBUTING.md`](CONTRIBUTING.md) → Pull requests, and the **PR title, summary and type** check (`.github/workflows/pr-check.yml`, rules in `.github/scripts/check-pr.mjs`) enforces it:
+
+- Title `type(scope): what changes`, where the type is one of `feat`, `fix`, `docs`, `refactor`, `perf`, `test` or `chore`. Add `!` for a breaking change.
+- The body follows `.github/pull_request_template.md`. It has a real Summary and How it was tested, and exactly one box ticked under Type, matching the title.
+- The check sets the `type: …` label and `breaking change`. Don't set those labels by hand: the check replaces them.
+
+`main` is protected. Every change goes through a pull request that needs a passing check and the code owner's approval (`.github/CODEOWNERS`). The maintainer merges their own PRs with the admin bypass (`gh pr merge --admin`), and only when they ask.
+
 # Widget development
 
 For each new widget or update to an existing widget, create a dedicated branch and Git worktree from the latest `origin/main`. Implement and test that widget in its worktree, then push the branch and open one pull request targeting `main`.
