@@ -270,34 +270,53 @@ mod mac {
     }
 
     /// Every HID interface of the Edge's touch controller.
-    unsafe fn touch_devices() -> Vec<Ref> {
-        let matching = IOServiceMatching(c"IOHIDDevice".as_ptr());
+    /// Visit each IOKit service of `class`, filtered to the Edge's vendor and product
+    /// when `edge_only`. Every service object is released after `visit`.
+    unsafe fn each_service(class: &std::ffi::CStr, edge_only: bool, mut visit: impl FnMut(u32)) {
+        let matching = IOServiceMatching(class.as_ptr());
         if matching.is_null() {
-            return vec![];
+            return;
         }
-        let (vk, vv) = (CFString::new("VendorID"), CFNumber::from(TOUCH_VENDOR_ID));
-        let (pk, pv) = (CFString::new("ProductID"), CFNumber::from(TOUCH_PRODUCT_ID));
-        CFDictionarySetValue(matching, vk.as_concrete_TypeRef() as Ref, vv.as_concrete_TypeRef() as Ref);
-        CFDictionarySetValue(matching, pk.as_concrete_TypeRef() as Ref, pv.as_concrete_TypeRef() as Ref);
+        if edge_only {
+            let (vk, vv) = (CFString::new("VendorID"), CFNumber::from(TOUCH_VENDOR_ID));
+            let (pk, pv) = (CFString::new("ProductID"), CFNumber::from(TOUCH_PRODUCT_ID));
+            CFDictionarySetValue(matching, vk.as_concrete_TypeRef() as Ref, vv.as_concrete_TypeRef() as Ref);
+            CFDictionarySetValue(matching, pk.as_concrete_TypeRef() as Ref, pv.as_concrete_TypeRef() as Ref);
+        }
         let mut iter = 0u32;
         // Takes ownership of `matching`.
         if IOServiceGetMatchingServices(0, matching, &mut iter) != 0 {
-            return vec![];
+            return;
         }
-        let mut out = vec![];
         loop {
             let service = IOIteratorNext(iter);
             if service == 0 {
                 break;
             }
+            visit(service);
+            IOObjectRelease(service);
+        }
+        IOObjectRelease(iter);
+    }
+
+    /// The Edge's HID interfaces, opened as devices. The caller releases each one.
+    unsafe fn touch_devices() -> Vec<Ref> {
+        let mut out = vec![];
+        each_service(c"IOHIDDevice", true, |service| {
             let dev = IOHIDDeviceCreate(std::ptr::null_mut(), service);
             if !dev.is_null() {
                 out.push(dev);
             }
-            IOObjectRelease(service);
-        }
-        IOObjectRelease(iter);
+        });
         out
+    }
+
+    /// How many HID interfaces the Edge has, without creating a device for each: the
+    /// presence checks run every few seconds, so they must not leave objects behind.
+    unsafe fn touch_interface_count() -> usize {
+        let mut count = 0;
+        each_service(c"IOHIDDevice", true, |_| count += 1);
+        count
     }
 
     /// An integer property of a HID device (e.g. "PrimaryUsagePage").
@@ -407,7 +426,7 @@ mod mac {
                         super::TouchStatus::Failed(format!("{:#x}", last.iter().flatten().find(|r| **r != 0).unwrap_or(&0)))
                     });
                     for _ in 0..20 { if !active(){break;} std::thread::sleep(Duration::from_millis(150)); }
-                    if touch_devices().len() != devices.len() {
+                    if touch_interface_count() != devices.len() {
                         break; // unplugged while waiting; start over
                     }
                 }
@@ -435,7 +454,7 @@ mod mac {
                             }
                         }
                         ticks += 1;
-                        if ticks % 375 == 0 && touch_devices().is_empty() {
+                        if ticks % 375 == 0 && touch_interface_count() == 0 {
                             crate::log("touch: Edge touchscreen unplugged; waiting for it to come back");
                             break;
                         }
@@ -452,6 +471,23 @@ mod mac {
                 *tracker = Tracker::default();
             }
         });
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn counting_services_visits_each_one_without_creating_devices() {
+            // Every Mac has one platform expert; the Edge needn't be plugged in.
+            let mut count = 0;
+            unsafe { super::each_service(c"IOPlatformExpertDevice", false, |service| { assert_ne!(service, 0); count += 1 }) };
+            assert_eq!(count, 1);
+            // Without an Edge attached both agree, and the count creates nothing to release.
+            let devices = unsafe { super::touch_devices() };
+            assert_eq!(unsafe { super::touch_interface_count() }, devices.len());
+            for dev in devices {
+                unsafe { super::CFRelease(dev) };
+            }
+        }
     }
 }
 
