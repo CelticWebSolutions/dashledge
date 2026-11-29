@@ -7,7 +7,7 @@ import {renderGoogle} from './google-desk.js';
 import {renderAppleMusic} from './apple-music.js';
 import {renderSpotify} from './spotify.js';
 import {mountDmd} from './rundmd/player.js';
-import {appendPage,assignWidget,pickWidget} from './page-actions.js';
+import {appendPage,assignWidget,pickWidget,slotsNeedingFix} from './page-actions.js';
 import {general,loadGeneral,onGeneral} from './general.js';
 import {instrumentKinds,renderInstrument} from './instruments.js';
 import {mountOriginal,mountPackage,widgetSources} from './original-widgets.js';
@@ -241,10 +241,28 @@ function mount(){
   for(const key of feeds.keys())if(!usedFeeds.has(key))feeds.delete(key);
 }
 function switchPage(next){activate(next);mount();if($('#picker').open)$('#picker').close()}
-function openPages(){if($('#picker').open)return;conceal(mountedPages.get(page.id)?.grid);const l=$('#page-list');l.replaceChildren(...config.pages.map(p=>button(p.name,()=>switchPage(p),page.id===p.id?'selected':'')));$('#picker').showModal()};
+// A bundled widget whose manifest asks for a connection shows nothing until it has one.
+const bundledNeedsSource=slot=>!!packageInfo.get(slot.kind)?.sources&&!widgetSources(slot.kind,slot.source,config.sources).length;
+function openPages(){
+  if($('#picker').open)return;conceal(mountedPages.get(page.id)?.grid);
+  $('#page-list').replaceChildren(...config.pages.map(p=>{
+    const b=button('',()=>switchPage(p),page.id===p.id?'selected':''),fixes=slotsNeedingFix(config,p,bundledNeedsSource);
+    b.append(el('span','',p.name));
+    if(fixes){
+      const badge=el('span','page-needs',String(fixes));badge.setAttribute('aria-hidden','true');b.append(badge);
+      b.setAttribute('aria-label',p.name+', '+fixes+(fixes===1?' tile needs':' tiles need')+' a fix');
+    }
+    return b;
+  }));
+  const here=slotsNeedingFix(config,page,bundledNeedsSource);
+  $('#picker-note').textContent=here?page.name+' has '+here+(here===1?' tile that needs':' tiles that need')+' a fix. Tap the tile to fix it.':'';
+  $('#picker-settings').textContent='Edit '+page.name+' on Mac';
+  $('#picker').showModal();
+}
 $('#add-page').onclick=()=>{const latest=state();const added=appendPage(latest);save(latest);switchPage(added)};
 $('#widget-pages').onclick=openPages;
-$('#picker-settings').onclick=()=>invoke('open_settings');
+// Opens Pages & layouts on the Mac at the page the Edge is showing.
+$('#picker-settings').onclick=()=>{$('#picker').close();openSettingsAt({tab:'Layouts',page:page.id}).catch(()=>{})};
 $('#dismiss').onclick=()=>$('#picker').close();
 window.addEventListener('edgepageswipe',({detail:step})=>{
   if(document.querySelector('dialog[open]')||config.pages.length<2)return;
