@@ -16,7 +16,7 @@ const series = (names, max = 2) => names.length <= max ? names.join(' and ') : n
 // until known. A widget that needs a connection is listed only once it's on a page, so
 // a fresh install with nothing placed needs nothing.
 export function needsYou(config, {stateOf, titleOf = kind => kind, bundledNeedsSource = () => false,
-  access = null, display = null, directTouch = true} = {}) {
+  access = null, display = null, directTouch = true, dockLock = false} = {}) {
   const items = [], listed = new Set();
   const placed = kind => placements(config, kind);
   const widget = (kind, state) => {
@@ -57,7 +57,8 @@ export function needsYou(config, {stateOf, titleOf = kind => kind, bundledNeedsS
   const touching = !!display?.enabled && directTouch;
   for (const item of access ? MAC_ACCESS : []) {
     if (accessValue(access, item.key) !== 'denied') continue;
-    const users = item.kinds ? item.kinds.filter(kind => placed(kind).length) : (touching ? ['touch'] : []);
+    const users = item.kinds ? item.kinds.filter(kind => placed(kind).length)
+      : item.feature === 'dockLock' ? (dockLock ? ['dockLock'] : []) : (touching ? ['touch'] : []);
     if (!users.length) continue;
     items.push({id: 'access:' + item.key, why: 'Mac access', title: item.title + ' is off in macOS',
       detail: item.use + ' can’t work until you allow it in Privacy & Security.', action: {label: 'Open System Settings', privacy: item.pane}});

@@ -18,6 +18,7 @@ import {icon} from './admin-icons.js';
 import {renderMarketplace,submissionFields} from './marketplace.js';
 import {widgetState,widgetTrust,NEEDS_YOU,ATTENTION} from './widget-state.js';
 import {serverGroups,serverHealth,MAC_ACCESS,accessState,accessValue} from './connections-view.js';
+import {dockLockView,DOCK_LOCK_ABOUT,DOCK_LOCK_OPTION,dockLockLimits,permissionText} from './dock-lock.js';
 import {needsYou,overviewCounts} from './overview.js';
 import {TOUCH_TEST_KEY,TOUCH_RESULT_KEY,requestTest,describe as describeTap} from './touch-test.js';
 import {ROUTE_KEY,takeSettingsRoute,settingsTarget} from './settings-route.js';
@@ -788,7 +789,7 @@ function connectionsTab(){
   const items=MAC_ACCESS.filter(item=>!item.kinds||item.kinds.some(k=>installed(config,k)));
   const draw=answer=>list.replaceChildren(...items.map(item=>{
     const state=accessState(accessValue(answer,item.key),item.key),line=el('div','access-row'),text=el('div');
-    text.append(el('strong','',item.title),el('small','sub',item.use));
+    text.append(el('strong','',item.titleKey&&answer?.[item.titleKey]||item.title),el('small','sub',item.use));
     const open=button('Open',()=>invoke('open_privacy',{pane:item.pane}).catch(e=>notice(String(e))),state.fix?'primary':'');
     open.setAttribute('aria-label','Open '+item.title+' in System Settings');
     line.append(text,el('span','market-badge '+(state.tone==='bad'?'danger':state.tone),state.label),open);
@@ -1183,7 +1184,7 @@ const signals={access:null,display:null};
 const bundledNeedsSource=slot=>!!packageInfo.get(slot.kind)?.sources&&!config.sources.some(s=>s.kind===slot.kind&&s.id===slot.source);
 const kindTitle=kind=>widgetInfo(config,kind)?.title||titles[kind]||kind;
 function needsList(){
-  return needsYou(config,{stateOf,titleOf:kindTitle,bundledNeedsSource,access:signals.access,display:signals.display,directTouch:general().directTouch});
+  return needsYou(config,{stateOf,titleOf:kindTitle,bundledNeedsSource,access:signals.access,display:signals.display,directTouch:general().directTouch,dockLock:general().dockLock});
 }
 async function refreshSignals(){
   const [access,display]=await Promise.all([invoke('mac_access').catch(()=>signals.access),invoke('display_info')]);
@@ -1307,6 +1308,34 @@ function displayTab(){
   const permission=el('div','access-row touch-permission');
   touch.append(settingRow('Direct touch · taps go to Dashledge and your Mac’s pointer stays where it is',preference('directTouch','checkbox')),
     row(status,retry),permission,row(tryTouch,tapLine));
+  // Dock: keep the macOS Dock off the Edge. Every state explains itself here.
+  const dock=panel('Dock'),dockStatus=el('p','sub dock-status'),dockLayout=el('div','dock-layout'),dockPermission=el('div','access-row'),dockWhy=el('p','sub');
+  dockStatus.setAttribute('role','status');
+  const limits=el('details','dock-about'),limitList=el('ul','dock-limits');
+  limits.append(el('summary','','About Dock lock'),limitList);
+  const lockBox=preference('dockLock','checkbox');lockBox.addEventListener('change',()=>setTimeout(()=>refresh(),400));
+  dock.append(settingRow('Keep the Dock off the Edge',lockBox),el('p','sub',DOCK_LOCK_ABOUT),
+    dockStatus,dockLayout,dockPermission,dockWhy,el('p','sub',DOCK_LOCK_OPTION),limits);
+  const pane=name=>()=>invoke('open_system_pane',{pane:name}).catch(e=>notice(String(e)));
+  const drawDock=d=>{
+    const v=dockLockView(d.dockLock,general().dockLock);
+    dock.dataset.state=v.state;
+    dockStatus.replaceChildren(el('span','market-badge '+v.tone,v.badge),document.createTextNode(v.status));
+    const parts=[];
+    if(v.layout)parts.push(el('p','sub',v.layout));
+    if(v.autohide)parts.push(el('p','sub',v.autohide));
+    if(v.stale)parts.push(el('p','sub',v.stale));
+    if(v.fixes.length)parts.push(row(...v.fixes.map(f=>button(f==='displays'?'Open Displays':'Open Desktop & Dock',pane(f),'primary'))));
+    dockLayout.replaceChildren(...parts);
+    const value=accessValue(signals.access||{},'dockControl'),state=accessState(value,'dockControl');
+    const open=button('Open',()=>invoke('open_privacy',{pane:'dockControl'}).catch(e=>notice(String(e))),state.fix||v.needsPermission?'primary':'');
+    open.setAttribute('aria-label','Open '+v.permission+' in System Settings');
+    const label=el('div');label.append(el('strong','',v.permission),el('small','sub','Lets Dashledge hold the pointer back from the Edge’s edge.'));
+    dockPermission.replaceChildren(label,el('span','market-badge '+(state.tone==='bad'?'danger':state.tone),state.label),open);
+    dockWhy.textContent=permissionText(v.permission);
+    const items=dockLockLimits(v.permission);
+    if(limitList.childElementCount!==items.length||limitList.firstChild?.textContent!==items[0])limitList.replaceChildren(...items.map(t=>el('li','',t)));
+  };
   const p=general(),orient=el('div','segments');
   for(const [name,v] of [['Horizontal',false],['Vertical',true]]){
     const b=button(name,()=>{updateGeneral({vertical:v}).catch(e=>notice(String(e)));render()},p.vertical===v?'selected':'');
@@ -1323,6 +1352,7 @@ function displayTab(){
     tryTouch.disabled=!d.enabled||!d.connected||!prefs.directTouch;
     tryTouch.title=tryTouch.disabled?'Turn on Show on the Edge and direct touch first.':'';
     paintDevice(d);
+    drawDock(d);
     const value=accessValue(signals.access||{},'inputMonitoring'),state=accessState(value,'inputMonitoring');
     const open=button('Open',()=>invoke('open_privacy',{pane:'inputMonitoring'}).catch(e=>notice(String(e))),state.fix?'primary':'');
     open.setAttribute('aria-label','Open Input Monitoring in System Settings');
@@ -1354,7 +1384,7 @@ function displayTab(){
   const refresh=()=>Promise.all([invoke('display_info'),invoke('mac_access').catch(()=>signals.access)])
     .then(([d,access])=>{signals.display=d;signals.access=access;draw(d)}).catch(e=>{status.textContent=String(e)});
   const grid=el('div','general-grid'),left=el('div','general-column'),right=el('div','general-column');
-  left.append(show,preview);right.append(touch);grid.append(left,right);main.append(grid);
+  left.append(show,preview);right.append(touch,dock);grid.append(left,right);main.append(grid);
   if(signals.display)draw(signals.display);
   refresh();
   const poll=setInterval(()=>{if(!show.isConnected){clearInterval(poll);return}refresh()},3000);

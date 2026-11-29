@@ -105,6 +105,18 @@ test('Mac access is listed only when a placed widget, or direct touch, needs it'
   assert.deepEqual(rows, [], 'direct touch off');
 });
 
+test('the Dock lock’s permission is listed only while the lock is on', () => {
+  const config = quiet();
+  const access = {dockControl: 'denied', inputMonitoring: 'denied'};
+  let rows = needsYou(config, options(config, {access, display: {enabled: false}, dockLock: false}));
+  assert.deepEqual(rows, [], 'the lock is off, and touch is released');
+  rows = needsYou(config, options(config, {access, display: {enabled: false}, dockLock: true}));
+  assert.deepEqual(rows.map(row => row.id), ['access:dockControl']);
+  assert.deepEqual(rows[0].action, {label: 'Open System Settings', privacy: 'dockControl'});
+  rows = needsYou(config, options(config, {access: {inputMonitoring: 'denied'}, display: {enabled: true, connected: true, touch: {state: 'on'}}, dockLock: true}));
+  assert.deepEqual(rows.map(row => row.id), ['access:inputMonitoring'], 'direct touch still owns Input Monitoring');
+});
+
 test('an Edge that isn’t connected is listed; every route leads somewhere', () => {
   const config = initial();
   const rows = needsYou(config, options(config, {display: {enabled: true, connected: false}}));

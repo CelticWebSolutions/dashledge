@@ -49,7 +49,7 @@ test('a server is connected only when every connection passed its last Test', ()
 });
 
 test('each Mac permission names its pane and says what its status means', () => {
-  const answer = {photos: 'denied', calendars: 'allowed', reminders: 'notAsked', inputMonitoring: 'unknown',
+  const answer = {photos: 'denied', calendars: 'allowed', reminders: 'notAsked', inputMonitoring: 'unknown', dockControl: 'unknown',
     automation: {mail: 'notRunning', music: 'allowed', spotify: 'denied'}};
   for (const item of MAC_ACCESS) assert.ok(accessValue(answer, item.key), item.key);
   assert.equal(accessValue(answer, 'automation.spotify'), 'denied');
@@ -59,7 +59,8 @@ test('each Mac permission names its pane and says what its status means', () => 
   assert.equal(accessState('notRunning', 'automation.music').label, 'Checked when Music is open');
   assert.equal(accessState('notRunning').label, 'Checked when the app is open');
   assert.equal(accessState('unknown', 'inputMonitoring').label, 'Checked while direct touch is on');
+  assert.equal(accessState('unknown', 'dockControl').label, 'Checked while the Dock lock is on');
   assert.equal(accessState(undefined).label, 'Unknown');
-  assert.deepEqual([...new Set(MAC_ACCESS.map(item => item.pane))].sort(), ['automation', 'calendars', 'inputMonitoring', 'photos', 'reminders'],
+  assert.deepEqual([...new Set(MAC_ACCESS.map(item => item.pane))].sort(), ['automation', 'calendars', 'dockControl', 'inputMonitoring', 'photos', 'reminders'],
     'every pane is one access.rs opens');
 });

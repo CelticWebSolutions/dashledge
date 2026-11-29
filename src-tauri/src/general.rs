@@ -21,6 +21,8 @@ pub struct General {
     pub direct_touch: bool,
     pub display: String,
     pub auto_updates: bool,
+    /// Keep the macOS Dock off the Edge (see `dock_lock.rs`).
+    pub dock_lock: bool,
 }
 impl Default for General {
     fn default() -> Self {
@@ -33,6 +35,7 @@ impl Default for General {
             direct_touch: true,
             display: String::new(),
             auto_updates: true,
+            dock_lock: false,
         }
     }
 }
@@ -103,10 +106,12 @@ pub fn save_general(
         .join("general.json");
     persist(&file, &settings)?;
     let rotate = p.vertical != settings.vertical;
+    let ask = settings.dock_lock && !p.dock_lock;
     *p = settings;
     let vertical = p.vertical;
     drop(p);
     crate::sync_touch(&app);
+    crate::sync_dock_lock(ask);
     if rotate {
         if let Some(win) = app.get_webview_window("preview") {
             size_preview(&win, vertical)?;

@@ -47,6 +47,8 @@ export function serverHealth(results) {
 // `kinds` lists the widgets that need it; an item shows when one is installed.
 export const MAC_ACCESS = [
   {key: 'inputMonitoring', pane: 'inputMonitoring', title: 'Input Monitoring', use: 'Direct touch on the Edge', kinds: null},
+  // An app setting rather than a widget: `feature` names the setting that needs it.
+  {key: 'dockControl', pane: 'dockControl', title: 'Accessibility', titleKey: 'dockControlName', use: 'Keeping the Dock off the Edge', kinds: null, feature: 'dockLock'},
   {key: 'photos', pane: 'photos', title: 'Photos', use: 'Apple Photos', kinds: ['photos']},
   {key: 'calendars', pane: 'calendars', title: 'Calendars', use: 'Mail & Calendar agenda', kinds: ['googledesk']},
   {key: 'reminders', pane: 'reminders', title: 'Reminders', use: 'Reminders', kinds: ['reminders']},
@@ -67,7 +69,7 @@ export function accessState(state, key = '') {
     // macOS answers for another app's automation only while that app is running.
     case 'notRunning': return {label: 'Checked when ' + (AUTOMATION_APPS[key] || 'the app') + ' is open', tone: 'muted', fix: false};
     case 'unsupported': return {label: 'Not on this Mac', tone: 'muted', fix: false};
-    default: return {label: key === 'inputMonitoring' ? 'Checked while direct touch is on' : 'Unknown', tone: 'muted', fix: false};
+    default: return {label: key === 'inputMonitoring' ? 'Checked while direct touch is on' : key === 'dockControl' ? 'Checked while the Dock lock is on' : 'Unknown', tone: 'muted', fix: false};
   }
 }
 

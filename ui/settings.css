@@ -379,3 +379,10 @@
 .about-column {display:grid;gap:16px;align-content:start}
 .settings .about-column .about-panel {margin:0}
 .touch-permission {border-top:1px solid var(--border);margin-top:8px}
+
+/* Display & touch › Dock */
+.dock-status {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dock-layout {display:grid;gap:8px}
+.dock-about>summary {min-height:36px;display:flex;align-items:center;color:var(--sub)}
+.dock-about[open]>summary {color:var(--fg)}
+.dock-limits {margin:4px 0 0;padding-left:18px;display:grid;gap:6px;color:var(--sub);font-size:13px;line-height:1.45}
