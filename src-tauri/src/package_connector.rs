@@ -273,9 +273,12 @@ pub(crate) fn socket_close(socket: i64) {
 
 /// Headers a package may not set itself: credentials, the request's framing, and the
 /// header its own credential uses. `Content-Type`, `Accept` and the like stay the package's.
+/// Content codings are Rust's too: a compressed reply would carry an echoed credential
+/// past `scrub` as bytes the package inflates itself.
 fn forbidden_header(name: &str, auth: &Auth) -> bool {
     let lower = name.to_ascii_lowercase();
-    matches!(lower.as_str(), "authorization" | "cookie" | "host" | "x-emby-token" | "proxy-authorization" | "content-length")
+    matches!(lower.as_str(), "authorization" | "cookie" | "host" | "x-emby-token" | "proxy-authorization" | "content-length"
+        | "accept-encoding" | "te" | "connection" | "keep-alive" | "transfer-encoding" | "upgrade")
         || matches!(auth, Auth::Header { name: own, .. } if own.eq_ignore_ascii_case(name))
         || matches!(auth, Auth::Login(package_manifest::Login { session: package_manifest::LoginSession::Token { header, .. }, .. }) if header.eq_ignore_ascii_case(name))
 }
@@ -348,14 +351,17 @@ async fn reply_from_connection(kind: &str, t: &Target, auth: &Auth, client: &req
 
 impl Exchange {
     /// What a connector's `fetch` receives: text stays text (with any echoed credential
-    /// scrubbed); other bodies go as base64.
+    /// scrubbed); other bodies go as base64, with any echo masked as a live body's is.
     fn into_json(self) -> Value {
         let (status, headers) = (self.status, self.headers);
         match String::from_utf8(self.body) {
             Ok(text) => json!({"status": status, "headers": headers, "body": scrub(&text, self.credential.as_ref(), &self.key)}),
             Err(bytes) => {
                 use base64::Engine;
-                json!({"status": status, "headers": headers, "base64": base64::engine::general_purpose::STANDARD.encode(bytes.into_bytes())})
+                let mut masker = Masker::new(self.credential.as_ref().map(Credential::secret).into_iter().chain([self.key.as_str()]));
+                let mut body = masker.push(bytes.as_bytes());
+                body.extend(masker.finish());
+                json!({"status": status, "headers": headers, "base64": base64::engine::general_purpose::STANDARD.encode(body)})
             }
         }
     }
@@ -456,7 +462,10 @@ async fn dispatch(client: &reqwest::Client, credential: Option<Credential>, auth
     let method = reqwest::Method::from_bytes(request.method.as_bytes()).map_err(|_| "Unsupported method")?;
     let mut builder = client.request(method, url).timeout(request.timeout.unwrap_or(Duration::from_secs(15)));
     for (name, value) in &request.headers {
-        if !forbidden_header(name, auth) {
+        // With the credential on, a partial reply could split an echo of it between two
+        // answers, and neither piece would match the scrubber.
+        let partial = credential.is_some() && matches!(name.to_ascii_lowercase().as_str(), "range" | "if-range");
+        if !forbidden_header(name, auth) && !partial {
             builder = builder.header(name.as_str(), value.as_str());
         }
     }
@@ -488,6 +497,10 @@ pub fn fill(template: &str, args: &Map<String, Value>) -> Result<String, String>
         let value = args.get(&name).and_then(Value::as_str).ok_or(format!("Missing “{name}”"))?;
         if value.is_empty() || value.len() > 128 || !value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b)) {
             return Err(format!("“{name}” must be 1–128 letters, digits, . _ : or -."));
+        }
+        // `.` and `..` are path steps: the URL would resolve them and leave the route.
+        if value.bytes().all(|b| b == b'.') {
+            return Err(format!("“{name}” can’t be only dots."));
         }
         out = out.replace(&format!("{{{name}}}"), value);
     }
@@ -1201,7 +1214,7 @@ mod tests {
         assert_eq!(header(&Auth::Bearer, &key("k")).unwrap(), ("Authorization".into(), "Bearer k".into()));
         assert_eq!(header(&Auth::EmbyToken, &key("k")).unwrap().0, "X-Emby-Token");
         assert!(Credential::for_auth(&Auth::Bearer, &key("")).is_none() && Credential::for_auth(&Auth::None, &key("k")).is_none());
-        for name in ["Authorization", "cookie", "X-Emby-Token", "Host", "Content-Length"] {
+        for name in ["Authorization", "cookie", "X-Emby-Token", "Host", "Content-Length", "Accept-Encoding", "TE", "Connection", "Transfer-Encoding"] {
             assert!(forbidden_header(name, &Auth::Bearer), "{name}");
         }
         for name in ["Accept", "X-Api-Key", "Content-Type", "content-type"] {
@@ -1353,6 +1366,56 @@ mod tests {
         assert!(server.join().unwrap().starts_with("GET /api?mode=queue&apikey=sab-test-key "));
         assert!(!result.to_string().contains("sab-test-key"), "{result}");
         assert_eq!(result["status"], 302);
+    }
+
+    #[test]
+    fn a_binary_echo_is_masked_and_a_package_cant_ask_for_codings_or_ranges() {
+        use base64::Engine;
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 4096];
+            let n = stream.read(&mut request).unwrap();
+            // A reply that isn't UTF-8 and echoes the token, as a compressed echo would.
+            let mut body = vec![0xff, 0xfe, 0x00];
+            body.extend_from_slice(b"Bearer echo-token-123");
+            body.push(0xff);
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+            stream.write_all(&body).unwrap();
+            String::from_utf8_lossy(&request[..n]).to_ascii_lowercase()
+        });
+        let base = Url::parse(&format!("{address}/")).unwrap();
+        let secret = Secret { user: String::new(), key: "echo-token-123".into() };
+        let headers = [("Accept-Encoding", "gzip"), ("Range", "bytes=0-9"), ("If-Range", "x"), ("TE", "gzip"), ("Accept", "*/*")]
+            .map(|(n, v)| (n.to_string(), v.to_string())).to_vec();
+        let result = tauri::async_runtime::block_on(async {
+            dispatch(&crate::connections::plain_client(), Credential::for_auth(&Auth::Bearer, &secret), &Auth::Bearer, &secret,
+                Request { url: base.join("whoami").unwrap(), method: "GET".into(), headers, body: None, timeout: None },
+            ).await?.read().await
+        }).unwrap().into_json();
+        let sent = server.join().unwrap();
+        for header in ["accept-encoding: gzip", "range:", "if-range:", "te: gzip"] {
+            assert!(!sent.contains(header), "{header} reached the server: {sent}");
+        }
+        assert!(sent.contains("accept: */*"), "ordinary headers still go: {sent}");
+        let body = base64::engine::general_purpose::STANDARD.decode(result["base64"].as_str().unwrap()).unwrap();
+        assert!(!body.windows(14).any(|w| w == b"echo-token-123"), "the echo is masked");
+        assert_eq!(body.len(), 25, "masking keeps the body's length");
+    }
+
+    #[test]
+    fn dot_segments_cant_climb_out_of_a_route() {
+        for value in [".", "..", "...", "...."] {
+            let args = json!({"id": value}).as_object().unwrap().clone();
+            assert!(fill("api/items/{id}/favorite", &args).is_err(), "{value}");
+        }
+        let args = json!({"id": "v1.2", "file": ".hidden"}).as_object().unwrap().clone();
+        assert_eq!(fill("api/{id}/{file}", &args).unwrap(), "api/v1.2/.hidden", "dots inside a value are fine");
+        // What the refusal prevents: the URL resolves dot segments in a filled route.
+        let base = Url::parse("https://proxy.lan/jellyfin/").unwrap();
+        assert_eq!(route_url(&base, "api/items/../favorite").path(), "/jellyfin/api/favorite");
     }
 
     #[test]
