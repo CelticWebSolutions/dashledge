@@ -135,7 +135,7 @@ function renderTile(t){
   if(kind==='rundmd'){t.dispose??=mountDmd(box);return}
   if(custom?.disabled){
     const note=el('div','package-disabled');
-    note.append(el('strong','',title+' is turned off'),el('p','','The Marketplace pulled this version: '+custom.disabled+' Update or remove it in Widget Studio.'));
+    note.append(el('strong','',title+' is turned off'),el('p','','The Marketplace pulled this version: '+custom.disabled+' Update or remove it in Settings › Marketplace.'));
     box.replaceChildren(note);return;
   }
   // A widget alone on its page renders at the display's real size if its manifest asks.

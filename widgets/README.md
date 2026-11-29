@@ -57,7 +57,7 @@ The example is a weather widget with a connector that reads Open-Meteo.
 
 1. Open `widget.json` and change the `id` to your own, for example `plugin.my-weather`, and the `title`. The `id` is your widget's identity: placements and saved connections follow it, so choose it before you place the widget.
 2. In **Widget Studio**, choose **Load unpacked package** and pick the folder. Dashledge checks it as if you'd installed it, then runs it straight from that folder.
-3. In **Pages & layouts**, add a page and choose **Add widget**, then your widget. Watch it in **Live preview** or the window preview. When you change `widget.json` later, choose **Reload** on the widget's page in Widget Studio. Other files reload by themselves.
+3. In **Pages & layouts**, add a page and choose **Add widget**, then your widget. Watch it on the live page there or in the window preview. When you change `widget.json` later, choose **Reload** on the widget's page in Widget Studio. Other files reload by themselves.
 4. In `connector.js`, change `PLACE` to your city and save. The connector restarts and the view updates.
 5. Add `console.log('reading', reading)` before `dashledge.emit(...)` and save. Open the widget's page in Widget Studio. **Connector log** shows the last 50 lines and any error that stopped the connector.
 6. In `view.js` and `style.css`, change what's shown. Open views reload when you save.
@@ -120,6 +120,7 @@ What each part does:
 - **`displayName.serverField`** points at the server's own name inside your data. Dashledge shows the name the user gave the connection, else this field, else the host.
 - **`images`** lets the view load posters from routes that match the pattern. `*` matches within one path segment.
 - **`ui`** links Dashledge's stylesheet, with its `dl-*` classes and tokens.
+- **`category`** groups the widget in the Marketplace, Widget Studio and the Pages & layouts library. Use one of Dashledge's (Music & media, Productivity, Clocks, Finance, Mac system, Servers & storage, AI & development) to sit beside related widgets. A new name makes its own group. Without one, the widget goes under Installed packages.
 - Optional **`minAppVersion`**, **`homepage`** and **`license`** describe the package on the install sheet; see the [manifest reference](example/README.md#widgetjson).
 
 **2. The view.** `index.html`:
@@ -313,7 +314,7 @@ The XENEON EDGE is a 2560 × 720 touch display at arm's length. Widgets that fee
 - **Preserve the source's identity.** Use posters, avatars and service colors, and reserve the artwork's space when it's missing.
 - **Follow the user's colors:** set `"view": {"theme": true}` and use `var(--text)` and `var(--accent)`, or `state.theme`. Each placement can then have its own colors.
 - **Touch just works.** Use ordinary buttons, links and scrolling containers. Dashledge replays touches from the Edge as pointer events, and a sideways swipe turns the page unless something under the finger scrolls sideways. A swipe up from the bottom middle of the display opens the page selector, so don't put drag controls in that strip. Mark range sliders with `data-edge-range`.
-- **For text entry, ask for the `keyboard` permission** and call `Dashledge.keyboard.open()`. It opens the shared touch keyboard, which also accepts typing.
+- **For text entry, ask for the `keyboard` permission** and call `Dashledge.keyboard.open()`. It opens the shared touch keyboard, which also accepts typing. For search-as-you-type, pass `suggest(text)` and return rows; Dashledge shows them as touch rows beside the keys and tells you which one was tapped. Check `Dashledge.keyboard.suggestions` first, since older Dashledge releases don't have it.
 - **Per-placement options** go in `settings` with the `settings` permission. Users edit them in Pages & layouts or from your own gear button with `Dashledge.settings.open()`.
 
 Before you share a widget, try it full screen and in a small tile. Test a long real title, an empty result, a wrong API key, a stopped server, and a refresh while you're scrolled down a list.

@@ -158,6 +158,13 @@ await Dashledge.settings.open();   // the same editor as Pages & layouts; your g
 // keyboard: Dashledge's touch keyboard, which also accepts typing. Resolves with the text or null.
 const city = await Dashledge.keyboard.open({title: 'Choose a city', value: 'Lisbon', actionLabel: 'Search'});
 
+// keyboard with suggestions: rows that follow the typing, shown beside the keys. Resolves
+// with {text, id}, where id is the tapped row's (or null for the action key), or null.
+if (Dashledge.keyboard.suggestions) {
+  const choice = await Dashledge.keyboard.open({title: 'Choose a city', actionLabel: 'Search',
+    suggest: text => findCities(text).map(c => ({id: c.code, title: c.name, detail: c.country}))});
+}
+
 // settings.choices: offer what you found for a dynamic setting, such as accounts,
 // and look again when the user taps Check now in the placement's settings.
 await Dashledge.settings.offer('accounts', [{value: 'work', label: 'Work account', detail: '72% left'}]);
@@ -184,7 +191,7 @@ live.onmessage = ({data}) => typeof data === 'string' ? handshake(data) : append
 
 - **settings** are per placement and reach only the view. A connector serves every placement on the same connection, so it doesn't see them.
 - **settings.choices** offers up to 64 options per dynamic setting, each a `value` of 1–128 ASCII letters, digits, `.`, `_`, `:`, `@`, `/` or `-` (so `front_door` and `user@host` work as they are), a `label` and an optional `detail`. Dashledge keeps the latest offer for each widget and connection, so the settings editor lists it even when no view is on screen. A saved value that isn't offered right now is kept and shown as not available, never dropped. Offer again only when the list changes.
-- **keyboard** opens only while your widget is on screen, one sheet at a time, and always shows your widget's title.
+- **keyboard** opens only while your widget is on screen, one sheet at a time, and always shows your widget's title. Pass `suggest(text)` for typeahead: Dashledge calls it with the field's text when the sheet opens and after each pause in typing (about 120 ms), and lists what it returns as touch rows under the field: up to 10 `{id, title, detail}`, as plain text, or `{items, note}` to add a line such as "No matches". Answers to older text are dropped, so a slow lookup can't overwrite a newer one. Tapping a row resolves with `{text, id}`; the action key or Enter resolves with `id: null`. Without `suggest`, `open()` resolves with the text as before. Dashledge 0.13.0 and earlier have no `Dashledge.keyboard.suggestions`: check it, and fall back to listing your own results after the user submits.
 - **ui** links Dashledge's `package-ui.css` before your styles. It provides `--dl-*` tokens and the classes `dl-surface`, `dl-panel`, `dl-caption`, `dl-reading` with `dl-unit`, `dl-list` with `dl-row`, `dl-button`, `dl-loading`, `dl-empty` and `dl-error`. Sizes follow `--px-scale`, so they keep their physical size at the native viewport.
 - **reminders** is for bundled widgets only; an installed package that declares it is refused. It reads, checks off and adds Apple Reminders, and asks macOS for access, or changes a reminder, only while the widget is on screen. `onChange` reports changes made anywhere, and `voice` turns spoken reminders on or off, sets how early they're said and mutes Dashledge's voice.
 - **speech** says one line (up to 500 characters) in the natural voice the user chose in **Settings › Voice**. You don't choose the voice or volume. Numbers, times, symbols and unfamiliar words are handled for you. Nothing is said until the user has downloaded the natural voices, while Dashledge's voice is muted, during their quiet hours, or within a second of another widget's line; `say` then resolves with `{spoken: false, reason: 'unavailable' | 'muted' | 'quiet' | 'busy'}`. Only views on screen may speak, so keep anything important visible as well.

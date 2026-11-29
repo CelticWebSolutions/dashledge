@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {marketplaceGroups, pluginStatus, pluginAction, pluginCanRemove, submissionSteps, isFirstParty, pluginPublisher} from '../ui/marketplace.js';
+import {marketplaceGroups, pluginStatus, pluginAction, pluginCanRemove, submissionSteps, isFirstParty, pluginPublisher, autoUpdateText} from '../ui/marketplace.js';
 
 const plugin = (over = {}) => ({id: 'plugin.alice.queue', title: 'Queue', publisher: 'alice', summary: 'Downloads now.',
   category: 'Music & media', available: '1.1.0', versions: [{version: '1.1.0', published: 0}], ...over});
@@ -45,6 +45,7 @@ test('each plugin shows where it stands and offers the right action', () => {
 
   const newer = plugin({available: null});
   assert.equal(pluginStatus(newer).label, 'Needs a newer Dashledge');
+  assert.match(pluginStatus(newer).text, /in General/, 'the app updater is in General, not About');
   assert.equal(pluginAction(newer), null);
   assert.equal(pluginAction(plugin({installed: '1.1.0', origin: 'marketplace'})), null, 'up to date');
 });
@@ -74,4 +75,10 @@ test('Dashledge’s own plugins say so, but only when they come from the Marketp
   assert.equal(isFirstParty('plugin.dashledge.download-clients', 'unpacked'), false, 'so is an author’s folder');
   assert.equal(isFirstParty('plugin.dashledgex.queue'), false);
   assert.equal(isFirstParty('plugin.alice.dashledge'), false);
+});
+
+test('the Marketplace header says whether widgets update on their own, set in General', () => {
+  assert.equal(autoUpdateText(true), 'Widgets update automatically');
+  assert.equal(autoUpdateText(false), 'Widget updates wait for you');
+  assert.equal(autoUpdateText(undefined), '', 'nothing until the catalog loads');
 });

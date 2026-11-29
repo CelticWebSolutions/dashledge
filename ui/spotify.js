@@ -21,6 +21,18 @@ let player={},sampled=0,nextPlayer=0,busy=false,readVersion=0,reading=false;
 let queue={},queueKey='',nextQueue=0,loadingQueue=false,connecting=false;
 const clientKey='edge.spotify.client';
 const controlKey='edge.spotify.connectControl';
+const deviceKey='edge.spotify.device';
+// The Connect device last chosen in the widget. Playback starts there when Spotify has
+// no active device, and this Mac's Spotify app is the fallback (see choose_device in Rust).
+function savedDevice(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(deviceKey)||'null');
+    return saved?.id&&saved.client===localStorage.getItem(clientKey)?{id:saved.id,name:saved.name||null}:null;
+  }catch{return null}
+}
+function rememberDevice(device){
+  if(device?.id)localStorage.setItem(deviceKey,JSON.stringify({client:localStorage.getItem(clientKey),id:device.id,name:device.name||''}));
+}
 const details=new Map();
 let pendingTransport=null;
 let generation=0,requested=null,settleUntil=0,queueAfter=0,emptySince=0,refreshUntil=0;
@@ -48,7 +60,7 @@ async function readPlayer(action=0){
   try{
     const id=localStorage.getItem(clientKey);
     const enabled=action===4?!player.shuffle:action===5?!player.repeat:!player.playing;
-    let value=id?await invoke('spotify_player',{clientId:id,action,enabled}):await invoke('spotify',{action});
+    let value=id?await invoke('spotify_player',{clientId:id,action,enabled,device:savedDevice()}):await invoke('spotify',{action});
     if(version!==readVersion)return;
     if(value.accepted){
       player={...player,error:null};
@@ -149,13 +161,13 @@ function titleParts(title){
   return match ? [match[1],match[2]] : [title,''];
 }
 function panelApi(box){
-  const request=action=>invoke('spotify_panel',{clientId:localStorage.getItem(clientKey),action});
+  const request=action=>invoke('spotify_panel',{clientId:localStorage.getItem(clientKey),action,device:savedDevice()});
   const refresh=()=>{
     readVersion++;nextPlayer=0;nextQueue=0;refreshUntil=Date.now()+3500;
     if(box.isConnected)renderSpotify(box);
   };
-  return {request,refresh,async play(uri){
-    await invoke('spotify_play_queue_track',{clientId:localStorage.getItem(clientKey),context:null,tracks:[uri]});
+  return {request,refresh,savedDevice,rememberDevice,async play(uri){
+    await invoke('spotify_play_queue_track',{clientId:localStorage.getItem(clientKey),context:null,tracks:[uri],device:savedDevice()});
     refresh();
   }};
 }
@@ -220,7 +232,7 @@ function showPlaylists(box){
           const owner=meta.lastChild;
           owner.textContent='Starting playback…';
           try{
-            await invoke('spotify_play_playlist',{clientId:id,uri:item.uri});
+            await invoke('spotify_play_playlist',{clientId:id,uri:item.uri,device:savedDevice()});
             generation++;readVersion++;requested=item;settleUntil=Date.now()+9000;
             queue={};queueKey='';
 
@@ -466,7 +478,7 @@ async function jumpToQueueTrack(box,v,index){
   row?.setAttribute('aria-busy','true');
   try{
     const tracks=items.slice(index).map(item=>item.uri).filter(uri=>/^spotify:track:[A-Za-z0-9]{22}$/.test(uri));
-    await invoke('spotify_play_queue_track',{clientId:localStorage.getItem(clientKey),context:player.context||null,tracks});
+    await invoke('spotify_play_queue_track',{clientId:localStorage.getItem(clientKey),context:player.context||null,tracks,device:savedDevice()});
     v.jump={scope:v.queueScope,uri:selected.uri,index,until:Date.now()+4000};
     player={...player,error:null};pendingTransport=null;
     refreshUntil=Date.now()+4000;nextPlayer=0;nextQueue=0;

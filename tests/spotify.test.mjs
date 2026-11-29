@@ -100,3 +100,27 @@ test('album playback uses the Spotify player queue including manually queued son
   await vm.runInContext("player={uri:'now',context:'spotify:album:example'};readQueue('client',currentQueueKey())",realm);
   assert.equal(vm.runInContext('queue',realm),response);
 });
+
+test('a chosen Connect device is remembered across launches and sent with the next Play',async()=>{
+  const source=await readFile(new URL('../ui/spotify.js',import.meta.url),'utf8');
+  const store=new Map([['edge.spotify.client','client']]);
+  const localStorage={getItem:key=>store.get(key)??null,setItem:(key,value)=>store.set(key,String(value))};
+  const sent=[];
+  const launch=()=>{
+    const realm=vm.createContext({performance,localStorage,invoke:async(method,args)=>{
+      assert.equal(method,'spotify_player');sent.push(args.device);return {accepted:true};
+    }});
+    vm.runInContext(source.replace(/^import .*?;$/gm,'').replace('export function renderSpotify','function renderSpotify'),realm);
+    return code=>vm.runInContext(code,realm);
+  };
+  let run=launch();
+  assert.equal(run('savedDevice()'),null,'nothing is saved until the user picks a device');
+  run("panelApi({isConnected:false}).rememberDevice({id:'den',name:'Den Speaker'})");
+  run=launch();// a fresh realm stands in for quitting and reopening the app
+  await run('readPlayer(1)');
+  assert.deepEqual({...sent.at(-1)},{id:'den',name:'Den Speaker'});
+  // A different Spotify client ID doesn't inherit another account's device.
+  store.set('edge.spotify.client','other');
+  run=launch();
+  assert.equal(run('savedDevice()'),null);
+});
