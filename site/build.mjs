@@ -118,4 +118,17 @@ console.log(`Built ${packages.length} widget packages into ${out}`);
     catch { console.warn('Marketplace listings unavailable; the section will hide itself.'); }
   }
   try { await cp(cache, join(out, 'marketplace'), {recursive: true}); } catch {}
+  // Previews: a listing's own wide (2560 x 720) screenshots, else the ones kept in
+  // src/marketplace-previews/<id>/ (rendered from each plugin's real view with demo data).
+  try {
+    const file = join(out, 'marketplace/listings.json');
+    const listings = JSON.parse(await readFile(file, 'utf8'));
+    for (const l of listings) {
+      l.previews = (l.screenshots || []).filter(s => !/tile/.test(s)).map(s => '/marketplace/' + s);
+      if (l.previews.length) continue;
+      const dir = join(here, 'src/marketplace-previews', l.id);
+      try { l.previews = (await readdir(dir)).filter(f => /\.(jpe?g|png|webp)$/.test(f)).sort().map(f => `/marketplace-previews/${l.id}/${f}`); } catch {}
+    }
+    await writeFile(file, JSON.stringify(listings, null, 2));
+  } catch {}
 }

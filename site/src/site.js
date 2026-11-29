@@ -198,43 +198,55 @@ markColors(); markNote();
 addEventListener('storage', e => { if (e.key === 'edge.current') markNote(); });
 setInterval(markNote, 1200);
 
-// ── The Marketplace: what's listed today, read from the registry when the site was built ──
-const shelf = $('#listings'), feature = $('#feature-shots');
-// How a publisher's GitHub login reads on the page; links still use the real login.
-const byline = l => l.firstParty ? 'by Dashledge' : 'by ' + l.publisher.replace(/-hrizn$/, '');
-fetch('/marketplace/listings.json').then(r => r.ok ? r.json() : []).then(listings => {
-  for (const l of listings) {
+// ── The Marketplace: pick a listing and it shows on the featured Edge ──────────
+import('/market.js').then(async ({listings, byline, detailsUrl, icon, previewer}) => {
+  const all = await listings();
+  const shelf = $('#listings');
+  const dots = $('#feature-dots');
+  const view = previewer($('#feature-shots'), {onShot: (n, count) => {
+    dots.replaceChildren(...Array.from({length: count > 1 ? count : 0}, (_, i) => {
+      const d = document.createElement('i'); if (i === n) d.className = 'on'; return d;
+    }));
+  }});
+  const items = [];
+  let auto = 0, chosen = -1;
+  function choose(i, byHand = false) {
+    if (byHand) { clearInterval(auto); auto = 0; }
+    chosen = i;
+    const l = all[i];
+    items.forEach((b, j) => b.setAttribute('aria-selected', j === i));
+    view.show(l);
+    $('#feature-label').textContent = byHand ? l.category : 'Featured';
+    $('#feature-name').textContent = l.title;
+    const by = $('#feature-by');
+    by.className = 'badge' + (l.firstParty ? ' first' : ''); by.textContent = byline(l);
+    $('#feature-sum').textContent = l.summary;
+    $('#feature-link').href = detailsUrl(l);
+    $('#feature-link').textContent = `${l.title} in the Marketplace`;
+  }
+  all.forEach((l, i) => {
     const li = document.createElement('li');
-    li.className = 'listing';
-    li.innerHTML = `<a><span class="l-ico"></span><span class="l-text"><span class="l-head"><b></b><span class="badge"></span></span><span class="l-sum"></span><span class="l-meta"></span></span></a>`;
-    const a = li.querySelector('a');
-    a.href = l.homepage;
-    if (l.icon) { const img = document.createElement('img'); img.src = '/marketplace/' + l.icon; img.alt = ''; li.querySelector('.l-ico').append(img); }
-    li.querySelector('b').textContent = l.title;
-    const badge = li.querySelector('.badge');
-    badge.textContent = byline(l);
-    badge.classList.toggle('first', l.firstParty);
-    li.querySelector('.l-sum').textContent = l.summary;
-    li.querySelector('.l-meta').textContent = [l.category, 'v' + l.version].filter(Boolean).join(' · ');
-    shelf.append(li);
-  }
-  // The featured plugin: its own Edge screenshots, one after another.
-  const star = listings.find(l => l.screenshots?.some(s => /\.(jpe?g|png)$/.test(s)));
-  if (!star) { $('.feature')?.remove(); return; }
-  const wide = star.screenshots.filter(s => !/tile/.test(s));
-  for (const [i, shot] of wide.entries()) {
-    const img = document.createElement('img');
-    img.src = '/marketplace/' + shot; img.alt = `${star.title} on the Edge`; img.loading = 'lazy';
-    if (i === 0) img.className = 'on';
-    feature.append(img);
-  }
-  $('#feature-name').textContent = star.title;
-  $('#feature-by').textContent = byline(star);
-  $('#feature-sum').textContent = star.summary;
-  $('#feature-link').href = star.homepage;
-  const shots = [...feature.children];
-  if (shots.length > 1 && !reduced) {
-    let n = 0;
-    setInterval(() => { shots[n].classList.remove('on'); n = (n + 1) % shots.length; shots[n].classList.add('on'); }, 4200);
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'listing'; b.role = 'option';
+    const text = document.createElement('span'); text.className = 'l-text';
+    text.innerHTML = '<span class="l-head"><b></b></span><span class="l-sum"></span><span class="l-meta"></span>';
+    text.querySelector('b').textContent = l.title;
+    const tag = document.createElement('span'); tag.className = 'badge' + (l.firstParty ? ' first' : ''); tag.textContent = byline(l);
+    text.querySelector('.l-head').append(tag);
+    text.querySelector('.l-sum').textContent = l.summary;
+    text.querySelector('.l-meta').textContent = [l.category, 'v' + l.version].filter(Boolean).join(' · ');
+    b.append(icon(l), text);
+    b.onclick = () => {
+      choose(i, true);
+      if (innerWidth < 960) $('.feature').scrollIntoView({behavior: reduced ? 'auto' : 'smooth', block: 'center'});
+    };
+    items.push(b); li.append(b); shelf.append(li);
+  });
+  // Start on the first listing with previews, then move through the ones that have them
+  // until a visitor picks one.
+  const shown = all.map((l, i) => l.previews?.length ? i : -1).filter(i => i >= 0);
+  choose(shown[0] ?? 0);
+  if (shown.length > 1 && !reduced) {
+    auto = setInterval(() => choose(shown[(shown.indexOf(chosen) + 1) % shown.length]), 9000);
   }
 }).catch(() => $('.market')?.remove());

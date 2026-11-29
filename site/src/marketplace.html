@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>The Marketplace · Dashledge</title>
+  <meta name="description" content="Widgets for Dashledge, built by Dashledge and by the community: Radarr, Sonarr, Frigate, CrowdSec, live sports and more for the XENEON EDGE.">
+  <link rel="canonical" href="https://dashledge.com/marketplace">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://dashledge.com/marketplace">
+  <meta property="og:title" content="The Dashledge Marketplace">
+  <meta property="og:description" content="Widgets for the XENEON EDGE, built by Dashledge and by the community.">
+  <meta property="og:image" content="https://dashledge.com/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#f3efe7">
+  <link rel="icon" href="/brand/dashledge-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/brand/dashledge-icon.png">
+  <link rel="stylesheet" href="/fonts/fonts.css">
+  <link rel="stylesheet" href="/site.css">
+  <script type="module" src="/marketplace.js"></script>
+</head>
+<body class="market-page">
+  <header class="masthead">
+    <a class="brand" href="/" aria-label="Dashledge home">
+      <img src="/brand/dashledge-icon.svg" width="36" height="36" alt="">
+      <svg class="wordmark" viewBox="0 0 1410 300" aria-hidden="true"><use href="/brand/wordmark.svg#w"/></svg>
+    </a>
+    <nav aria-label="Sections">
+      <a href="/#live">Try it</a>
+      <a href="/#widgets">Widgets</a>
+      <a href="/#plugins">Plugins</a>
+      <a href="/marketplace" aria-current="page">Marketplace</a>
+      <a href="https://github.com/dgruhin-hrizn/dashledge">GitHub</a>
+      <a class="nav-get" data-download href="/download">Download</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="mp-hero" aria-labelledby="mp-title">
+      <h1 id="mp-title">The <span class="ledge">Marketplace.</span></h1>
+      <div class="mp-aside">
+        <p class="lede">Widgets for the Edge beyond the ones Dashledge ships with. Some are built by Dashledge, some by people who wanted their own thing on the ledge. Every listing is reviewed before it goes up.</p>
+        <p class="meta">Install any of them from <b>Settings › Marketplace</b> in Dashledge. Each one runs sandboxed, and your keys stay in the Keychain.</p>
+      </div>
+    </section>
+
+    <div class="mp-filters" role="tablist" aria-label="Filter plugins" id="filters"></div>
+
+    <div class="mp-list" id="mp-list"></div>
+
+    <section class="mp-yours" id="list-yours" aria-labelledby="yours-title">
+      <h2 id="yours-title">List yours.</h2>
+      <ol class="steps">
+        <li><b>Build it.</b> A widget is a folder with a manifest, an HTML view and, if it needs one, a connector. <a href="https://github.com/dgruhin-hrizn/dashledge/blob/main/widgets/README.md">The widget guide</a> walks through it, and Widget Studio’s example is a working start.</li>
+        <li><b>Try it on your Edge.</b> Load the folder unpacked in Widget Studio and it reloads as you save.</li>
+        <li><b>Submit it.</b> Widget Studio packs it, checks it and opens the listing pull request. Your plugin’s ID carries your GitHub login, and a maintainer reviews it before it goes live. <a href="https://github.com/dgruhin-hrizn/dashledge-plugins/blob/main/CONTRIBUTING.md">How listing works</a></li>
+      </ol>
+    </section>
+  </main>
+
+  <footer class="colophon">
+    <svg class="wordmark" viewBox="0 0 1410 300" aria-hidden="true"><use href="/brand/wordmark.svg#w"/></svg>
+    <p>Dashledge is an independent project, not affiliated with or endorsed by CORSAIR. XENEON EDGE is a trademark of CORSAIR. Plugin names, icons and the services they connect to belong to their owners. Previews show each plugin’s own view with demo data; poster art and TV information in them come from <a href="https://thetvdb.com">TheTVDB</a> and Apple’s iTunes catalog.</p>
+    <p><a href="/">Home</a> · <a href="https://github.com/dgruhin-hrizn/dashledge-plugins">Registry on GitHub</a> · <a href="https://github.com/dgruhin-hrizn/dashledge">Dashledge on GitHub</a></p>
+  </footer>
+</body>
+</html>
