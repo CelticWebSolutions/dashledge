@@ -13,6 +13,7 @@
 //!
 //! Your UI lives in `ui/`. Start there.
 
+mod access;
 mod connections;
 mod rundmd;
 mod instruments;
@@ -317,6 +318,7 @@ pub fn run() {
             reminders::reminders_complete,
             reminders::reminders_create,
             reminders::reminders_privacy,
+            access::mac_access, access::open_privacy,
             reminders::reminders_changes,
             voice::voice_settings,
             voice::voice_update,
