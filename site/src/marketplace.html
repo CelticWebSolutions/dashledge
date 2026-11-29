@@ -70,12 +70,19 @@
     <div class="mp-list" id="mp-list"></div>
 
     <section class="mp-yours" id="list-yours" aria-labelledby="yours-title">
-      <h2 id="yours-title">List yours.</h2>
+      <div class="mp-yours-head">
+        <h2 id="yours-title">List yours.</h2>
+        <p>Built a widget for your own setup? Share it. Every listing gets the same sandbox, the same install button and the same review.</p>
+      </div>
       <ol class="steps">
         <li><b>Build it.</b> A widget is a folder with a manifest, an HTML view and, if it needs one, a connector. <a href="https://github.com/dgruhin-hrizn/dashledge/blob/main/widgets/README.md">The widget guide</a> walks through it, and Widget Studio’s example is a working start.</li>
         <li><b>Try it on your Edge.</b> Load the folder unpacked in Widget Studio and it reloads as you save.</li>
         <li><b>Submit it.</b> Widget Studio packs it, checks it and opens the listing pull request. Your plugin’s ID carries your GitHub login, and a maintainer reviews it before it goes live. <a href="https://github.com/dgruhin-hrizn/dashledge-plugins/blob/main/CONTRIBUTING.md">How listing works</a></li>
       </ol>
+      <div class="mp-yours-links">
+        <a class="button light" href="https://github.com/dgruhin-hrizn/dashledge/blob/main/widgets/README.md">Read the widget guide</a>
+        <a class="button ghost" href="https://github.com/dgruhin-hrizn/dashledge-plugins/blob/main/CONTRIBUTING.md">How listing works</a>
+      </div>
     </section>
   </main>
 
