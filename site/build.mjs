@@ -185,7 +185,7 @@ console.log(`Built ${packages.length} widget packages into ${out}`);
   const guide = {'@type': 'TechArticle', '@id': SITE + '/xeneon-edge-mac#article', url: SITE + '/xeneon-edge-mac',
     headline: 'How to use the CORSAIR XENEON EDGE on a Mac', inLanguage: 'en-US', dateModified: today,
     description: 'Connect the CORSAIR XENEON EDGE to a Mac, make its touchscreen work on macOS and turn it into a touch dashboard.',
-    image: [SITE + '/guide/edge-system.jpg', SITE + '/og.png?v=2'], author: {'@id': SITE + '/#org'}, publisher: {'@id': SITE + '/#org'},
+    image: [SITE + '/guide/edge-weather.jpg', SITE + '/guide/edge-system.jpg', SITE + '/og.png?v=2'], author: {'@id': SITE + '/#org'}, publisher: {'@id': SITE + '/#org'},
     about: [{'@id': SITE + '/#edge'}, {'@id': SITE + '/#app'}], proficiencyLevel: 'Beginner',
     isPartOf: {'@id': SITE + '/#website'},
     breadcrumb: {'@type': 'BreadcrumbList', itemListElement: [
@@ -228,7 +228,7 @@ console.log(`Built ${packages.length} widget packages into ${out}`);
   await writeFile(join(out, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url><loc>${SITE}/</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority><image:image><image:loc>${SITE}/og.png</image:loc></image:image></url>
-  <url><loc>${SITE}/xeneon-edge-mac</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>0.9</priority><image:image><image:loc>${SITE}/guide/edge-system.jpg</image:loc></image:image></url>
+  <url><loc>${SITE}/xeneon-edge-mac</loc><lastmod>${today}</lastmod><changefreq>monthly</changefreq><priority>0.9</priority><image:image><image:loc>${SITE}/guide/edge-weather.jpg</image:loc></image:image><image:image><image:loc>${SITE}/guide/edge-system.jpg</image:loc></image:image></url>
   <url><loc>${SITE}/marketplace</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority><image:image><image:loc>${SITE}/og-marketplace.png</image:loc></image:image>${
     listings.flatMap(l => (l.previews || []).slice(0, 1)).map(p => `<image:image><image:loc>${SITE}${esc(p)}</image:loc></image:image>`).join('')}</url>
 </urlset>
