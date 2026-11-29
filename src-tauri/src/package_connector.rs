@@ -306,32 +306,44 @@ async fn send(kind: &str, connection: Option<&Target>, auth: &Auth, request: Req
 
 /// Make a request, with the connection's credential and CA when it goes to the connection.
 pub(crate) async fn exchange(kind: &str, connection: Option<&Target>, auth: &Auth, request: Request) -> Result<Exchange, String> {
+    open(kind, connection, auth, request).await?.read().await
+}
+
+/// Make a request as `exchange` does, but hand back the response before its body is read:
+/// the `stream` capability relays a live body as it arrives. It is the same request path,
+/// so the credential, the saved CA, signing in and the refusal of redirects are the same.
+pub(crate) async fn open(kind: &str, connection: Option<&Target>, auth: &Auth, request: Request) -> Result<Reply, String> {
     // Only an authenticated connection has vault data (its key and any CA). Reading the
     // vault for one without auth could ask the user to unlock their connections.
     let connection = connection.filter(|t| *auth != Auth::None && same_origin(&request.url, Some(&t.base)));
     match connection {
         Some(t) => {
             let client = crate::connections::service_client(kind, &t.account)?;
-            to_connection(kind, t, auth, &client, &crate::connections::secret(kind, &t.account)?, request).await
+            reply_from_connection(kind, t, auth, &client, &crate::connections::secret(kind, &t.account)?, request).await
         }
-        None => deliver(&crate::connections::plain_client(), None, auth, &Secret::default(), request).await,
+        None => dispatch(&crate::connections::plain_client(), None, auth, &Secret::default(), request).await,
     }
+}
+
+#[cfg(test)]
+async fn to_connection(kind: &str, t: &Target, auth: &Auth, client: &reqwest::Client, secret: &Secret, request: Request) -> Result<Exchange, String> {
+    reply_from_connection(kind, t, auth, client, secret, request).await?.read().await
 }
 
 /// A request to the connection with its saved credential, or its signed-in session:
 /// when the server refuses the session, sign in again once.
-async fn to_connection(kind: &str, t: &Target, auth: &Auth, client: &reqwest::Client, secret: &Secret, request: Request) -> Result<Exchange, String> {
+async fn reply_from_connection(kind: &str, t: &Target, auth: &Auth, client: &reqwest::Client, secret: &Secret, request: Request) -> Result<Reply, String> {
     let Auth::Login(login) = auth else {
-        return deliver(client, Credential::for_auth(auth, secret), auth, secret, request).await;
+        return dispatch(client, Credential::for_auth(auth, secret), auth, secret, request).await;
     };
     let session = crate::sessions::credential(kind, t, login, secret, client, false).await?;
-    let first = deliver(client, Some(session), auth, secret, request.clone()).await?;
+    let first = dispatch(client, Some(session), auth, secret, request.clone()).await?;
     // A fresh session that's refused means this request isn't allowed: don't sign in again.
     if !matches!(first.status, 401 | 403) || !crate::sessions::renewable(kind, &t.account) {
         return Ok(first);
     }
     let session = crate::sessions::credential(kind, t, login, secret, client, true).await?;
-    deliver(client, Some(session), auth, secret, request).await
+    dispatch(client, Some(session), auth, secret, request).await
 }
 
 impl Exchange {
@@ -349,8 +361,96 @@ impl Exchange {
     }
 }
 
+/// A response whose body hasn't been read. Its headers are already as packages may see
+/// them (see `Exchange`).
+pub(crate) struct Reply {
+    pub status: u16,
+    pub headers: Map<String, Value>,
+    response: reqwest::Response,
+    credential: Option<Credential>,
+    key: String,
+}
+
+impl Reply {
+    /// Read the whole body, up to `RESPONSE_LIMIT`.
+    async fn read(mut self) -> Result<Exchange, String> {
+        let mut body = Vec::new();
+        while let Some(chunk) = self.response.chunk().await.map_err(|_| "Connection interrupted")? {
+            if body.len() + chunk.len() > RESPONSE_LIMIT {
+                return Err("Response exceeds 8 MiB".into());
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(Exchange { status: self.status, headers: self.headers, body, credential: self.credential, key: self.key })
+    }
+
+    /// The next piece of the body as it arrives, `None` at its end. A live body has no
+    /// size limit; it masks any echo of the credential (see `Masker`) before a view sees it.
+    pub(crate) async fn chunk(&mut self) -> Result<Option<bytes::Bytes>, String> {
+        self.response.chunk().await.map_err(|_| "Connection interrupted".to_string())
+    }
+
+    /// The secrets a live body must never carry to a view.
+    pub(crate) fn masker(&self) -> Masker {
+        Masker::new(self.credential.as_ref().map(Credential::secret).into_iter().chain([self.key.as_str()]))
+    }
+}
+
+/// Masks a credential in a binary body that arrives in pieces, as `scrub` does for text.
+/// Each secret (and its query-string form) is overwritten with `*` of the same length, so
+/// the body's framing is kept; the tail of each piece waits for the next in case a secret
+/// spans the two.
+pub(crate) struct Masker {
+    secrets: Vec<Vec<u8>>,
+    held: Vec<u8>,
+}
+
+impl Masker {
+    fn new<'a>(secrets: impl Iterator<Item = &'a str>) -> Masker {
+        let mut found: Vec<Vec<u8>> = Vec::new();
+        for secret in secrets.filter(|s| s.len() >= 6) {
+            let mut form = Url::parse("http://x/").unwrap();
+            form.query_pairs_mut().append_pair("k", secret);
+            let encoded = form.query().unwrap_or("k=")[2..].to_string();
+            for candidate in [secret.as_bytes().to_vec(), encoded.into_bytes()] {
+                if !found.contains(&candidate) {
+                    found.push(candidate);
+                }
+            }
+        }
+        Masker { secrets: found, held: Vec::new() }
+    }
+
+    /// Mask `piece` and return what is safe to pass on.
+    pub(crate) fn push(&mut self, piece: &[u8]) -> Vec<u8> {
+        let Some(longest) = self.secrets.iter().map(Vec::len).max() else { return piece.to_vec() };
+        self.held.extend_from_slice(piece);
+        self.mask();
+        let keep = (longest - 1).min(self.held.len());
+        let rest = self.held.split_off(self.held.len() - keep);
+        std::mem::replace(&mut self.held, rest)
+    }
+
+    /// What is held back, at the end of the body.
+    pub(crate) fn finish(&mut self) -> Vec<u8> {
+        self.mask();
+        std::mem::take(&mut self.held)
+    }
+
+    fn mask(&mut self) {
+        for secret in &self.secrets {
+            let mut at = 0;
+            while let Some(found) = self.held[at..].windows(secret.len()).position(|w| w == secret.as_slice()) {
+                let start = at + found;
+                self.held[start..start + secret.len()].fill(b'*');
+                at = start + secret.len();
+            }
+        }
+    }
+}
+
 /// Send a request with `credential`, which `exchange` gives only to the connection.
-async fn deliver(client: &reqwest::Client, credential: Option<Credential>, auth: &Auth, secret: &Secret, request: Request) -> Result<Exchange, String> {
+async fn dispatch(client: &reqwest::Client, credential: Option<Credential>, auth: &Auth, secret: &Secret, request: Request) -> Result<Reply, String> {
     let mut url = request.url.clone();
     let header = credential.as_ref().and_then(|c| c.apply(&mut url));
     let method = reqwest::Method::from_bytes(request.method.as_bytes()).map_err(|_| "Unsupported method")?;
@@ -367,7 +467,7 @@ async fn deliver(client: &reqwest::Client, credential: Option<Credential>, auth:
         builder = builder.body(body);
     }
     // Errors are fixed text: a reqwest error names the URL, which may carry a query key.
-    let mut response = builder.send().await.map_err(|_| "Server unreachable".to_string())?;
+    let response = builder.send().await.map_err(|_| "Server unreachable".to_string())?;
     let status = response.status().as_u16();
     let headers: Map<String, Value> = response
         .headers()
@@ -375,14 +475,7 @@ async fn deliver(client: &reqwest::Client, credential: Option<Credential>, auth:
         .filter(|(name, _)| !matches!(name.as_str(), "set-cookie" | "www-authenticate"))
         .filter_map(|(name, value)| Some((name.as_str().to_string(), Value::String(scrub(value.to_str().ok()?, credential.as_ref(), &secret.key)))))
         .collect();
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| "Connection interrupted")? {
-        if body.len() + chunk.len() > RESPONSE_LIMIT {
-            return Err("Response exceeds 8 MiB".into());
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(Exchange { status, headers, body, credential, key: secret.key.clone() })
+    Ok(Reply { status, headers, response, credential, key: secret.key.clone() })
 }
 
 // ------------------------------------------------------- tier 1: declarative --
@@ -1134,6 +1227,23 @@ mod tests {
     }
 
     #[test]
+    fn a_live_body_masks_the_credential_even_across_pieces() {
+        let mut masker = Masker::new(["s3cret-key/+", "short"].into_iter());
+        let body = b"..s3cret-key/+..s3cret-key%2F%2B..short..".to_vec();
+        // Split everywhere, including inside each secret.
+        for cut in 0..body.len() {
+            let mut out = masker.push(&body[..cut]);
+            out.extend(masker.push(&body[cut..]));
+            out.extend(masker.finish());
+            assert_eq!(out.len(), body.len(), "the body keeps its length and framing");
+            let text = String::from_utf8(out).unwrap();
+            assert_eq!(text, "..************..****************..short..", "cut at {cut}");
+        }
+        let mut none = Masker::new(std::iter::empty());
+        assert_eq!(none.push(b"abc"), b"abc", "nothing is held back without a secret");
+    }
+
+    #[test]
     fn an_expired_session_signs_in_again_once_and_the_session_stays_hidden() {
         // An old session (SID=one) is refused, Dashledge signs in again (SID=two), the retry succeeds.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1234,10 +1344,11 @@ mod tests {
         let base = Url::parse(&format!("{address}/")).unwrap();
         let auth = Auth::Query { name: "apikey".into() };
         let secret = Secret { user: String::new(), key: "sab-test-key".into() };
-        let result = tauri::async_runtime::block_on(deliver(
-            &crate::connections::plain_client(), Credential::for_auth(&auth, &secret), &auth, &secret,
-            Request { url: base.join("api?mode=queue").unwrap(), method: "GET".into(), headers: vec![], body: None, timeout: None },
-        )).unwrap().into_json();
+        let result = tauri::async_runtime::block_on(async {
+            dispatch(&crate::connections::plain_client(), Credential::for_auth(&auth, &secret), &auth, &secret,
+                Request { url: base.join("api?mode=queue").unwrap(), method: "GET".into(), headers: vec![], body: None, timeout: None },
+            ).await?.read().await
+        }).unwrap().into_json();
         assert!(server.join().unwrap().starts_with("GET /api?mode=queue&apikey=sab-test-key "));
         assert!(!result.to_string().contains("sab-test-key"), "{result}");
         assert_eq!(result["status"], 302);
