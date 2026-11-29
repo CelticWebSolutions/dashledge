@@ -26,6 +26,11 @@ export function fitGrid(count,width,height,{gap=12,aspect=2.2,minWidth=180,minHe
   return {columns,rows:Math.ceil(count/columns),scroll:true,rowHeight:minHeight};
 }
 
+// An installed package without a stored icon is served by the widget host.
+export function widgetIcon(config,kind){
+  return widgetInfo(config,kind)?.icon||(config.plugins.some(p=>p.id===kind)?'/widget-icon/'+encodeURIComponent(kind):'');
+}
+
 // A schematic of the page: each section at its place, with its widget's icon.
 function layoutMap(config,page,vertical){
   const map=el('span','page-card-map');
@@ -36,7 +41,7 @@ function layoutMap(config,page,vertical){
     const [x,y,w,h]=vertical?[r.y,r.x,r.h,r.w]:[r.x,r.y,r.w,r.h];
     const cell=el('i',slot.kind==='empty'?'empty':'');
     Object.assign(cell.style,{left:x*100+'%',top:y*100+'%',width:w*100+'%',height:h*100+'%'});
-    const icon=slot.kind!=='empty'&&widgetInfo(config,slot.kind)?.icon;
+    const icon=slot.kind!=='empty'&&widgetIcon(config,slot.kind);
     if(icon){const img=el('img');img.src=icon;img.alt='';img.decoding='async';cell.append(img)}
     map.append(cell);
   });
@@ -59,6 +64,8 @@ function card(config,page,index,currentId,vertical,choose){
 // Fill `list` with one card per page and keep the grid fitted while it's shown.
 // Returns a function that stops the fitting.
 export function renderPageCards(list,{config,currentId,vertical,choose}){
+  // A refresh while the selector is open keeps the scroll position and the focused card.
+  const top=list.scrollTop,focused=list.contains(document.activeElement)?document.activeElement.dataset.page:null;
   list.replaceChildren(...config.pages.map((p,i)=>card(config,p,i,currentId,vertical,choose)));
   list.dataset.count=String(config.pages.length);
   function fit(){
@@ -72,6 +79,8 @@ export function renderPageCards(list,{config,currentId,vertical,choose}){
     list.dataset.columns=String(grid.columns);
   }
   const observer=new ResizeObserver(fit);observer.observe(list);fit();
+  list.scrollTop=top;
+  if(focused)[...list.children].find(c=>c.dataset.page===focused)?.focus({preventScroll:true});
   return ()=>observer.disconnect();
 }
 

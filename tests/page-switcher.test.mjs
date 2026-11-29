@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
-import {fitGrid} from '../ui/page-switcher.js';
+import {fitGrid,widgetIcon} from '../ui/page-switcher.js';
 
 // The dashboard's em on the Edge: 1.18vw of 1920 (scaled) or 30px (native 2560).
 const sizes=em=>({gap:em*.6,aspect:2.2,minWidth:em*7.5,minHeight:em*4.2});
@@ -93,4 +93,12 @@ test('a mouse drag a package view reports opens the selector only from the home 
   assert.equal(t.win.__edgeLift(1280,500,1280,300),false);
   assert.equal(t.win.__edgeLift(1280,712,1280,700),false);
   assert.equal(t.pickers,1);
+});
+
+test('cards show an icon for built-in widgets and for installed packages without a stored one',()=>{
+  const config={plugins:[{id:'plugin.dgruhin-hrizn.scorebug',apiVersion:2,title:'Scorebug'},{id:'plugin.x.y',apiVersion:2,title:'Y',iconData:'data:image/png;base64,iVBORw0'}],removedWidgets:[]};
+  assert.equal(widgetIcon(config,'cpu'),'widget-icons/cpu.svg');
+  assert.equal(widgetIcon(config,'plugin.dgruhin-hrizn.scorebug'),'/widget-icon/plugin.dgruhin-hrizn.scorebug');
+  assert.equal(widgetIcon(config,'plugin.x.y'),'data:image/png;base64,iVBORw0');
+  assert.equal(widgetIcon(config,'not-installed'),'');
 });
