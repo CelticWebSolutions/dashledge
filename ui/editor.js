@@ -69,13 +69,13 @@ function fixState(kind,state){
 }
 // Add a widget to a page: an empty section, or a new full-screen page. Photos and
 // Shortcuts open their editors first, as they do in Pages & layouts.
-function placeDialog(kind){
+function placeDialog(kind,{step=null}={}){
   const title=widgetInfo(config,kind)?.title||titles[kind];
   const spaces=config.pages.flatMap(p=>p.slots.flatMap((s,i)=>s.kind==='empty'?[[s.id,p.name+' · Section '+(i+1)]]:[]));
   const where=select([['new','A new full-screen page'],...spaces],spaces[0]?.[0]||'new',()=>{});
-  formDialog('Add '+title+' to a page',[field('Where',where),el('p','sub','Choose an empty section, or give it a page of its own.')],()=>{
+  formDialog('Add '+title+' to a page',[...(step?[step]:[]),field('Where',where),el('p','sub','Choose an empty section, or give it a page of its own.')],()=>{
     const destination=where.value;setTimeout(()=>placeAt(kind,title,destination));
-  },'Add');
+  },'Add',step?'Skip for now':'Cancel');
 }
 function placeAt(kind,title,destination){
   const custom=['photos','shortcuts'].includes(kind);
@@ -111,10 +111,10 @@ function change(fn,layoutEdit=true){
   if(layoutEdit){undo.push(before);if(undo.length>30)undo.shift()}else undo=[];
   render();return true;
 }
-function formDialog(title,fields,apply,submitLabel='Save'){
+function formDialog(title,fields,apply,submitLabel='Save',cancelLabel='Cancel'){
   const d=el('dialog','admin-dialog'),f=el('form','fields'),error=el('p','form-error');
   d.setAttribute('aria-label',title);error.setAttribute('role','alert');
-  const ok=el('button','primary',submitLabel),actions=row(button('Cancel',()=>d.close()),ok);
+  const ok=el('button','primary',submitLabel),actions=row(button(cancelLabel,()=>d.close()),ok);
   actions.classList.add('form-actions');f.append(el('h2','',title),...fields,error,actions);
   d.append(f);document.body.append(d);d.onclose=()=>d.remove();
   f.onsubmit=async e=>{e.preventDefault();ok.disabled=true;try{await apply();d.close()}catch(e){error.textContent=e.message||String(e)}finally{ok.disabled=false}};
@@ -454,7 +454,7 @@ function hintedField(control){
   hint.id='field-hint-'+(++hintCount);control.setAttribute('aria-describedby',hint.id);f.append(hint);
   return {field:f,set(text,label){f.firstChild.textContent=label;hint.textContent=text?.hint||'';hint.hidden=!text?.hint}};
 }
-function sourceForm(widget,existing){
+function sourceForm(widget,existing,{step=null,onSaved=null}={}){
   const info=widgetInfo(config,widget),kind=info.feed,forms=connectionForms(kind);
   const live=packageInfo.get(kind)||installedPackages.get(kind),serverField=live?.displayName?.serverField||info.serverField;
   const name=input(existing?.name),address=input(existing?.address,'url'),secret=input('','password'),username=input('');
@@ -517,7 +517,7 @@ function sourceForm(widget,existing){
     address.addEventListener('input',offer);typePicker.addEventListener('change',offer);offer();
   }
   const title=existing?'Edit '+connectionLabel(existing):'Connect '+(info.title||sourceNames[kind]||'a server');
-  const dialog=formDialog(title,[typeField,guide,addressRow.field,usernameRow.field,secretRow.field,nameRow.field,...extra],async()=>{
+  const dialog=formDialog(title,[...(step?[step]:[]),typeField,guide,addressRow.field,usernameRow.field,secretRow.field,nameRow.field,...extra],async()=>{
     const u=new URL(address.value);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash)throw Error('Use an HTTP(S) URL without embedded credentials or query');
     const f=form(),obj={id:existing?.id||id(),name:f.name?name.value.trim():existing?.name||'',kind,address:u.href};
     if(typed)obj.type=typePicker.value;
@@ -537,7 +537,8 @@ function sourceForm(widget,existing){
     change(()=>{if(existing)config.sources[config.sources.findIndex(item=>item.id===existing.id)]=obj;else config.sources.push(obj);
       if(connectionsFor(config,widget).length===1)useDefault(config,widget,obj.id);
     },false);
-  },existing?'Save':'Connect');
+    if(onSaved)setTimeout(onSaved);
+  },existing?'Save':'Connect',step?'Skip for now':'Cancel');
   dialog.classList.add('connection-dialog');
   if(proxmox)dialog.classList.add('wide-dialog');
 }
@@ -713,12 +714,34 @@ function installV2(info,bytes){
 // The install sheet for a checked package from a file or the Marketplace. `install`
 // installs it and returns the installed package's info.
 // `after` runs once the package is recorded in the layout, for example to redraw the Marketplace.
+// Setting a widget up after a fresh install: review its access, connect it if it needs a
+// server, then place it. Each step is its own sheet with Skip for now; a skipped step
+// stays on the widget's card as Needs connection or Not placed.
+const SETUP=['Review access','Connect','Place'];
+function setupSteps(current,steps){
+  const list=el('ol','setup-steps');list.setAttribute('aria-label','Step '+(steps.indexOf(current)+1)+' of '+steps.length);
+  for(const name of steps){
+    const item=el('li',steps.indexOf(name)<steps.indexOf(current)?'done':name===current?'current':'',name);
+    if(name===current)item.setAttribute('aria-current','step');
+    list.append(item);
+  }
+  return list;
+}
+function continueSetup(kind,steps){
+  const state=stateOf(kind),title=widgetInfo(config,kind)?.title||kind;
+  // The install sheet guessed from the manifest; the layout entry now knows.
+  if(state.key==='connect'&&!steps.includes('Connect'))steps=SETUP;
+  if(state.key==='connect'&&steps.includes('Connect'))return sourceForm(kind,undefined,{step:setupSteps('Connect',steps),onSaved:()=>continueSetup(kind,steps)});
+  if(state.key==='place')return placeDialog(kind,{step:setupSteps('Place',steps)});
+  if(state.key==='ready')notice(title+' is set up.');
+}
 function installSheet(info,install,after){
   const old=config.plugins.find(p=>p.id===info.id);
+  const steps=old?null:SETUP.filter(step=>step!=='Connect'||(info.sources?.min||0)>0);
   if(info.origin==='bundled'||Object.hasOwn(titles,info.id))throw Error('A built-in widget already uses this ID.');
   const permissions=el('ul','package-permissions');
   for(const line of permissionSummary(info,old))permissions.append(el('li','',line));
-  const fields=[el('p','',info.description||'')];
+  const fields=[...(steps?[setupSteps('Review access',steps)]:[]),el('p','',info.description||'')];
   const facts=packageFacts(info);
   if(facts)fields.push(el('p','package-facts',facts));
   fields.push(el('h3','','This widget'));
@@ -730,6 +753,7 @@ function installSheet(info,install,after){
     if(!saved)throw Error('Could not save this package.');
     syncSourceTables();loadMarketIds();
     try{await after?.()}catch{}
+    if(steps)setTimeout(()=>continueSetup(installedInfo.id,steps));
   },old?'Update widget':'Install widget');
 }
 // A package connector's recent console output, refreshed while the dialog is open.

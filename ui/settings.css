@@ -281,4 +281,10 @@
 .studio-needs .studio-heading {font-size:15px;margin:0 0 10px}
 .library-state {margin-left:auto;font-size:11px;white-space:nowrap}.library-state.warning {color:#f0c46a}.library-state.danger {color:#ff8f84}
 .library-state + .admin-icon {margin-left:6px !important}
+/* Setting a widget up after install: Review access, Connect, Place. */
+.setup-steps {display:flex;flex-wrap:wrap;gap:6px;margin:0 0 4px;padding:0;list-style:none;counter-reset:step}
+.setup-steps li {counter-increment:step;display:flex;align-items:center;gap:6px;padding:4px 10px 4px 5px;border:1px solid var(--border);border-radius:999px;font-size:12px;color:var(--sub)}
+.setup-steps li::before {content:counter(step);display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#2b3133;font-size:10.5px;font-weight:700}
+.setup-steps li.done {color:#add78d}.setup-steps li.done::before {content:"✓";background:#2f3d2a}
+.setup-steps li.current {color:var(--fg);border-color:var(--lime)}.setup-steps li.current::before {background:var(--lime);color:#1d2a16}
 
