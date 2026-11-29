@@ -5,7 +5,7 @@
 //   "permissions": ["media"],
 //   "media": ["https://cdn.example.com/clips/*/*.mp4"]   // and the host in connector.hosts
 //
-// View:
+// View (the player fills `stage`, so give it a size):
 //   <script src="clip-player.js"></script>
 //   const player = playClip(document.getElementById('stage'), 'https://cdn.example.com/clips/12/goal.mp4',
 //     {title: 'Goal: Kane 54′', keepUntil: endOfToday, onState: state => console.log(state), onClose: () => back()});
@@ -24,12 +24,14 @@
 //   "Tap for sound" button instead of waiting.
 // - The seek bar is a range input marked data-edge-range, so a drag on the Edge seeks
 //   instead of turning the page.
+// - On a short strip the controls sit beside the picture, so they never cover it.
 // - stop() pauses, drops the src and releases the clip, so Dashledge can let the file go.
 (() => {
   const STYLE = `
-.dl-clip{position:relative;display:grid;place-items:center;width:100%;height:100%;background:#000;overflow:hidden;
+.dl-clip{position:absolute;inset:0;container-type:size;background:#000;overflow:hidden;
   --s:var(--px-scale,1);font:600 calc(15px*var(--s))/1.2 system-ui,sans-serif;color:#fff}
-.dl-clip video{width:100%;height:100%;object-fit:contain;background:#000}
+/* Pinned, not sized in percent: a percentage height in a grid or flex parent resolves to nothing or to the clip's own size. */
+.dl-clip video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
 .dl-clip-bar{position:absolute;inset:auto 0 0 0;display:flex;align-items:center;gap:calc(8px*var(--s));
   padding:calc(6px*var(--s)) calc(10px*var(--s));background:linear-gradient(transparent,rgba(0,0,0,.78) 45%)}
 .dl-clip-top{position:absolute;inset:0 0 auto 0;display:flex;align-items:center;gap:calc(10px*var(--s));
@@ -44,7 +46,15 @@
 .dl-clip-time{font-variant-numeric:tabular-nums;white-space:nowrap;min-width:6.4em;text-align:right}
 .dl-clip-sound{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}
 .dl-clip-note{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:1em;color:rgba(255,255,255,.8)}
-.dl-clip [hidden]{display:none}`;
+.dl-clip [hidden]{display:none}
+/* A short strip: the picture on the left, title and controls beside it instead of over it. */
+@container (max-height: 300px) and (min-aspect-ratio: 3/1) {
+  .dl-clip video{right:auto;width:calc(100cqh*16/9)}
+  .dl-clip-top,.dl-clip-bar{left:calc(100cqh*16/9);background:none;padding-left:calc(16px*var(--s))}
+  .dl-clip-top{bottom:50%;align-items:flex-end}
+  .dl-clip-bar{top:50%;align-items:flex-start}
+  .dl-clip-sound{left:calc(50cqh*16/9)}
+}`;
   const ICONS = {
     play: 'M8 5v14l11-7z', pause: 'M6 5h4v14H6zm8 0h4v14h-4z',
     sound: 'M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z',
@@ -84,6 +94,8 @@
     video.playsInline = true;
     video.preload = 'auto';
     root.prepend(video);
+    // The player fills the container, whatever its layout; it needs a positioned box.
+    if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
     container.replaceChildren(root);
 
     const note = root.querySelector('.dl-clip-note'), bar = root.querySelector('.dl-clip-bar');
