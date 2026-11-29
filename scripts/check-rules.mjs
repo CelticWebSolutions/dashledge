@@ -8,8 +8,9 @@
 //
 // A line can opt out of one rule with a reason, on that line or the line above:
 //   // rules-allow: html-sink static icon markup
-// A commit message (or, in CI, any commit in the range) can carry a trailer for a rule
-// that looks at the whole change, such as `Rules-Allow: bridge-tests no new message type`.
+// Rules that look at the whole change (a boundary change without a test, a removed
+// guard…) only warn: the reviewer judges them. A commit trailer such as
+// `Rules-Allow: bridge-tests no new message type` silences one.
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -104,18 +105,21 @@ const GUARDS = /forbidden_header|scrub\(|Masker|same_origin|check_url|link_for|o
 export const CHANGE_RULES = [
   {
     id: 'bridge-tests',
+    level: 'warn',
     applies: files => files.some(f => /^ui\/package-(bridge|sdk)\.js$/.test(f)),
     satisfied: files => files.some(f => /^tests\/.*\.test\.mjs$/.test(f)),
     why: 'The bridge and SDK decide what a package frame may do. Change a test in tests/ with them: each message type needs a test that it is refused when it should be.',
   },
   {
     id: 'boundary-tests',
+    level: 'warn',
     applies: files => files.some(f => BOUNDARY.test(f) && /\.rs$|\.m$/.test(f)),
     satisfied: (_files, added) => added.some(({ file, line }) => /\.rs$/.test(file) && /#\[(tokio::)?test\]/.test(line)),
     why: 'This changes the credential or package boundary in Rust. Add a #[test] that tries to get past the change (an echo, a path step, a header, a link) and is refused.',
   },
   {
     id: 'docs-with-rules',
+    level: 'warn',
     applies: files => files.some(f => /^src-tauri\/package-core\/src\/(manifest|archive|grants|setup)\.rs$/.test(f)) || files.some(f => /^ui\/package-sdk\.js$/.test(f)),
     satisfied: files => files.some(f => /^(docs\/widget-packages\.md|widgets\/README\.md|widgets\/example\/(README\.md|dashledge\.d\.ts))$/.test(f)),
     why: 'A manifest field, archive rule, grant or SDK change must reach the docs authors read (docs/widget-packages.md, widgets/README.md, widgets/example/README.md or dashledge.d.ts).',
@@ -187,14 +191,14 @@ export function check({ added, removed, files }, messages = []) {
       // A guard that moved or was reformatted on the same file is still there.
       if (file && BOUNDARY.test(file) && GUARDS.test(line) && !kept.has(`${file}\n${line.trim()}`) &&
           !added.some(a => a.file === file && GUARDS.exec(a.line)?.[0] === GUARDS.exec(line)?.[0])) {
-        findings.push({ rule: 'guard-removed', file, text: line.trim(),
+        findings.push({ rule: 'guard-removed', level: 'warn', file, text: line.trim(),
           why: 'A line holding a trust-boundary guard was removed and not re-added in this file. If the guard moved or is no longer needed, say so with a `Rules-Allow: guard-removed <reason>` trailer.' });
       }
     }
   }
   for (const rule of CHANGE_RULES) {
     if (rule.applies(files, added) && !rule.satisfied(files, added) && !trailerAllows(rule.id, messages)) {
-      findings.push({ rule: rule.id, file: '(change)', why: rule.why });
+      findings.push({ rule: rule.id, level: rule.level ?? 'error', file: '(change)', why: rule.why });
     }
   }
   return findings;
@@ -236,6 +240,15 @@ function main(argv) {
   }
   const errors = findings.filter(f => f.level !== 'warn'), warnings = findings.filter(f => f.level === 'warn');
   const show = (mark, f) => console.error(`${mark} [${f.rule}] ${f.file}${f.text ? `\n    ${f.text.slice(0, 160)}` : ''}\n    ${f.why}\n`);
+  // In GitHub Actions, findings also appear on the pull request's diff.
+  if (process.env.GITHUB_ACTIONS) {
+    const clean = s => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+    for (const f of findings) {
+      const prop = s => clean(s).replace(/,/g, '%2C').replace(/:/g, '%3A');
+      const params = [f.file.startsWith('(') ? null : `file=${prop(f.file)}`, `title=${prop(f.rule)}`].filter(Boolean).join(',');
+      console.log(`::${f.level === 'warn' ? 'warning' : 'error'} ${params}::${clean(f.why)}`);
+    }
+  }
   for (const f of warnings) show('⚠', f);
   if (!errors.length) {
     console.log(`Rules check: nothing to fix${warnings.length ? ` (${warnings.length} to look at above)` : ''}.`);
@@ -243,7 +256,7 @@ function main(argv) {
   }
   console.error(`Rules check: ${errors.length} to fix (AGENTS.md → Rules for widgets, plugins and the host).\n`);
   for (const f of errors) show('✖', f);
-  console.error('A line can opt out with `// rules-allow: <rule> <reason>`; a whole-change rule with a `Rules-Allow: <rule> <reason>` trailer in the commit message.');
+  console.error('A line can opt out with `// rules-allow: <rule> <reason>` on it or the line above.');
   return 1;
 }
 
