@@ -88,6 +88,12 @@ test('images load only with the permission and move into the frame by transfer',
     assert.equal(calls.at(-1)[1].connection, 2, 'a view may name one of its connections');
     await handleMessage(entry, {dashledge: 1, type: 'command', id: 5, name: 'image', args: {path: 'api/a.jpg', connection: 'x'}});
     assert.equal('connection' in calls.at(-1)[1], false, 'anything but a small index means the first');
+    await handleMessage(entry, {dashledge: 1, type: 'command', id: 6, name: 'image', args: {path: 'api/a.jpg', keepUntil: 1_900_000_000_000}});
+    assert.equal(calls.at(-1)[1].keepUntil, 1_900_000_000_000, 'a keep time passes through');
+    for (const keepUntil of ['soon', -5, Infinity, null]) {
+      await handleMessage(entry, {dashledge: 1, type: 'command', id: 7, name: 'image', args: {path: 'api/a.jpg', keepUntil}});
+      assert.equal('keepUntil' in calls.at(-1)[1], false, `no keep for ${keepUntil}`);
+    }
   } finally {
     window.__TAURI__.core.invoke = previous;
   }
@@ -284,4 +290,32 @@ test('Widgets that declare speech can say a line, only while on screen', async (
     window.__TAURI__.core.invoke = original;
   }
   assert.ok(permissionSummary({permissions: ['speech']}).some(line => line.includes('aloud')));
+});
+
+test('the SDK reuses an image and extends its keep without fetching it again', async () => {
+  const script = await readFile(new globalThis.URL('../ui/package-sdk.js', import.meta.url), 'utf8');
+  const listeners = new Map(), sent = [];
+  const host = {postMessage: message => {
+    sent.push(message);
+    if (message.type === 'command') queueMicrotask(() => listeners.get('message')({source: host,
+      data: {dashledge: 1, type: 'reply', id: message.id, value: {type: 'image/png', bytes: new ArrayBuffer(4)}}}));
+  }};
+  const window = {parent: host, addEventListener: (name, cb) => listeners.set(name, cb)};
+  const document = {documentElement: {dataset: {}, style: {setProperty() {}}}, addEventListener() {}, querySelector() { return null; }};
+  let made = 0;
+  const blobs = {createObjectURL: () => `blob:${++made}`, revokeObjectURL() {}};
+  vm.runInNewContext(script, {window, document, Event, setTimeout, queueMicrotask, Blob, URL: blobs});
+  const images = () => sent.filter(m => m.type === 'command' && m.name === 'image').map(m => m.args);
+  const D = window.Dashledge;
+
+  const first = await D.image('nfl/a/b/thumb.png', {keepUntil: 1000});
+  assert.equal(first, 'blob:1');
+  assert.equal(images().at(-1).keepUntil, 1000);
+  assert.equal(await D.image('nfl/a/b/thumb.png'), first, 'reused without asking again');
+  assert.equal(await D.image('nfl/a/b/thumb.png', {keepUntil: 500}), first, 'a shorter keep changes nothing');
+  assert.equal(images().length, 1);
+  assert.equal(await D.image('nfl/a/b/thumb.png', {keepUntil: new Date(2000)}), first, 'same blob: URL when kept longer');
+  assert.equal(images().length, 2);
+  assert.deepEqual({...images().at(-1), connection: undefined}, {path: 'nfl/a/b/thumb.png', connection: undefined, keepUntil: 2000, fresh: false}, 'only extends the keep');
+  assert.equal(await D.image('nfl/a/b/thumb.png', {fresh: true}), 'blob:2', 'fresh fetches again');
 });

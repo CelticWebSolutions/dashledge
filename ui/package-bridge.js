@@ -316,8 +316,9 @@ export async function handleMessage(entry, message) {
         // frame gets them by transfer and shows them from its own blob: URL.
         if (message.name === 'image' && granted(entry, 'images')) {
           const path = typeof message.args?.path === 'string' ? message.args.path.slice(0, 2048) : '';
+          const keepUntil = Number(message.args?.keepUntil);
           const bytes = await invoke('package_image', {id: entry.feed, viewer: entry.viewer, path, fresh: message.args?.fresh === true,
-            ...connectionIndex(message.args?.connection)});
+            ...connectionIndex(message.args?.connection), ...(Number.isFinite(keepUntil) && keepUntil > 0 ? {keepUntil} : {})});
           const buffer = bytes instanceof ArrayBuffer ? bytes : new Uint8Array(bytes).buffer;
           return post(entry, {type: 'reply', id: message.id, value: {type: imageType(buffer), bytes: buffer}}, [buffer]);
         }

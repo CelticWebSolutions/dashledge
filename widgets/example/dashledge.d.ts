@@ -188,8 +188,8 @@ declare namespace DashledgeView {
       /** Requires `settings.choices`. Called when someone taps Check now in this placement's settings: look again, then offer. Returns an unsubscribe function. */
       onRefresh(callback: () => void): () => void;
     };
-    /** Requires the `images` permission. Load an image the manifest's `images` patterns allow: a path under the connection's address (`api/v3/mediacover/12/poster-250.jpg`) or a full URL on a connector host. Resolves with a `blob:` URL for `<img src>` or CSS. The same path reuses its URL; `{fresh: true}` fetches again, as for a camera snapshot, and revokes the previous URL. Only JPEG, PNG, GIF and WebP load. */
-    image(path: string, options?: {fresh?: boolean} & ConnectionOption): Promise<string>;
+    /** Requires the `images` permission. Load an image the manifest's `images` patterns allow: a path under the connection's address (`api/v3/mediacover/12/poster-250.jpg`) or a full URL on a connector host. Resolves with a `blob:` URL for `<img src>` or CSS. The same path reuses its URL; `{fresh: true}` fetches again, as for a camera snapshot, and revokes the previous URL. `{keepUntil}` (a `Date` or epoch milliseconds, at most 8 days ahead) keeps the image on disk until then, so the server is asked once across reloads and restarts; asking again with a later time extends the keep without a fetch. A path segment may carry percent-escapes (`TA%26M`), but not ones for `/`, `\`, `.`, `%` or control characters. Only JPEG, PNG, GIF and WebP load. */
+    image(path: string, options?: {fresh?: boolean; keepUntil?: Date | number} & ConnectionOption): Promise<string>;
     /** Requires the `stream` permission. */
     stream: {
       /** Open a route the manifest's `streams` declare (a WebSocket, or with `"transport": "http"` a live audio or video body), on the placement's connection, filling its {placeholders} from `params`. Dashledge adds the credential. At most 4 per placement and 16 across a widget's placements; past either, it rejects with an Error whose message starts with `Stream limit:`. */

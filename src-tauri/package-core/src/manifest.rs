@@ -357,11 +357,42 @@ pub fn split_origin(pattern: &str) -> Option<(&str, &str)> {
 }
 
 /// An image route or pattern: relative segments of URL-safe characters (`*` in a pattern).
+/// A requested path may also carry percent-escapes, such as `TA%26M` for a team named
+/// `TA&M`, but never one that decodes to a separator, a dot, a percent sign or a control
+/// character, so a server that decodes the path can't see a different route than the
+/// one the pattern matched.
 fn image_path(path: &str, pattern: bool) -> Result<(), String> {
     let ok = !path.is_empty() && path.len() <= 200 && !path.starts_with('/')
-        && path.split('/').all(|s| !s.is_empty() && s != "." && s != ".."
-            && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.~".contains(&b) || (pattern && b == b'*')));
+        && path.split('/').all(|s| !s.is_empty() && s != "." && s != ".." && image_segment(s, pattern));
     if ok { Ok(()) } else { fail(format!("Image route “{path}” must be a relative path of letters, digits and - _ . ~")) }
+}
+
+fn image_segment(segment: &str, pattern: bool) -> bool {
+    let bytes = segment.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'%' && !pattern {
+            let byte = bytes.get(i + 1..i + 3)
+                .and_then(|hex| std::str::from_utf8(hex).ok())
+                .filter(|hex| hex.bytes().all(|h| h.is_ascii_hexdigit()))
+                .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+            match byte {
+                Some(d) if d >= 0x20 && d != 0x7f && !b"/\\.%".contains(&d) => decoded.push(d),
+                _ => return false,
+            }
+            i += 3;
+        } else if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) || (pattern && b == b'*') {
+            decoded.push(b);
+            i += 1;
+        } else {
+            return false;
+        }
+    }
+    // Escapes must spell valid UTF-8: overlong forms such as `%C0%AF` (a `/` to lax
+    // decoders) and cut-off sequences are refused.
+    std::str::from_utf8(&decoded).is_ok()
 }
 
 /// Whether a requested image path (no query) fits a pattern, segment by segment.
@@ -1310,6 +1341,21 @@ mod tests {
         assert!(!image_matches("api/v3/mediacover/*/poster-*.jpg", "api/v3/mediacover/12/fanart.jpg"));
         assert!(!image_matches("api/*/latest.jpg", "api/a/b/latest.jpg"), "* stays within a segment");
         assert!(!image_matches("api/*/latest.jpg", "api/../latest.jpg"));
+        // Percent-escapes in a requested path: names such as `TA&M`, `AVE M` or `José`.
+        for ok in ["ncaaf/TA%26M/TEX/thumb.png", "ncaaf/AVE%20M/W%26m/thumb.png", "ncaam/Jos%C3%A9/a/thumb.png"] {
+            assert!(image_matches("*/*/*/thumb.png", ok), "{ok}");
+        }
+        // Never an escape that decodes to a separator, dot, percent or control character,
+        // or a broken one, so a decoding server can't route elsewhere.
+        for bad in ["a/..%2Fsecret/b/thumb.png", "a/%2e%2e/b/thumb.png", "a/%2E/b/thumb.png", "a/x%5Cy/b/thumb.png",
+                    "a/x%252F/b/thumb.png", "a/x%00/b/thumb.png", "a/x%0A/b/thumb.png", "a/x%7F/b/thumb.png",
+                    "a/x%2/b/thumb.png", "a/x%G1/b/thumb.png", "a/x%/b/thumb.png", "a/x&y/b/thumb.png", "a/x y/b/thumb.png",
+                    "a/x%C0%AF/b/thumb.png", "a/%C0%AE%C0%AE/b/thumb.png", "a/x%E0%80%AF/b/thumb.png", "a/x%C3/b/thumb.png"] {
+            assert!(!image_matches("*/*/*/thumb.png", bad), "{bad}");
+        }
+        let mut escaped = p.clone();
+        escaped["images"] = json!(["api/%26/*.jpg"]);
+        assert!(validate(&escaped, Origin::Installed).is_err(), "patterns stay unescaped; * matches escapes");
         assert_eq!(split_origin("https://api.example.com/t/p/*"), Some(("https://api.example.com", "t/p/*")));
         assert!(image_query("h=360&bbox=1") && !image_query("x=<script>"));
     }

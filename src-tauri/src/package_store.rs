@@ -481,6 +481,7 @@ pub fn remove_widget_package(window: tauri::WebviewWindow, app: tauri::AppHandle
     };
     refresh();
     bump(&id);
+    crate::package_media::forget(&app, &id);
     crate::marketplace::forget(&app.path().app_data_dir().map_err(|e| e.to_string())?, &id)?;
     result
 }
