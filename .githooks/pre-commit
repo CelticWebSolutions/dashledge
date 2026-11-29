@@ -1,0 +1,21 @@
+#!/bin/sh
+# Quick checks before each commit. `npm ci` turns these hooks on (core.hooksPath).
+# CI runs the full suite and the rules check on every pull request, so a commit that
+# skips this still has to pass there.
+set -e
+staged=$(git diff --cached --name-only --diff-filter=ACMRD)
+[ -z "$staged" ] && exit 0
+
+# The JavaScript tests take about a second: run them on any commit.
+log=$(mktemp)
+node --no-experimental-webstorage --test tests/*.test.mjs >"$log" 2>&1 || {
+  cat "$log"; rm -f "$log"
+  echo "pre-commit: the JavaScript tests failed." >&2; exit 1
+}
+rm -f "$log"
+
+# Package rules are shared with the Marketplace checker: test them when they change.
+if printf '%s\n' "$staged" | grep -q '^src-tauri/package-core/'; then
+  cargo test -q --manifest-path src-tauri/Cargo.toml -p dashledge-package-core
+  cargo build -q --manifest-path src-tauri/package-core/Cargo.toml --bin dashledge-package
+fi
