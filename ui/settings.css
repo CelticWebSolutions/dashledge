@@ -275,6 +275,49 @@
 .field-hint {font-size:12px;line-height:1.4}
 .connection-more summary {cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--sub)}
 .connection-more[open] {display:grid;gap:10px}
+/* Widget state on Studio cards and in the Pages & layouts library (widget-state.js). */
+.card-badges {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.card-badges .card-meta {margin:0}
+.studio-needs .studio-heading {font-size:15px;margin:0 0 10px}
+.library-state {margin-left:auto;font-size:11px;white-space:nowrap}.library-state.warning {color:#f0c46a}.library-state.danger {color:#ff8f84}
+.library-state + .admin-icon {margin-left:6px !important}
+/* Setting a widget up after install: Review access, Connect, Place. */
+.setup-steps {display:flex;flex-wrap:wrap;gap:6px;margin:0 0 4px;padding:0;list-style:none;counter-reset:step}
+.setup-steps li {counter-increment:step;display:flex;align-items:center;gap:6px;padding:4px 10px 4px 5px;border:1px solid var(--border);border-radius:999px;font-size:12px;color:var(--sub)}
+.setup-steps li::before {content:counter(step);display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#2b3133;font-size:10.5px;font-weight:700}
+.setup-steps li.done {color:#add78d}.setup-steps li.done::before {content:"✓";background:#2f3d2a}
+.setup-steps li.current {color:var(--fg);border-color:var(--lime)}.setup-steps li.current::before {background:var(--lime);color:#1d2a16}
+/* Pages & layouts: each page as a small picture of its layout. */
+.settings .page-tabs .page-card {display:grid;justify-items:start;gap:5px;min-width:92px;padding:6px 9px}
+.page-mini {display:grid;gap:2px;width:76px;height:21px}
+.page-mini i {background:#39413c;border-radius:2px}.page-mini i.filled {background:#6f8a60}
+.settings .page-tabs .page-card.selected .page-mini i.filled {background:#b4ce9f}
+.page-name {max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
+.settings .page-tabs .page-card.drop-before {box-shadow:-3px 0 0 var(--lime)}.settings .page-tabs .page-card.drop-after {box-shadow:3px 0 0 var(--lime)}
+/* Which placements an editor changes: this one, every one, or every new one. */
+.scope-tag {display:inline-flex;align-items:center;margin-left:8px;padding:3px 6px;border:1px solid var(--border);border-radius:4px;font:600 9.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--sub);vertical-align:middle}
+.scope-tag.here {margin-left:0;color:var(--lime);border-color:#4a5e3e}
+.settings-scope {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
+/* The widget page: facts under the title, and what the widget needs now. */
+.widget-facts {margin:-8px 0 12px}
+.widget-needs {display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:11px 14px;border:1px solid var(--border);border-radius:11px;background:#1f2622}
+.widget-needs p {flex:1;margin:0}
+.widget-needs.warning {border-color:#5a4f2c;background:#2a2716}.widget-needs.danger {border-color:#5a3532;background:#2b1c1b}.widget-needs.accent {border-color:#3c5034}
+
+.admin-heading>.row:last-child {margin-left:auto}
+/* Connections: servers by host, shared accounts, Mac access. */
+.server-group {display:grid;gap:4px;padding:12px 0;border-top:1px solid var(--border)}
+.server-group:first-of-type {border-top:0;padding-top:0}
+.server-head {display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:32px}
+.server-head strong {font:600 13px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.account-block {display:grid;gap:8px;padding:14px 0;border-top:1px solid var(--border)}
+.account-block:first-of-type {border-top:0;padding-top:0}
+.account-block h3 {margin:0;font-size:14px}
+.access-list {display:grid}
+.access-row {display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px;min-height:52px;padding:6px 0;border-top:1px solid var(--border)}
+.access-row:first-child {border-top:0}
+.access-row strong,.access-row small {display:block}
+
 /* Choosing a smaller layout: where each widget goes. */
 .admin-dialog.preset-dialog {width:min(560px,92vw)}
 .preset-move {display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1.3fr);align-items:center;gap:10px;min-height:44px}
@@ -282,3 +325,30 @@
 .preset-move .preset-arrow {color:var(--sub)}
 .preset-move select {width:100%;min-height:40px;padding:6px 9px}
 .settings .preset-dialog h3 {margin:6px 0 0;font-size:13px;color:var(--sub);font-weight:600}
+/* Overview: three status cards, then what needs you. */
+.overview-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin:0 0 16px}
+.settings .overview-card {display:grid;justify-items:start;align-content:start;gap:6px;min-height:124px;padding:16px 18px;text-align:left;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:var(--fg)}
+.settings .overview-card:hover {border-color:#4a5550}
+.overview-key {font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--sub)}
+.overview-value {font-size:17px;line-height:1.25}
+.overview-card .market-badge {margin-top:4px}
+.settings .needs-panel {margin:0 0 16px}
+.needs-panel h2 {display:flex;align-items:center;gap:8px}
+.needs-count,.nav-badge {display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:#f0c46a;color:#2a2105;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+.nav-badge {margin-left:auto}
+.needs-row {display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:12px;min-height:58px;padding:8px 0;border-top:1px solid var(--border)}
+.needs-panel h2 + .needs-row {border-top:0}
+.needs-text strong,.needs-text small {display:block}
+.needs-text small {margin-top:2px}
+.needs-why {font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--sub);white-space:nowrap}
+.needs-row button {min-height:40px;white-space:nowrap}
+@media (max-width:720px) {.needs-row {grid-template-columns:auto minmax(0,1fr)}.needs-why {display:none}.needs-row button {grid-column:2;justify-self:start}}
+/* Sidebar groups: Your Edge, This Mac, Dashledge. */
+.settings nav .nav-heading {margin:14px 10px 2px;font-size:10.5px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;color:#7f8985}
+.settings nav .nav-heading:first-child {margin-top:0}
+/* Updates & about. */
+.update-row {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-block:6px}
+.update-row strong,.update-row small {display:block}
+.about-column {display:grid;gap:16px;align-content:start}
+.settings .about-column .about-panel {margin:0}
+.touch-permission {border-top:1px solid var(--border);margin-top:8px}

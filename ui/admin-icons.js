@@ -1,6 +1,8 @@
 // Shared 20-point outline icons for Settings. All geometry is app-owned.
 const paths={
  info:'M10 2a8 8 0 1 1 0 16a8 8 0 1 1 0-16 M10 9v5 M10 6v.5',
+ overview:'M3 9l7-6 7 6v8H3z M8 17v-5h4v5',
+ appearance:'M10 2.5c3 3.8 5.5 6.6 5.5 9.5a5.5 5.5 0 1 1-11 0c0-2.9 2.5-5.7 5.5-9.5z M7.5 12.5a2.5 2.5 0 0 0 2.5 2.5',
  general:'M2 5h9 M15 5h3 M12 3v4h3V3z M2 15h3 M9 15h9 M5 13v4h4v-4z',
  brand:'M2 6.5h16v9H2z M5 9h3v4H5z M11 9h4 M11 12h4',
  pages:'M2 4h16v12H2z M8 4v12 M8 10h10',

@@ -365,7 +365,7 @@ declare namespace DashledgeConnector {
     clearTimeout(id: number): void;
     clearInterval(id: number): void;
     queueMicrotask(callback: () => void): void;
-    /** Lines appear in Widget Studio's connector log (the last 50 per package). */
+    /** Lines appear in the connector log on the widget's page in Settings (the last 50 per package). */
     console: Record<'log' | 'info' | 'warn' | 'error' | 'debug', (...parts: unknown[]) => void>;
   }
 }

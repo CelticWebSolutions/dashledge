@@ -48,7 +48,7 @@ The user installs your package, adds a **connection** (the server's address and 
 ## Set up
 
 1. Install Dashledge from the [releases page](https://github.com/dgruhin-hrizn/dashledge/releases/latest). It runs on Apple Silicon Macs, and you don't need a XENEON EDGE to develop: **Show Window Preview** opens the dashboard in a resizable window.
-2. Open **Settings → Widget Studio** and choose **Download example**. You get a ZIP of a working package. Unzip it somewhere you keep code.
+2. Open **Settings → Studio** and choose **Download example**. You get a ZIP of a working package. Unzip it somewhere you keep code.
 3. Optional: if you write TypeScript, add `/// <reference path="./dashledge.d.ts" />` at the top of your files and compile them to `.js`. Dashledge runs only JavaScript.
 
 ## Your first plugin in ten minutes
@@ -56,10 +56,10 @@ The user installs your package, adds a **connection** (the server's address and 
 The example is a weather widget with a connector that reads Open-Meteo.
 
 1. Open `widget.json` and change the `id` to your own, for example `plugin.my-weather`, and the `title`. The `id` is your widget's identity: placements and saved connections follow it, so choose it before you place the widget.
-2. In **Widget Studio**, choose **Load unpacked package** and pick the folder. Dashledge checks it as if you'd installed it, then runs it straight from that folder.
-3. In **Pages & layouts**, add a page and choose **Add widget**, then your widget. Watch it on the live page there or in the window preview. When you change `widget.json` later, choose **Reload** on the widget's page in Widget Studio. Other files reload by themselves.
+2. In **Studio**, choose **Load unpacked package** and pick the folder. Dashledge checks it as if you'd installed it, then runs it straight from that folder.
+3. In **Pages & layouts**, add a page and choose **Add widget**, then your widget. Watch it on the live page there or in the window preview. When you change `widget.json` later, choose **Reload** on the widget's page in **Widgets**. Other files reload by themselves.
 4. In `connector.js`, change `PLACE` to your city and save. The connector restarts and the view updates.
-5. Add `console.log('reading', reading)` before `dashledge.emit(...)` and save. Open the widget's page in Widget Studio. **Connector log** shows the last 50 lines and any error that stopped the connector.
+5. Add `console.log('reading', reading)` before `dashledge.emit(...)` and save. Open the widget's page in **Widgets**. **Connector log** shows the last 50 lines and any error that stopped the connector.
 6. In `view.js` and `style.css`, change what's shown. Open views reload when you save.
 
 That loop is all of development: edit, save, look. When you're happy, [package it](#package-install-update-and-share).
@@ -120,7 +120,7 @@ What each part does:
 - **`displayName.serverField`** points at the server's own name inside your data. Dashledge shows the name the user gave the connection, else this field, else the host.
 - **`images`** lets the view load posters from routes that match the pattern. `*` matches within one path segment.
 - **`ui`** links Dashledge's stylesheet, with its `dl-*` classes and tokens.
-- **`category`** groups the widget in the Marketplace, Widget Studio and the Pages & layouts library. Use one of Dashledge's (Music & media, Productivity, Clocks, Finance, Mac system, Servers & storage, AI & development) to sit beside related widgets. A new name makes its own group. Without one, the widget goes under Installed packages.
+- **`category`** groups the widget in the Marketplace, Widgets and the Pages & layouts library. Use one of Dashledge's (Music & media, Productivity, Clocks, Finance, Mac system, Servers & storage, AI & development) to sit beside related widgets. A new name makes its own group. Without one, the widget goes under Installed packages.
 - Optional **`minAppVersion`**, **`homepage`** and **`license`** describe the package on the install sheet; see the [manifest reference](example/README.md#widgetjson).
 
 **2. The view.** `index.html`:
@@ -171,7 +171,7 @@ Dashledge.onData(({data}) => {
 });
 ```
 
-**3. Try it.** Load the folder with **Load unpacked package**. Open the widget in Widget Studio, choose **Add connection**, enter your Radarr URL and API key, and select **Test**. Add the widget to a page and pick that connection.
+**3. Try it.** Load the folder with **Load unpacked package**. Open the widget in **Widgets**, choose **Add connection**, enter your Radarr URL and API key, and select **Test**. Add the widget to a page and pick that connection.
 
 That's a complete plugin. No package code runs outside the view, and the API key never reaches your files.
 
@@ -330,11 +330,11 @@ cd my-widget && zip -r ../my-widget.zip . -x '.*' '*/.*'
 
 Packages are limited to 8 MiB, 4 MiB per file and 256 files. Allowed files are HTML, JS, CSS, JSON, images, fonts, text, licence and TypeScript sources. Links and hidden files are refused.
 
-**Install.** Choose **Widget Studio → Install package** and pick the ZIP. The install sheet lists where the data comes from, the hosts, and every capability.
+**Install.** Choose **Studio → Install package…** and pick the ZIP. The install sheet lists where the data comes from, the hosts, and every capability.
 
 **Update.** Keep the same `id` and raise `version`. Installing over the old version keeps every placement. The sheet marks everything the new version may do that the old one couldn't, such as a new host, image route, stream, command, connection type, sign-in form or capability.
 
-**Share.** A ZIP is the whole distribution. Attach it to a GitHub release of your repository, together with its source. Tell users which server versions you tested, and how to find the API key or account the widget needs. A ZIP installed this way shows as **Unverified** in Widget Studio. To reach people through **Settings → Marketplace** instead, publish it there.
+**Share.** A ZIP is the whole distribution. Attach it to a GitHub release of your repository, together with its source. Tell users which server versions you tested, and how to find the API key or account the widget needs. A ZIP installed this way shows as **Unverified** in Widgets. To reach people through **Settings → Marketplace** instead, publish it there.
 
 ## Publish to the Marketplace
 
@@ -348,12 +348,12 @@ The Marketplace lists plugins that passed the registry's checks and a maintainer
 - **Source:** keep it in a public GitHub repository.
 - **Optional fields:** add `homepage` and `license`. Add `minAppVersion` if you use something only newer Dashledge has.
 
-**Submit from Widget Studio:**
-1. Load your folder with **Load unpacked package**, open the widget and choose **Submit to Marketplace…**. Dashledge runs the registry's own checks and saves a ZIP. It then shows the listing file it will propose, `listings/<id>/<version>.json`.
+**Submit from Dashledge:**
+1. Load your folder with **Studio → Load unpacked package**, open its widget page and choose **Submit to Marketplace…**. Dashledge runs the registry's own checks and saves a ZIP. It then shows the listing file it will propose, `listings/<id>/<version>.json`.
 2. Publish a release tagged `v<version>` in your repository and attach that ZIP.
 3. Choose **Open GitHub**. GitHub fills in the listing, forks the registry and opens your pull request.
 
-**Packing in CI.** To build release ZIPs in a workflow instead, build the CLI from the Dashledge repository and run `dashledge-package pack <folder> --out <name>-<version>.zip`. It keeps the same files Studio does, applies the same checks and makes the same bytes each time. It prints the id, version, sha256 and grants for your listing.
+**Packing in CI.** To build release ZIPs in a workflow instead, build the CLI from the Dashledge repository and run `dashledge-package pack <folder> --out <name>-<version>.zip`. It keeps the same files Submit to Marketplace does, applies the same checks and makes the same bytes each time. It prints the id, version, sha256 and grants for your listing.
 
 **What happens next.**
 1. The pull request's check downloads your ZIP and verifies its sha256. It validates the package with the same Rust code the app runs and lists everything the plugin may do.

@@ -30,6 +30,30 @@ export function resize(page,preset){
   const kept=page.slots.length>n?occupied:page.slots;
   page.slots=Array.from({length:n},(_,i)=>kept[i]??slot());page.preset=preset;delete page.regions;delete page.divisions;
 }
+// Move a page to position `to` in the page order (clamped).
+export function movePage(config,pageId,to){
+  const from=config.pages.findIndex(p=>p.id===pageId);
+  if(from<0)throw Error('That page is gone.');
+  const [page]=config.pages.splice(from,1);
+  config.pages.splice(Math.max(0,Math.min(to,config.pages.length)),0,page);
+}
+// A copy of a page right after it, with new page and section IDs, the same widgets,
+// connections and settings, and an unused name ("Home copy", "Home copy 2"…).
+export function duplicatePage(config,page){
+  const copy=structuredClone(page),ids=new Map();
+  copy.id=id();
+  for(const s of copy.slots){const next=id();ids.set(s.id,next);s.id=next}
+  if(copy.divisions)copy.divisions=renameLeaves(copy.divisions,ids);
+  const names=new Set(config.pages.map(p=>p.name)),base=page.name+' copy';
+  copy.name=base;for(let n=2;names.has(copy.name);n++)copy.name=base+' '+n;
+  config.pages.splice(config.pages.indexOf(page)+1,0,copy);
+  return copy;
+}
+// A split layout names its sections by ID: rename them all through `ids`.
+function renameLeaves(node,ids){
+  if(typeof node==='string')return ids.get(node)??node;
+  return {...node,parts:node.parts.map(part=>({...part,node:renameLeaves(part.node,ids)}))};
+}
 // What choosing `preset` would do to a page, without changing it: the widgets that keep a
 // section, in reading order, and those that don't fit.
 export function resizePlan(page,preset){

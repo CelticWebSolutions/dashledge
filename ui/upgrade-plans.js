@@ -2,7 +2,7 @@
 // `plans` package. state() runs it on every load; it changes nothing once applied.
 //
 // Those layouts kept its choices on the slot as
-// `planDisplay: {mode, ids, pin, aliases}`, and Widget Studio's defaults for placements
+// `planDisplay: {mode, ids, pin, aliases}`, and the widget page's defaults for placements
 // without their own as `config.planDefaults`. The package keeps them in the placement's
 // `packageSettings: {accounts, names}`: `accounts: ["*"]` is every account, including
 // ones found later, and one chosen account is shown full size. Returns whether it changed.

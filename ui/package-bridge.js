@@ -200,7 +200,7 @@ function claim(source) {
 }
 
 // What the Reminders view may change of Dashledge's voice: its own alerts (on, how
-// early) and mute. Voice, volume and quiet hours belong to Settings › General › Voice.
+// early) and mute. Voice, volume and quiet hours belong to Settings › Voice.
 function reminderVoicePatch(value) {
   const v = value && typeof value === 'object' ? value : {};
   const patch = {};

@@ -9,15 +9,20 @@ import {editShortcuts,shortcutPins} from './mac-shortcuts.js';
 import {catalogGroups,widgetInfo,installed,connectionsFor,defaultSource,useDefault,placements,removeWidget,recordPackage,syncInstalled} from './widget-catalog.js';
 import {packageFacts, permissionSummary} from './package-manifest.js';
 import {settingsForm,settingValues} from './package-settings.js';
+import {savedDefaults,defaultValues,differences,setDefaults,applyEverywhere} from './setting-defaults.js';
 import {HIGHLIGHTS,TEXTS,followsColors,placementOverride,writePreview,clearPreview} from './placement-colors.js';
 import {connectionLabel} from './display-name.js';
 import {guestRows,parseGuests} from './proxmox-guests.js';
-import {general,loadGeneral,updateGeneral,dimensions,onGeneral} from './general.js';
+import {general,loadGeneral,updateGeneral,dimensions,onGeneral,defaults as generalDefaults} from './general.js';
 import {icon} from './admin-icons.js';
-import {renderMarketplace,submissionFields,isFirstParty} from './marketplace.js';
+import {renderMarketplace,submissionFields} from './marketplace.js';
+import {widgetState,widgetTrust,NEEDS_YOU,ATTENTION} from './widget-state.js';
+import {serverGroups,serverHealth,MAC_ACCESS,accessState,accessValue} from './connections-view.js';
+import {needsYou,overviewCounts} from './overview.js';
+import {TOUCH_TEST_KEY,TOUCH_RESULT_KEY,requestTest,describe as describeTap} from './touch-test.js';
 import {ROUTE_KEY,takeSettingsRoute,settingsTarget} from './settings-route.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
-import {presets,titles,id,resize,resizePlan,resizeMoving,freeSections,split,removeSection,layout,plugin} from './model.js';
+import {presets,titles,id,resize,resizePlan,resizeMoving,freeSections,split,removeSection,layout,plugin,movePage,duplicatePage} from './model.js';
 import {addBundledDmdPage,ensure,state,current,activate,save,invoke,el,button,field,select} from './common.js';
 import {loadPackages,packageInfo,installedPackages} from './packages.js';
 await loadPackages();
@@ -31,23 +36,91 @@ async function syncLayout(){
   const list=await invoke('list_packages');
   if(syncInstalled(config,list)){save(config);syncSourceTables();if(tab!=='Marketplace')render()}
 }
-function loadMarketIds(){invoke('marketplace_installed').then(ids=>{marketIds=new Set(ids);if(tab==='Widget Studio')render()}).catch(()=>{})}
+function loadMarketIds(){invoke('marketplace_installed').then(ids=>{marketIds=new Set(ids);if(tab==='Widget Studio'||tab==='Studio')render()}).catch(()=>{})}
 loadMarketIds();
-let tab='General',chosen=current(config).id,index=0,undo=[],statusTimer;
+let tab='Overview',chosen=current(config).id,index=0,undo=[],statusTimer;
 const main=document.querySelector('#editor');
-const links=[['General','General','general'],['Layouts','Pages & layouts','pages'],['Widget Studio','Widget Studio','studio'],['Marketplace','Marketplace','market'],['Voice','Voice','voice'],['About','About','info']];
+// The sidebar, in three groups. Keys are route keys (settings-route.js): keep them stable.
+const navGroups=[
+  ['Your Edge',[['Overview','Overview','overview'],['Layouts','Pages & layouts','pages'],['Widget Studio','Widgets','studio'],['Connections','Connections','connections']]],
+  ['This Mac',[['Display','Display & touch','display'],['Appearance','Appearance','appearance'],['Voice','Voice','voice']]],
+  ['Dashledge',[['Updates','Updates & about','info'],['Studio','Studio','studioFile']]],
+];
+// Tabs that were split or merged, so an old route or button still lands somewhere.
+const tabAlias={General:'Display',About:'Updates'};
 const sourcesStatus=new Map();
 function decorated(label,action,symbol,cls=''){const b=button(label,action,cls);b.prepend(icon(symbol));return b}
 function heading(text,actions){const h=el('header','admin-heading');h.append(el('h1','',text));if(actions)h.append(actions);return h}
+// Widgets: what's installed and the Marketplace, one switch apart. The keys are routes.
+function widgetsHeading(current,actions){
+  const h=heading('Widgets',actions),views=el('div','segments widgets-switch');
+  views.setAttribute('role','group');views.setAttribute('aria-label','Widgets');
+  for(const [key,label] of [['Widget Studio','Installed'],['Marketplace','Marketplace']]){
+    const b=button(label,()=>{if(key!==tab)go(key)},key===current?'selected':'');
+    b.setAttribute('aria-pressed',String(key===current));views.append(b);
+  }
+  h.querySelector('h1').after(views);
+  return h;
+}
 function tag(kind){const t=el('span','kind-icon');t.dataset.kind=kind;const info=widgetInfo(config,kind);
   if(info?.icon){const image=el('img');image.src=info.icon;image.alt='';t.append(image)}else t.append(icon(kind));
   return t}
 function panel(title,...children){const p=section(title,...children);p.classList.add('panel');return p}
 let detail=null,studioCategory;
-function go(next){tab=next;detail=null;render()}
+function go(next){tab=tabAlias[next]||next;detail=null;render()}
 function widgetSettings(kind){studioCategory=widgetInfo(config,kind)?.category;tab='Widget Studio';detail=kind;render()}
 // A package's Marketplace page, where its updates and pulled versions are handled.
 function openInMarketplace(kind){marketState.detail=kind;go('Marketplace')}
+// A widget's trust and state, the same on every list (widget-state.js). Updates are known
+// once the Marketplace catalog has loaded, which Widgets asks for quietly.
+const marketEntry=kind=>marketState.view?.plugins?.find(p=>p.id===kind)||null;
+const stateOf=kind=>widgetState(config,kind,{bundled:packageInfo.get(kind)||null,market:marketEntry(kind)});
+const trustOf=kind=>widgetTrust(config,kind,{marketIds});
+const badge=({label,tone})=>el('span','market-badge '+tone,label);
+function loadCatalogQuietly(){
+  if(marketState.view||marketState.loading)return;
+  marketState.loading=true;
+  invoke('marketplace_catalog',{refresh:false}).then(view=>{marketState.view=view;paintNav();if(['Overview','Updates','Widget Studio','Marketplace'].includes(tab))render()})
+    .catch(()=>{}).finally(()=>{marketState.loading=false});
+}
+// The one action that fixes a widget's state.
+function fixState(kind,state){
+  if(['pulled','approve','update'].includes(state.key))return openInMarketplace(kind);
+  if(state.key==='connect')return sourceForm(kind);
+  if(state.key==='place')return placeDialog(kind);
+  widgetSettings(kind);
+}
+// Add a widget to a page: an empty section, or a new full-screen page. Photos and
+// Shortcuts open their editors first, as they do in Pages & layouts.
+function placeDialog(kind,{step=null}={}){
+  const title=widgetInfo(config,kind)?.title||titles[kind];
+  const spaces=config.pages.flatMap(p=>p.slots.flatMap((s,i)=>s.kind==='empty'?[[s.id,p.name+' · Section '+(i+1)]]:[]));
+  const where=select([['new','A new full-screen page'],...spaces],spaces[0]?.[0]||'new',()=>{});
+  formDialog('Add '+title+' to a page',[...(step?[step]:[]),field('Where',where),el('p','sub','Choose an empty section, or give it a page of its own.')],()=>{
+    const destination=where.value;setTimeout(()=>placeAt(kind,title,destination));
+  },'Add',step?'Skip for now':'Cancel');
+}
+function placeAt(kind,title,destination){
+  const custom=['photos','shortcuts'].includes(kind);
+  if(destination!=='new'){
+    const target=config.pages.find(p=>p.slots.some(s=>s.id===destination)),i=target?.slots.findIndex(s=>s.id===destination)??-1;
+    if(i<0||target.slots[i].kind!=='empty')return notice('That section changed. Choose again.');
+    if(custom)return configureSection(target,i,kind);
+    change(()=>{target.slots[i]=assignWidget(config,kind,target.slots[i]);chosen=target.id;index=i;tab='Layouts';detail=null});
+    return;
+  }
+  const make=properties=>{
+    config=state();
+    change(()=>{
+      const names=new Set(config.pages.map(p=>p.name));
+      const next=appendPage(config);next.name=title;
+      for(let n=2;names.has(next.name);n++)next.name=title+' '+n;
+      next.slots[0]={...assignWidget(config,kind,next.slots[0]),...properties};
+      chosen=next.id;index=0;activate(next);tab='Layouts';detail=null;
+    });
+  };
+  if(custom)configureWidget(kind,{},make,'New '+title+' page');else make({});
+}
 
 const sourceNames={json:'JSON endpoint'};
 function notice(text){const n=document.querySelector('#notice');n.textContent=text;clearTimeout(statusTimer);statusTimer=setTimeout(()=>n.textContent='',6000)}
@@ -61,10 +134,10 @@ function change(fn,layoutEdit=true){
   if(layoutEdit){undo.push(before);if(undo.length>30)undo.shift()}else undo=[];
   render();return true;
 }
-function formDialog(title,fields,apply,submitLabel='Save'){
+function formDialog(title,fields,apply,submitLabel='Save',cancelLabel='Cancel'){
   const d=el('dialog','admin-dialog'),f=el('form','fields'),error=el('p','form-error');
   d.setAttribute('aria-label',title);error.setAttribute('role','alert');
-  const ok=el('button','primary',submitLabel),actions=row(button('Cancel',()=>d.close()),ok);
+  const ok=el('button','primary',submitLabel),actions=row(button(cancelLabel,()=>d.close()),ok);
   actions.classList.add('form-actions');f.append(el('h2','',title),...fields,error,actions);
   d.append(f);document.body.append(d);d.onclose=()=>d.remove();
   f.onsubmit=async e=>{e.preventDefault();ok.disabled=true;try{await apply();d.close()}catch(e){error.textContent=e.message||String(e)}finally{ok.disabled=false}};
@@ -79,6 +152,7 @@ function pageControls(p){
   options.append(row(
     button('Rename',()=>nameDialog('Rename page',p.name,name=>change(()=>p.name=name))),
     button('Move left',()=>move(-1)),button('Move right',()=>move(1)),
+    button('Duplicate',()=>change(()=>{const copy=duplicatePage(config,p);chosen=copy.id;index=0;activate(copy)})),
     button('Delete',()=>{if(config.pages.length===1)return notice('Keep at least one page.');formDialog('Delete '+p.name+'?',[el('p','sub','Undo can restore this page.')],()=>change(()=>{config.pages.splice(config.pages.indexOf(p),1);chosen=config.pages[0].id;index=0;activate(page())}))}),
     ));
   const undoButton=decorated('Undo',()=>{config=JSON.parse(undo.pop());save(config);chosen=page().id;index=0;activate(page());render()},'undo');
@@ -113,7 +187,7 @@ function placementPanel(p,i,s,assign,vertical){
   const box=el('section','panel placement-panel');box.setAttribute('aria-label','Placement: '+name);
   const head=el('header','placement-head'),label=el('div','placement-name');
   label.append(el('strong','',name),el('small','sub',p.name+' · Section '+(i+1)));
-  head.append(tag(s.kind),label,button(s.kind==='empty'?'Add widget':'Change',()=>pickWidget(config,kind=>assign(i,kind))));
+  head.append(tag(s.kind),label,button(s.kind==='empty'?'Add widget':'Change',()=>pickWidget(config,kind=>assign(i,kind),{stateOf})));
   box.append(head);
   const group=(title,...children)=>{const g=el('section','placement-group');g.setAttribute('aria-label',title);g.append(el('h3','',title),...children);return g};
 
@@ -197,18 +271,18 @@ function placementPanel(p,i,s,assign,vertical){
   function drawBar(){
     const changed=dirty();bar.classList.toggle('dirty',changed);bar.replaceChildren();
     if(changed)bar.append(el('span','bar-note','Previewing on the Edge · not saved'),button('Discard',()=>{discardDraft();render()}),button('Save',save,'primary'));
-    else if(colors&&placementOverride(s.colors,gen))bar.append(el('span','bar-note','This placement has its own colours.'),button('Reset to General',()=>persist({colors:null})));
-    else bar.append(el('span','bar-note',colors?'Follows the General colours. Changes preview on the Edge.':'Changes preview on the Edge.'));
+    else if(colors&&placementOverride(s.colors,gen))bar.append(el('span','bar-note','This placement has its own colours.'),button('Use app colours',()=>persist({colors:null})));
+    else bar.append(el('span','bar-note',colors?'Follows the app colours in Appearance. Changes preview on the Edge.':'Changes preview on the Edge.'));
   }
   if(colors){
     const swatches=(title,key,choices)=>{
       const list=el('div','swatches '+(key==='accent'?'highlight':'text'));
       list.setAttribute('role','radiogroup');list.setAttribute('aria-label',title+' colour');
       const pick=value=>{draft.colors[key]=value;update()};
-      for(const [choice,value] of [['General',null],...choices]){
+      for(const [choice,value] of [['App colour',null],...choices]){
         const b=button('',()=>{last[key]='swatch';pick(value)},'swatch-choice');
         b.setAttribute('role','radio');b.style.setProperty('--swatch',value||gen[key]);
-        b.setAttribute('aria-label',value?choice+' '+value:'General '+gen[key]);b.title=b.getAttribute('aria-label');
+        b.setAttribute('aria-label',value?choice+' '+value:'App colour '+gen[key]);b.title=b.getAttribute('aria-label');
         if(key==='accent'){if(!value)b.append(el('span','auto','AUTO'))}
         else b.append(el('span','aa','Aa'),el('span','',choice));
         paints.push(()=>b.setAttribute('aria-checked',String((draft.colors[key]||null)===value)));
@@ -232,7 +306,14 @@ function placementPanel(p,i,s,assign,vertical){
     };
     drafted.append(group('Colour',el('span','placement-label','Highlight'),swatches('Highlight','accent',HIGHLIGHTS),el('span','placement-label','Text'),swatches('Text','primary',TEXTS)));
   }
-  if(pkg)drafted.append(group('Widget settings',settingsForm({schema:pkg.settings,draft:draft.packageSettings,brand:pkg.title,icon:'/widget-icon/'+encodeURIComponent(pkg.id),choices:{kind:s.kind,source:s.source||''},onChange:update})));
+  if(pkg){
+    // This placement's values, and how far they are from the widget's defaults.
+    const defaults=defaultValues(config,s.kind,pkg.settings),scope=el('div','settings-scope'),delta=el('small','sub');
+    const reset=button('Use widget defaults',()=>persist({packageSettings:defaultValues(config,s.kind,pkg.settings)}),'quiet');
+    scope.append(el('span','scope-tag here','This placement'),delta,reset);
+    paints.push(()=>{const n=differences(pkg.settings,settingValues(pkg.settings,draft.packageSettings),defaults);delta.textContent=n?n+' '+(n===1?'setting differs':'settings differ')+' from the widget’s defaults':'Same as the widget’s defaults';reset.hidden=!n||dirty()});
+    drafted.append(group('Widget settings',scope,settingsForm({schema:pkg.settings,draft:draft.packageSettings,brand:pkg.title,icon:'/widget-icon/'+encodeURIComponent(pkg.id),choices:{kind:s.kind,source:s.source||''},onChange:update})));
+  }
   drafted.append(bar);box.append(drafted);
   update();
   return box;
@@ -317,12 +398,31 @@ function layouts(){
   const p=page();index=Math.min(index,p.slots.length-1);
   const pages=el('div','page-tabs'),strip=el('div','page-strip');
   strip.setAttribute('role','group');strip.setAttribute('aria-label','Pages');
-  for(const item of config.pages){
-    const active=item.id===p.id;
-    const tab=button(item.name,()=>{chosen=item.id;index=0;activate(item);render()},active?'selected':'');
+  // Each page as a small picture of its layout. Drag to reorder; double-click to rename.
+  const PAGE_TYPE='application/x-dashledge-page';
+  let draggedPage=-1;
+  config.pages.forEach((item,position)=>{
+    const active=item.id===p.id,tab=button('',()=>{chosen=item.id;index=0;activate(item);render()},'page-card'+(active?' selected':''));
+    const mini=el('span','page-mini');mini.setAttribute('aria-hidden','true');
+    for(const s of item.slots)mini.append(el('i',s.kind==='empty'?'':'filled'));
+    layout(mini,item.preset,item.regions,general().vertical);
+    tab.append(mini,el('span','page-name',item.name));
+    tab.title='Double-click to rename. Drag to reorder.';
     if(active)tab.setAttribute('aria-current','page');
+    tab.ondblclick=()=>nameDialog('Rename page',item.name,name=>change(()=>{item.name=name}));
+    tab.draggable=true;
+    // A dropped page takes this one's place: after it when moving right, before it when moving left.
+    tab.ondragstart=e=>{e.dataTransfer.setData(PAGE_TYPE,item.id);e.dataTransfer.effectAllowed='move';draggedPage=position};
+    tab.ondragend=()=>{draggedPage=-1};
+    tab.ondragover=e=>{if(!e.dataTransfer.types.includes(PAGE_TYPE)||draggedPage===position)return;e.preventDefault();tab.classList.add(draggedPage<position?'drop-after':'drop-before')};
+    tab.ondragleave=()=>tab.classList.remove('drop-after','drop-before');
+    tab.ondrop=e=>{
+      tab.classList.remove('drop-after','drop-before');
+      const moved=e.dataTransfer.getData(PAGE_TYPE);if(!moved||moved===item.id)return;
+      e.preventDefault();change(()=>movePage(config,moved,position));
+    };
     pages.append(tab);
-  }
+  });
   const add=button('+ Add page',()=>change(()=>{const next=appendPage(config);chosen=next.id;index=0;activate(next)}),'primary');
   strip.append(pages,add);
   // Edit the page as it is now: the layout may have been reloaded since this was drawn.
@@ -337,7 +437,7 @@ function layouts(){
     const empty=s.kind==='empty';
     const name=empty?'Empty section':titles[s.kind]||config.plugins.find(x=>x.id===s.kind)?.title||'Missing plugin';
     const hit=el('div','stage-hit'+(i===index?' selected':'')+(empty?' empty':''));hit.dataset.index=i;hit.hidden=true;
-    const b=button('',()=>{index=i;render();if(empty)pickWidget(config,kind=>assign(i,kind))},'stage-select');
+    const b=button('',()=>{index=i;render();if(empty)pickWidget(config,kind=>assign(i,kind),{stateOf})},'stage-select');
     b.setAttribute('aria-pressed',String(i===index));b.setAttribute('aria-label',(empty?'Add a widget to':name+',')+' section '+(i+1));
     b.ondragover=e=>e.preventDefault();
     b.ondrop=e=>{e.preventDefault();const k=e.dataTransfer.getData('text/plain');if(installed(config,k))assign(i,k)};
@@ -377,7 +477,9 @@ function layouts(){
         const label=widgetInfo(config,k)?.title;
         if(!label||!(label.toLowerCase().includes(query)||k.toLowerCase().includes(query)))continue;
         const b=button('',()=>assign(index,k),s.kind===k?'selected':'');
-        b.append(tag(k),el('span','',label),icon(s.kind===k?'check':'plus'));
+        b.append(tag(k),el('span','',label));
+        const st=stateOf(k);if(ATTENTION.has(st.key))b.append(el('span','library-state '+st.tone,st.label));
+        b.append(icon(s.kind===k?'check':'plus'));
         b.setAttribute('aria-label','Place '+label+' in section '+(index+1));b.draggable=true;b.ondragstart=e=>e.dataTransfer.setData('text/plain',k);rows.push(b);
       }
       if(rows.length)lib.append(el('h3','group-title',group),...rows);
@@ -433,7 +535,7 @@ function hintedField(control){
   hint.id='field-hint-'+(++hintCount);control.setAttribute('aria-describedby',hint.id);f.append(hint);
   return {field:f,set(text,label){f.firstChild.textContent=label;hint.textContent=text?.hint||'';hint.hidden=!text?.hint}};
 }
-function sourceForm(widget,existing){
+function sourceForm(widget,existing,{step=null,onSaved=null}={}){
   const info=widgetInfo(config,widget),kind=info.feed,forms=connectionForms(kind);
   const live=packageInfo.get(kind)||installedPackages.get(kind),serverField=live?.displayName?.serverField||info.serverField;
   const name=input(existing?.name),address=input(existing?.address,'url'),secret=input('','password'),username=input('');
@@ -496,7 +598,7 @@ function sourceForm(widget,existing){
     address.addEventListener('input',offer);typePicker.addEventListener('change',offer);offer();
   }
   const title=existing?'Edit '+connectionLabel(existing):'Connect '+(info.title||sourceNames[kind]||'a server');
-  const dialog=formDialog(title,[typeField,guide,addressRow.field,usernameRow.field,secretRow.field,nameRow.field,...extra],async()=>{
+  const dialog=formDialog(title,[...(step?[step]:[]),typeField,guide,addressRow.field,usernameRow.field,secretRow.field,nameRow.field,...extra],async()=>{
     const u=new URL(address.value);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash)throw Error('Use an HTTP(S) URL without embedded credentials or query');
     const f=form(),obj={id:existing?.id||id(),name:f.name?name.value.trim():existing?.name||'',kind,address:u.href};
     if(typed)obj.type=typePicker.value;
@@ -516,7 +618,8 @@ function sourceForm(widget,existing){
     change(()=>{if(existing)config.sources[config.sources.findIndex(item=>item.id===existing.id)]=obj;else config.sources.push(obj);
       if(connectionsFor(config,widget).length===1)useDefault(config,widget,obj.id);
     },false);
-  },existing?'Save':'Connect');
+    if(onSaved)setTimeout(onSaved);
+  },existing?'Save':'Connect',step?'Skip for now':'Cancel');
   dialog.classList.add('connection-dialog');
   if(proxmox)dialog.classList.add('wide-dialog');
 }
@@ -568,10 +671,86 @@ function certificateField(kind,existing){
     },
   };
 }
+// Connections: everything Dashledge can reach, each with the widgets that use it. Servers
+// group the saved connections by host; each keeps its own credential and Test. Shared
+// accounts are the same editors as on their widget pages. Mac access reads what macOS
+// allows without asking it, and opens the pane where each answer changes.
+function connectionsTab(){
+  const tests=[];
+  const testAll=button('Test all',async()=>{testAll.disabled=true;try{await Promise.all(tests.map(test=>test()))}finally{testAll.disabled=false}});
+  testAll.disabled=!config.sources.length;
+  main.append(heading('Connections',row(testAll,decorated('Add connection',addConnection,'plus','primary'))));
+  main.append(el('p','detail-description','Everything Dashledge can reach: your servers, shared accounts, and what macOS lets it read. Credentials stay in Dashledge’s encrypted store on this Mac.'));
+  const titleOf=kind=>widgetInfo(config,kind)?.title||titles[kind]||kind;
+  // Servers.
+  const servers=panel('Servers'),groups=serverGroups(config,titleOf);
+  if(!groups.length)servers.append(el('p','empty-info','No servers yet. Add a connection to show a server on the Edge.'));
+  const healthText={connected:['Connected','ok'],attention:['Needs attention','danger'],untested:['Not tested','muted']};
+  for(const group of groups){
+    const box=el('section','server-group'),head=el('div','server-head'),badge=el('span','market-badge');
+    head.append(el('strong','',group.host),badge);box.append(head);
+    const paint=()=>{const [text,tone]=healthText[serverHealth(group.connections.map(c=>sourcesStatus.get(c.source.kind+'|'+c.source.address)))];badge.textContent=text;badge.className='market-badge '+tone};
+    for(const c of group.connections){
+      const s=c.source,kind=c.users[0]||s.kind,key=s.kind+'|'+s.address,known=!!widgetInfo(config,kind);
+      const line=el('div','service-row'),details=el('div','service-identity'),health=el('small','service-health'),actions=el('div','service-actions');
+      health.textContent=sourcesStatus.get(key)||'';
+      const use=[connectionLabel(s),c.placements?c.placements+' '+(c.placements===1?'placement':'placements'):'Not on a page',c.isDefault?'Default':null].filter(Boolean).join(' · ');
+      details.append(el('strong','',c.users.map(titleOf).join(', ')||'No widget'),el('small','sub',use),el('code','endpoint',s.address));
+      const test=async()=>{
+        sourcesStatus.set(key,health.textContent='Testing…');paint();
+        try{await invoke('source_read',{kind:s.kind,address:s.address,sourceType:s.type||null});health.textContent='Connected'}
+        catch(e){health.textContent=String(e)}finally{sourcesStatus.set(key,health.textContent);paint()}
+      };
+      tests.push(test);
+      const testButton=button('Test',async()=>{testButton.disabled=true;try{await test()}finally{testButton.disabled=false}});
+      testButton.setAttribute('aria-label','Test '+connectionLabel(s));actions.append(testButton);
+      if(known){
+        const edit=button('Edit',()=>sourceForm(kind,s));edit.setAttribute('aria-label','Edit '+connectionLabel(s));
+        const page=button('Widget page',()=>widgetSettings(kind),'quiet');page.setAttribute('aria-label',titleOf(kind)+' widget page');
+        actions.append(edit,page);
+      }
+      line.append(known?tag(kind):el('span','kind-icon'),details,health,actions);box.append(line);
+    }
+    paint();servers.append(box);
+  }
+  // Accounts several widgets share.
+  const accounts=panel('Accounts'),account=(title,uses,node)=>{const b=el('section','account-block');b.append(el('h3','',title),el('small','sub','Used by '+uses+'.'),node);return b};
+  if(Object.keys(slackWidgets).some(k=>installed(config,k)))accounts.append(account('Slack workspace','every Slack widget',slackSettings()));
+  if(installed(config,'markets'))accounts.append(account('Alpaca market data','Market Watch',marketConnection()));
+  if(installed(config,'googledesk'))accounts.append(account('Mail & Calendar','Mail & Calendar',googleSettings()));
+  if(!accounts.querySelector('.account-block'))accounts.append(el('p','empty-info','No installed widget uses a shared account.'));
+  // Mac access.
+  const access=panel('Mac access'),list=el('div','access-list');
+  list.append(el('p','sub','Checking with macOS…'));
+  access.append(list,el('small','sub','Open goes to that pane of Privacy & Security. Dashledge checks again when you come back to this window.'));
+  const items=MAC_ACCESS.filter(item=>!item.kinds||item.kinds.some(k=>installed(config,k)));
+  const draw=answer=>list.replaceChildren(...items.map(item=>{
+    const state=accessState(accessValue(answer,item.key),item.key),line=el('div','access-row'),text=el('div');
+    text.append(el('strong','',item.title),el('small','sub',item.use));
+    const open=button('Open',()=>invoke('open_privacy',{pane:item.pane}).catch(e=>notice(String(e))),state.fix?'primary':'');
+    open.setAttribute('aria-label','Open '+item.title+' in System Settings');
+    line.append(text,el('span','market-badge '+(state.tone==='bad'?'danger':state.tone),state.label),open);
+    return line;
+  }));
+  const load=()=>invoke('mac_access').then(answer=>{if(list.isConnected)draw(answer)}).catch(e=>list.replaceChildren(el('p','sub',String(e))));
+  window.addEventListener('focus',load);cleanupTab=()=>window.removeEventListener('focus',load);
+  const grid=el('div','general-grid'),left=el('div','general-column'),right=el('div','general-column');
+  left.append(servers);right.append(access,accounts);grid.append(left,right);main.append(grid);
+  load();
+}
+// Add a connection from the Connections tab: first which widget it's for, since each
+// widget's form says where to find its address and credential.
+function addConnection(){
+  const kinds=catalogGroups(config).flatMap(([,list])=>list).filter(k=>Object.hasOwn(sourceNames,widgetInfo(config,k)?.feed||''));
+  if(!kinds.length)return notice('Install a widget that connects to a server first.');
+  const choice=select(kinds.map(k=>[k,widgetInfo(config,k).title]),kinds[0],()=>{});
+  formDialog('Add a connection',[el('p','sub','Choose the widget this server is for. Its form says where to find the address and credential.'),field('Widget',choice)],
+    ()=>{const kind=choice.value;setTimeout(()=>sourceForm(kind))},'Continue');
+}
 function connections(widget){
   const matching=connectionsFor(config,widget);
   const sources=el('section','panel service-panel');
-  sources.append(row(el('h2','','Connections'),decorated('Add connection',()=>sourceForm(widget),'plus','primary')));
+  sources.append(row(el('h2','','Connections'),decorated('Add connection',()=>sourceForm(widget),'plus','primary'),button('All connections',()=>go('Connections'),'quiet')));
   const tools=el('div','connection-tools');
   const actions=row(button('Unlock connections',async()=>{
     try{await invoke('unlock_connections');notice('Connections unlocked')}catch(e){notice(String(e))}
@@ -619,44 +798,66 @@ function connections(widget){
   }
   sources.append(tools);main.append(sources);
 }
+// A widget's defaults for new placements, on its widget page. Save keeps them for the
+// next placement; Apply to every placement also overwrites existing ones, after asking.
+function defaultsPanel(kind,pkg){
+  const schema=pkg.settings,draft=defaultValues(config,kind,schema),saved=savedDefaults(config,kind);
+  const box=panel('Defaults for new placements');
+  box.querySelector('h2').append(el('span','scope-tag','Every new placement'));
+  const uses=placements(config,kind).length,status=el('small','sub');
+  const save=button('Save defaults',()=>{
+    change(()=>setDefaults(config,kind,settingValues(schema,draft)),false);
+    notice('New '+pkg.title+' placements start with these settings.');
+  },'primary');
+  const reset=button('Use the widget’s own defaults',()=>change(()=>setDefaults(config,kind,null),false),'quiet');reset.hidden=!saved;
+  const apply=button('Apply to every placement…',()=>{
+    const values=settingValues(schema,draft);
+    formDialog('Use these settings on every '+pkg.title+' placement?',[el('p','',uses+' '+(uses===1?'placement':'placements')+' will use them. Undo puts their own values back.')],
+      ()=>{change(()=>{setDefaults(config,kind,values);applyEverywhere(config,kind,values)})},'Apply to all');
+  });
+  apply.hidden=!uses;
+  const changed=()=>JSON.stringify(settingValues(schema,draft))!==JSON.stringify(defaultValues(config,kind,schema));
+  const paint=()=>{save.disabled=!changed();status.textContent=changed()?'Not saved yet.':saved?'Saved for this widget.':'The widget’s own defaults.'};
+  box.append(el('p','sub','New placements start with these. Each placement can still change its own; existing placements keep theirs.'),
+    settingsForm({schema,draft,brand:pkg.title,icon:'/widget-icon/'+encodeURIComponent(pkg.id),choices:{kind,source:defaultSource(config,kind)},onChange:paint}),
+    row(save,apply,reset,status));
+  paint();
+  return box;
+}
 function widgetDetail(kind){
   const info=widgetInfo(config,kind),uses=placements(config,kind);
-  main.append(button('‹ Widget Studio',()=>go('Widget Studio'),'back-link'));
-  const title=heading(info.title);title.prepend(tag(kind));main.append(title);
+  main.append(button('‹ Widgets',()=>go('Widget Studio'),'back-link'));
+  // One page for a widget, from wherever it was opened: who it's from, what it needs,
+  // its connections and defaults, where it is, and what it can do.
+  const state=stateOf(kind),market=marketEntry(kind),title=heading(info.title,row(button(uses.length?'Add to another page…':'Add to page…',()=>placeDialog(kind)),
+    ...(market?[button('Marketplace listing',()=>openInMarketplace(kind),'quiet')]:[])));
+  title.prepend(tag(kind));main.append(title);
+  const facts=el('div','card-badges widget-facts');facts.append(badge(trustOf(kind)));
+  for(const fact of [info.version?'v'+info.version:null,info.category,market?.license||null])if(fact)facts.append(el('small','card-meta',fact));
+  facts.append(badge(state));main.append(facts);
   if(info.description)main.append(el('p','detail-description',info.description));
-  if(info.disabled)main.append(panel('Turned off',el('p','sub','The Marketplace pulled this version: '+info.disabled),
-    button('Update in Marketplace',()=>openInMarketplace(kind),'primary')));
+  // What it needs now, with the action that fixes it.
+  const needs={pulled:'The Marketplace pulled this version: '+(info.disabled||'')+' It stays off until you update or remove it.',
+    approve:'Version '+(market?.update||'')+' asks for more access. Review it before it installs.',update:'Version '+(market?.update||'')+' is ready.',
+    connect:'Connect a server to show '+info.title+' on the Edge.',place:info.title+' isn’t on a page yet.'}[state.key];
+  if(needs){
+    const banner=el('div','widget-needs '+state.tone);
+    banner.append(el('p','',needs),button(state.action,()=>fixState(kind,state),'primary'));
+    main.append(banner);
+  }
   if(Object.hasOwn(sourceNames,info.feed))connections(kind);
   if(['spotify','applemusic'].includes(kind)){
     const disc=select([['record','Vinyl record'],['cd','Compact disc'],['none','None']],
       localStorage.getItem('edge.'+kind+'.disc')||'record',value=>localStorage.setItem('edge.'+kind+'.disc',value));
     const spectrum=select([['off','Off'],['on','On']],localStorage.getItem('edge.'+kind+'.spectrum')||(kind==='applemusic'?'on':'off'),
       value=>localStorage.setItem('edge.'+kind+'.spectrum',value));
-    main.append(panel('Appearance',field('Disc behind the album cover',disc),field('Playback bar spectrum',spectrum)));
+    main.append(panel('Appearance',field('Disc behind the album cover',disc),field('Playback bar spectrum',spectrum),el('small','sub','Applies to every '+info.title+' placement.')));
   }
-  if(kind==='markets')main.append(panel('Alpaca market data',marketConnection()));
-  if(slackWidgets[kind])main.append(panel('Slack workspace',slackSettings()));
-  if(['photos','shortcuts'].includes(kind)){
-    const spaces=config.pages.flatMap(p=>p.slots.flatMap((s,i)=>s.kind==='empty'?[[s.id,p.name+' · Section '+(i+1)]]:[]));
-    const dest=select([['new','New full-screen page'],...spaces],'new',()=>{});
-    main.append(panel('Add to a layout',field('Destination',dest),button(kind==='photos'?'Configure photos…':'Choose shortcuts…',()=>{
-      if(dest.value!=='new'){
-        const target=config.pages.find(p=>p.slots.some(s=>s.id===dest.value));
-        if(target)configureSection(target,target.slots.findIndex(s=>s.id===dest.value),kind);
-        return;
-      }
-      configureWidget(kind,{},properties=>{
-        config=state();change(()=>{
-          const names=new Set(config.pages.map(p=>p.name));
-          const next=appendPage(config);next.name=titles[kind];
-          for(let n=2;names.has(next.name);n++)next.name=titles[kind]+' '+n;
-          next.slots[0]={...assignWidget(config,kind,next.slots[0]),...properties};
-          chosen=next.id;index=0;activate(next);tab='Layouts';detail=null;
-        });
-      },'New '+titles[kind]+' page');
-    })));
-  }
-  if(kind==='googledesk')main.append(panel('Mail and calendar accounts',googleSettings()));
+  // Shared accounts are edited in Connections; the widget page says which one it uses.
+  const account=(title,text)=>panel(title,el('p','sub',text),button('Manage in Connections',()=>go('Connections')));
+  if(kind==='markets')main.append(account('Alpaca market data','Market Watch reads quotes with your Alpaca account.'));
+  if(slackWidgets[kind])main.append(account('Slack workspace','Every Slack widget shares one workspace.'));
+  if(kind==='googledesk')main.append(account('Mail and calendar accounts','Mail & Calendar shows the mail and calendar accounts on this Mac.'));
   if(info.apiVersion===2&&info.unpacked)main.append(panel('Unpacked package',el('p','sub',info.path||''),
     el('p','sub','Views and the connector reload when files in this folder change. Reload after editing widget.json.'),
     button('Reload',async()=>{
@@ -682,12 +883,20 @@ function widgetDetail(kind){
   }
   if(kind==='clock'||kind==='world')main.append(panel('Clock settings',settingRow('Show seconds',preference('showSeconds','checkbox')),el('small','sub','Applies to every Clock and World Clock placement.')));
   if(kind==='focus')main.append(panel('Timer settings',settingRow('Focus length (minutes)',preference('focusMinutes','number'))));
+  const own=info.apiVersion===2?info:packageInfo.get(kind);
+  if(own?.settings?.length)main.append(defaultsPanel(kind,own));
+  // What it can do, in the install sheet's words.
+  const manifest=installedPackages.get(kind)||packageInfo.get(kind);
+  if(manifest?.apiVersion===2){
+    const can=el('ul','package-permissions');for(const line of permissionSummary(manifest))can.append(el('li','',line));
+    main.append(panel('What it can do',can));
+  }
   const locations=panel('Used on pages');
   for(const {page,index:i} of uses){
     const link=button(page.name+' · Section '+(i+1)+'  ›',()=>{chosen=page.id;index=i;go('Layouts')},'placement-link');
     locations.append(link);
   }
-  if(!uses.length)locations.append(el('p','sub','This widget hasn’t been placed on a page.'),button('Open layouts',()=>go('Layouts')));
+  if(!uses.length)locations.append(el('p','sub','This widget hasn’t been placed on a page.'));
   main.append(locations);
 }
 // Remove a widget after confirming. `done` runs after it's gone, for example to redraw
@@ -711,12 +920,34 @@ function installV2(info,bytes){
 // The install sheet for a checked package from a file or the Marketplace. `install`
 // installs it and returns the installed package's info.
 // `after` runs once the package is recorded in the layout, for example to redraw the Marketplace.
+// Setting a widget up after a fresh install: review its access, connect it if it needs a
+// server, then place it. Each step is its own sheet with Skip for now; a skipped step
+// stays on the widget's card as Needs connection or Not placed.
+const SETUP=['Review access','Connect','Place'];
+function setupSteps(current,steps){
+  const list=el('ol','setup-steps');list.setAttribute('aria-label','Step '+(steps.indexOf(current)+1)+' of '+steps.length);
+  for(const name of steps){
+    const item=el('li',steps.indexOf(name)<steps.indexOf(current)?'done':name===current?'current':'',name);
+    if(name===current)item.setAttribute('aria-current','step');
+    list.append(item);
+  }
+  return list;
+}
+function continueSetup(kind,steps){
+  const state=stateOf(kind),title=widgetInfo(config,kind)?.title||kind;
+  // The install sheet guessed from the manifest; the layout entry now knows.
+  if(state.key==='connect'&&!steps.includes('Connect'))steps=SETUP;
+  if(state.key==='connect'&&steps.includes('Connect'))return sourceForm(kind,undefined,{step:setupSteps('Connect',steps),onSaved:()=>continueSetup(kind,steps)});
+  if(state.key==='place')return placeDialog(kind,{step:setupSteps('Place',steps)});
+  if(state.key==='ready')notice(title+' is set up.');
+}
 function installSheet(info,install,after){
   const old=config.plugins.find(p=>p.id===info.id);
+  const steps=old?null:SETUP.filter(step=>step!=='Connect'||(info.sources?.min||0)>0);
   if(info.origin==='bundled'||Object.hasOwn(titles,info.id))throw Error('A built-in widget already uses this ID.');
   const permissions=el('ul','package-permissions');
   for(const line of permissionSummary(info,old))permissions.append(el('li','',line));
-  const fields=[el('p','',info.description||'')];
+  const fields=[...(steps?[setupSteps('Review access',steps)]:[]),el('p','',info.description||'')];
   const facts=packageFacts(info);
   if(facts)fields.push(el('p','package-facts',facts));
   fields.push(el('h3','','This widget'));
@@ -728,6 +959,7 @@ function installSheet(info,install,after){
     if(!saved)throw Error('Could not save this package.');
     syncSourceTables();loadMarketIds();
     try{await after?.()}catch{}
+    if(steps)setTimeout(()=>continueSetup(installedInfo.id,steps));
   },old?'Update widget':'Install widget');
 }
 // A package connector's recent console output, refreshed while the dialog is open.
@@ -753,7 +985,28 @@ function connectorLog(kind,title){
   dialog.onclose=()=>{clearTimeout(timer);dialog.remove()};
   document.body.append(dialog);dialog.showModal();draw();
 }
-function plugins(){
+// A widget's card in Widgets: who it's from, what it needs, and the action that fixes it.
+function studioCard(kind){
+  const info=widgetInfo(config,kind),card=el('article','panel studio-card'),state=stateOf(kind),trust=trustOf(kind);
+  // The title opens the widget page, as a Marketplace card's title opens its listing.
+  const open=button(info.title,()=>widgetSettings(kind),'market-open');open.setAttribute('aria-label',info.title+' settings');
+  const name=el('h3');name.append(open);
+  const title=el('div','card-title');title.append(tag(kind),name);
+  const badges=el('div','card-badges');badges.append(badge(trust));
+  if(info.version)badges.append(el('small','card-meta','v'+info.version));
+  badges.append(badge(state));
+  const description=info.description||(info.apiVersion===2?'':info.feed==='json'?'Reads '+info.field+' from a JSON connection.':'Reads '+info.field+' from this Mac.');
+  card.append(title,el('p','card-description',description),badges);
+  const primary=button(state.action,()=>fixState(kind,state),state.key==='ready'?'':'primary');
+  primary.setAttribute('aria-label',state.action+': '+info.title);
+  const actions=row(primary);
+  const remove=button('Remove',()=>removePackage(info),'quiet');remove.setAttribute('aria-label','Remove '+info.title);
+  actions.append(remove);card.append(actions);
+  return card;
+}
+// Author tools: the example package, an unpacked folder that reloads as it changes, and a
+// package file. Studio shows them; Widgets keeps what's installed.
+function authorTools(){
   const upload=input('','file');upload.accept='.zip,.json';upload.hidden=true;
   upload.onchange=async()=>{
     try{
@@ -791,8 +1044,10 @@ function plugins(){
       syncSourceTables();notice(info.title+' loaded from its folder. Edits reload it.');
     }catch(e){notice(e.message||String(e))}finally{unpacked.disabled=false}
   });
-  const actions=row(sample,unpacked,decorated('Install package',()=>upload.click(),'plus','primary'),upload);
-  main.append(heading('Widget Studio',actions));
+  return {upload,sample,unpacked,install:decorated('Install package…',()=>upload.click(),'plus','primary')};
+}
+function plugins(){
+  main.append(widgetsHeading('Widget Studio',row(button('Build a widget',()=>go('Studio'),'quiet'))));
   const removed=config.removedWidgets||[];
   if(removed.length){
     const restore=el('details','restore-widgets');restore.append(el('summary','','Restore bundled widgets'));
@@ -801,6 +1056,14 @@ function plugins(){
   }
   const groups=catalogGroups(config);
   if(!groups.length)return;
+  loadCatalogQuietly();
+  // Widgets that need you come first, open, whichever section is chosen below.
+  const needs=groups.flatMap(([,kinds])=>kinds).filter(kind=>NEEDS_YOU.has(stateOf(kind).key));
+  if(needs.length){
+    const section=el('section','studio-group studio-needs'),grid=el('div','studio-grid');
+    grid.append(...needs.map(studioCard));
+    section.append(el('h2','studio-heading','Needs you · '+needs.length),grid);main.append(section);
+  }
   if(studioCategory!==null&&!groups.some(([name])=>name===studioCategory))studioCategory=groups[0][0];
   const sections=new Map();
   const jump=select([['','Choose a section'],...groups.map(([name])=>[name,name])],studioCategory||'',name=>{
@@ -831,20 +1094,7 @@ function plugins(){
     grid.hidden=studioCategory!==name;
     toggle.setAttribute('aria-expanded',String(!grid.hidden));toggle.setAttribute('aria-controls',grid.id);
     sections.set(name,{toggle,grid});heading.append(toggle);section.append(heading);
-    for(const kind of available){
-      const info=widgetInfo(config,kind),card=el('article','panel studio-card');
-      const title=el('div','card-title');title.append(tag(kind),el('h3','',info.title));
-      const count=new Set(placements(config,kind).map(u=>u.page.id)).size;
-      // Where an installed package came from: Dashledge itself, the Marketplace, a folder, or a file nobody reviewed.
-      const origin=info.apiVersion!==2?null:info.disabled?'Pulled':info.unpacked?'Unpacked':marketIds.has(kind)?(isFirstParty(kind)?'Dashledge':'Marketplace'):'Unverified';
-      const meta=[origin,info.version?'v'+info.version:null,count?count+' '+(count===1?'page':'pages'):'Unplaced'].filter(Boolean).join(' · ');
-      card.append(title,el('p','card-description',info.description||(info.feed==='json'?'Reads '+info.field+' from a JSON connection.':'Reads '+info.field+' from this Mac.')),el('small','card-meta',meta));
-      const settings=button('Settings',()=>widgetSettings(kind)),remove=button('Remove',()=>removePackage(info),'quiet');
-      settings.setAttribute('aria-label',info.title+' settings');remove.setAttribute('aria-label','Remove '+info.title);
-      const actions=row(settings,remove);
-      if(info.disabled){const update=button('Update in Marketplace',()=>openInMarketplace(kind),'primary');update.setAttribute('aria-label','Update '+info.title+' in the Marketplace');actions.prepend(update)}
-      card.append(actions);grid.append(card);
-    }
+    for(const kind of available)grid.append(studioCard(kind));
     section.append(grid);main.append(section);
   }
 }
@@ -868,66 +1118,288 @@ function preference(key,type){
   if(type==='color')control.oninput=write;else control.onchange=write;
   return control;
 }
-function generalTab(){
-  main.append(heading('General',previewButton()));
-  const appearance=panel('Appearance',settingRow('Text color',preference('primary','color')),settingRow('Highlight color',preference('accent','color')));
+// Overview: is the Edge working, and what needs you. Settings opens here. Mac access and
+// the display arrive after the first paint; refreshSignals repaints when they change.
+let appVersion='',updateMessage='',signalsSeen='';
+const signals={access:null,display:null};
+const bundledNeedsSource=slot=>!!packageInfo.get(slot.kind)?.sources&&!config.sources.some(s=>s.kind===slot.kind&&s.id===slot.source);
+const kindTitle=kind=>widgetInfo(config,kind)?.title||titles[kind]||kind;
+function needsList(){
+  return needsYou(config,{stateOf,titleOf:kindTitle,bundledNeedsSource,access:signals.access,display:signals.display,directTouch:general().directTouch});
+}
+async function refreshSignals(){
+  const [access,display]=await Promise.all([invoke('mac_access').catch(()=>signals.access),invoke('display_info')]);
+  Object.assign(signals,{access,display});
+  paintDevice(display);
+  const seen=JSON.stringify([needsList().map(item=>item.id),display.enabled,display.connected,display.size,display.touch?.state]);
+  if(seen===signalsSeen)return;
+  signalsSeen=seen;
+  if(tab==='Overview'&&!document.querySelector('dialog[open]'))render();else paintNav();
+}
+// One set of words for the Edge wherever Settings shows it (the tray uses the same).
+const edgeWords=d=>!d?'Checking…':d.enabled?(d.connected?'On the Edge':'Waiting for the Edge'):'Edge off';
+function paintDevice(d){
+  document.querySelector('#device-status').textContent=edgeWords(d);
+  document.querySelector('.hardware-status').classList.toggle('online',!!d?.enabled&&!!d.connected);
+}
+function touchState(d,prefs){
+  if(!d)return ['Checking touch','muted'];
+  if(!d.enabled)return ['Touch released while the Edge is off','muted'];
+  if(!prefs.directTouch)return ['Direct touch off','muted'];
+  return {on:['Touch on','ok'],starting:['Connecting touch','muted'],needsPermission:['Touch needs Input Monitoring','warning'],failed:['Touch unavailable','danger']}[d.touch?.state]||['Touch off','muted'];
+}
+function overviewTab(){
+  main.append(heading('Overview',previewButton()));
+  loadCatalogQuietly();
+  const d=signals.display,prefs=general(),counts=overviewCounts(config,bundledNeedsSource),showing=current(config);
+  const card=(key,value,detail,[text,tone],open)=>{
+    const b=button('',open,'overview-card');
+    b.append(el('span','overview-key',key),el('strong','overview-value',value),detail,el('span','market-badge '+tone,text));
+    return b;
+  };
+  const orientation=prefs.vertical?'vertical':'horizontal';
+  const edge=card('Edge',edgeWords(d),
+    el('small','sub',d?.size?d.size+' · '+orientation:orientation[0].toUpperCase()+orientation.slice(1)),touchState(d,prefs),()=>go('Display'));
+  const fixes=counts.fixes;
+  const pages=card('Pages',counts.pages+(counts.pages===1?' page · ':' pages · ')+counts.widgets+(counts.widgets===1?' widget':' widgets'),
+    el('small','sub','The Edge is showing '+showing.name),fixes?[fixes+(fixes===1?' tile needs':' tiles need')+' a fix','warning']:['Every tile ready','ok'],
+    ()=>{chosen=showing.id;index=0;go('Layouts')});
+  const waiting=marketState.view?marketState.view.plugins.filter(p=>p.update).length:null;
+  const updateLine=el('small','sub',updateMessage||'Checks for updates at launch and daily.');updateLine.setAttribute('role','status');
+  const app=card('Dashledge',appVersion?'Version '+appVersion:'Dashledge',updateLine,
+    waiting===null?['Checking widgets','muted']:waiting?[waiting+(waiting===1?' widget update':' widget updates')+' waiting','accent']:['Widgets up to date','ok'],()=>go('Updates'));
+  invoke('update_status').then(message=>{updateMessage=message;if(updateLine.isConnected)updateLine.textContent=message}).catch(()=>{});
+  const cards=el('div','overview-cards');cards.append(edge,pages,app);main.append(cards);
+  // Needs you: one fix per row, the same routes the Edge's tiles use.
+  const items=needsList(),needs=el('section','panel needs-panel'),title=el('h2','','Needs you');
+  if(items.length)title.append(el('span','needs-count',String(items.length)));
+  needs.append(title);
+  if(!items.length)needs.append(el('p','empty-info',signals.display?'Nothing needs you. Every widget on the Edge has what it needs.':'Checking…'));
+  const symbols={display:'display',touch:'display',access:'connections',tile:'pages'};
+  for(const item of items){
+    const line=el('div','needs-row'),text=el('div','needs-text');
+    text.append(el('strong','',item.title),el('small','sub',item.detail));
+    const fix=button(item.action.label,()=>{
+      if(item.action.privacy)invoke('open_privacy',{pane:item.action.privacy}).catch(e=>notice(String(e)));
+      else followTarget(settingsTarget(config,item.action.route));
+    },'primary');
+    fix.setAttribute('aria-label',item.action.label+': '+item.title);
+    const mark=item.kind?tag(item.kind):el('span','kind-icon');
+    if(!item.kind)mark.append(icon(symbols[item.id.split(':')[0]]||'info'));
+    line.append(mark,text,el('span','needs-why',item.why),fix);needs.append(line);
+  }
+  main.append(needs);
+  // Quick actions and a summary of Connections.
+  const actions=panel('Quick actions',row(button('Edit '+showing.name,()=>{chosen=showing.id;index=0;go('Layouts')}),
+    button('Add a widget',()=>go('Widget Studio')),button('Browse the Marketplace',()=>go('Marketplace'))));
+  const servers=serverGroups(config).length;
+  const accounts=[Object.keys(slackWidgets).some(k=>installed(config,k)),installed(config,'markets'),installed(config,'googledesk')].filter(Boolean).length;
+  const permissions=MAC_ACCESS.filter(item=>!item.kinds||item.kinds.some(k=>installed(config,k)));
+  const allowed=signals.access?permissions.filter(item=>accessValue(signals.access,item.key)==='allowed').length:null;
+  const summary=[servers+(servers===1?' server':' servers'),accounts+(accounts===1?' shared account':' shared accounts'),
+    allowed===null?'Mac access unknown':allowed+' of '+permissions.length+' Mac permissions allowed'].join(' · ');
+  const reach=panel('Connections',el('p','sub',summary),button('Open Connections',()=>go('Connections')));
+  const grid=el('div','general-grid');grid.append(actions,reach);main.append(grid);
+  const poll=setInterval(()=>refreshSignals().catch(()=>{}),5000);
+  cleanupTab=()=>clearInterval(poll);
+}
+// The touch test's last answer, kept while Settings is open.
+let touchTestState={pending:null,result:null,line:null};
+window.addEventListener('storage',e=>{
+  if(e.key!==TOUCH_RESULT_KEY||!e.newValue)return;
+  try{
+    const result=JSON.parse(e.newValue);if(result.id!==touchTestState.pending)return;
+    touchTestState.result=result;
+    if(touchTestState.line?.isConnected)touchTestState.line.textContent=describeTap(result);
+  }catch{}
+});
+// Display & touch: whether Dashledge uses the Edge, which display, its orientation, and
+// direct touch with its macOS permission. The floating window preview works either way.
+function displayTab(){
+  main.append(heading('Display & touch'));
+  const show=panel('Show on the Edge'),touch=panel('Touch');
+  const preview=panel('Window preview',el('p','sub','A floating 32:9 window on this Mac. It works whether the Edge is on or off, so you can try pages without the display.'),previewButton());
+  const status=el('small','sub'),retry=button('Retry',async()=>{try{await invoke('retry_touch');refresh()}catch(e){notice(String(e))}});
+  status.setAttribute('role','status');
+  // Touch test: a circle on the Edge, and where the first tap landed.
+  const tapLine=el('small','sub tap-result',describeTap(touchTestState.result));tapLine.setAttribute('role','status');
+  const tryTouch=button('Test touch',()=>{
+    const request=requestTest();touchTestState={pending:request.id,result:null,line:tapLine};
+    localStorage.setItem(TOUCH_TEST_KEY,JSON.stringify(request));tapLine.textContent='Tap the circle on the Edge.';
+  });
+  touchTestState.line=tapLine;
+  const permission=el('div','access-row touch-permission');
+  touch.append(settingRow('Direct touch · taps go to Dashledge and your Mac’s pointer stays where it is',preference('directTouch','checkbox')),
+    row(status,retry),permission,row(tryTouch,tapLine));
   const p=general(),orient=el('div','segments');
   for(const [name,v] of [['Horizontal',false],['Vertical',true]]){
     const b=button(name,()=>{updateGeneral({vertical:v}).catch(e=>notice(String(e)));render()},p.vertical===v?'selected':'');
     b.setAttribute('aria-pressed',String(p.vertical===v));orient.append(b);
   }
-  const display=panel('Display'),touch=panel('Touch'),status=el('small','sub');
-  const retry=button('Retry',async()=>{try{await invoke('retry_touch');refresh()}catch(e){notice(String(e))}});
-  touch.append(settingRow('Direct touch · keep the desktop pointer in place',preference('directTouch','checkbox')),row(status,retry));
-  let displaySignature='';
+  const output=async on=>{try{await invoke('set_edge_output',{enabled:on});refresh()}catch(e){notice(String(e))}};
+  let signature='';
   const draw=d=>{
-    if(!display.isConnected)return;
+    if(!show.isConnected)return;
     const prefs=general();
-    const states={starting:'Connecting…',on:'Direct touch connected',off:'Direct touch off',needsPermission:'Allow Input Monitoring in macOS',failed:d.touch?.detail||'Touch unavailable'};
-    status.textContent=!d.enabled?'Touch released in preview mode':!prefs.directTouch?'Direct touch off':states[d.touch?.state]||'Touch unavailable';
+    const [text]=touchState(d,prefs);status.textContent=d.touch?.state==='failed'&&d.enabled&&prefs.directTouch?d.touch.detail||text:text;
     retry.disabled=!d.enabled||!prefs.directTouch;
-    const signature=JSON.stringify([d.displays,d.enabled,d.connected,prefs.display]);
-    if(signature===displaySignature)return;
-    displaySignature=signature;
+    tryTouch.disabled=!d.enabled||!d.connected||!prefs.directTouch;
+    tryTouch.title=tryTouch.disabled?'Turn on Show on the Edge and direct touch first.':'';
+    paintDevice(d);
+    const value=accessValue(signals.access||{},'inputMonitoring'),state=accessState(value,'inputMonitoring');
+    const open=button('Open',()=>invoke('open_privacy',{pane:'inputMonitoring'}).catch(e=>notice(String(e))),state.fix?'primary':'');
+    open.setAttribute('aria-label','Open Input Monitoring in System Settings');
+    const label=el('div');label.append(el('strong','','Input Monitoring'),el('small','sub','macOS lets Dashledge read the Edge’s touches.'));
+    permission.replaceChildren(label,el('span','market-badge '+(state.tone==='bad'?'danger':state.tone),state.label),open);
+    const next=JSON.stringify([d.displays,d.enabled,d.connected,d.size,prefs.display]);
+    if(next===signature)return;
+    signature=next;
+    const onOff=el('div','segments');onOff.setAttribute('role','group');onOff.setAttribute('aria-label','Show on the Edge');
+    for(const [name,on] of [['On',true],['Off',false]]){
+      const b=button(name,()=>{if(on!==d.enabled)output(on)},d.enabled===on?'selected':'');
+      b.setAttribute('aria-pressed',String(d.enabled===on));onOff.append(b);
+    }
     const options=[['','Automatic · XENEON EDGE'],...d.displays.map(x=>[x.id,x.name+' · '+x.width+' × '+x.height])];
     const selected=general().display;
     if(selected&&!options.some(([id])=>id===selected))options.push([selected,'Disconnected display']);
-    const target=select(options,selected,async v=>{try{await updateGeneral({display:v});refresh()}catch(e){notice(String(e))}});target.id='output-screen';
-    const move=button('Move to display',async()=>{try{await invoke('move_to_display');refresh()}catch(e){notice(String(e))}});
-    const mode=d.enabled?'Physical display enabled':'Preview mode';
-    const actions=row(el('small','sub',mode),...(d.enabled?[button('Return to preview',async()=>{try{await invoke('set_edge_output',{enabled:false});refresh()}catch(e){notice(String(e))}})]:[]));
-    const output=settingRow('Output screen',target);
-    output.classList.add('output-screen');
-    display.replaceChildren(el('h2','','Display'),output,row(move),settingRow('Orientation',orient),el('small','sub','For a rotated display, also set its rotation in macOS Displays settings.'),actions);
-    document.querySelector('#device-status').textContent=d.enabled?(d.connected?'Display connected':'Awaiting display'):'Preview mode';
-    document.querySelector('.hardware-status').classList.toggle('online',!!d.connected);
+    // Choosing another display while Dashledge is on it moves there.
+    const target=select(options,selected,async v=>{
+      try{await updateGeneral({display:v});if(d.enabled)await invoke('move_to_display')}catch(e){notice(String(e))}
+      refresh();
+    });target.id='output-screen';
+    const where=el('p','sub',!d.enabled?'Dashledge isn’t using the Edge. The display and its touch are free for macOS. Settings and the window preview keep working.'
+      :d.connected?'Dashledge fills the Edge'+(d.size?' at '+d.size:'')+'.':'Waiting for the display. Connect it, or choose another below.');
+    where.setAttribute('role','status');
+    const display=settingRow('Display',target);display.classList.add('output-screen');
+    show.replaceChildren(el('h2','','Show on the Edge'),row(onOff),where,display,settingRow('Orientation',orient),
+      el('small','sub','For a rotated display, also set its rotation in macOS Displays settings.'));
   };
-  const refresh=()=>invoke('display_info').then(draw).catch(e=>{status.textContent=String(e)});
-  const updateText=el('small','sub');
-  updateText.setAttribute('role','status');
-  const restoreUpdate=()=>invoke('update_status').then(message=>{updateText.textContent=message}).catch(e=>notice(String(e)));
+  const refresh=()=>Promise.all([invoke('display_info'),invoke('mac_access').catch(()=>signals.access)])
+    .then(([d,access])=>{signals.display=d;signals.access=access;draw(d)}).catch(e=>{status.textContent=String(e)});
+  const grid=el('div','general-grid'),left=el('div','general-column'),right=el('div','general-column');
+  left.append(show);right.append(touch,preview);grid.append(left,right);main.append(grid);
+  if(signals.display)draw(signals.display);
+  refresh();
+  const poll=setInterval(()=>{if(!show.isConnected){clearInterval(poll);return}refresh()},3000);
+  cleanupTab=()=>clearInterval(poll);
+}
+// Appearance: the text and highlight colours every placement follows unless it has its
+// own, and the placements that do.
+function appearanceTab(){
+  main.append(heading('Appearance'));
+  const p=general();
+  const swatches=(title,key,choices)=>{
+    const list=el('div','swatches '+(key==='accent'?'highlight':'text'));
+    list.setAttribute('role','radiogroup');list.setAttribute('aria-label',title+' colour');
+    const current=String(p[key]||'').toLowerCase(),all=[['Default',generalDefaults[key]],...choices];
+    const write=value=>updateGeneral({[key]:value}).catch(e=>notice(String(e)));
+    for(const [choice,value] of all){
+      const b=button('',()=>{write(value);render()},'swatch-choice');
+      b.setAttribute('role','radio');b.style.setProperty('--swatch',value);
+      b.setAttribute('aria-label',choice+' '+value);b.title=b.getAttribute('aria-label');
+      b.setAttribute('aria-checked',String(current===value.toLowerCase()));
+      if(key==='primary')b.append(el('span','aa','Aa'),el('span','',choice));
+      else if(choice==='Default')b.append(el('span','auto','DEF'));
+      list.append(b);
+    }
+    const own=el('label','swatch-choice custom'),picker=el('input'),mine=!all.some(([,c])=>c.toLowerCase()===current);
+    picker.type='color';picker.value=current||generalDefaults[key];picker.setAttribute('aria-label','Custom '+title.toLowerCase()+' colour');
+    picker.oninput=picker.onchange=()=>{if(HEX.test(picker.value)){write(picker.value.toLowerCase());own.classList.add('checked');own.style.setProperty('--swatch',picker.value)}};
+    own.classList.toggle('checked',mine);if(mine)own.style.setProperty('--swatch',current);
+    own.append(picker,el('span','',key==='accent'?'+':'Custom'));list.append(own);
+    return list;
+  };
+  const scope=()=>el('span','scope-tag','Every placement without its own');
+  const highlight=panel('Highlight',swatches('Highlight','accent',HIGHLIGHTS));highlight.querySelector('h2').append(scope());
+  const text=panel('Text',swatches('Text','primary',TEXTS));text.querySelector('h2').append(scope());
+  // Placements with their own colours: Edit opens the placement, Reset follows the app again.
+  const own=config.pages.flatMap(pg=>pg.slots.flatMap((slot,i)=>placementOverride(slot.colors)?[{pg,slot,i}]:[]));
+  const overrides=panel('Placements with their own colours');
+  if(own.length)overrides.querySelector('h2').append(el('span','scope-tag',String(own.length)));
+  else overrides.append(el('p','empty-info','None. Every placement follows these colours. Give one its own in Pages & layouts.'));
+  for(const {pg,slot,i} of own){
+    const line=el('div','service-row'),info=el('div','service-identity'),actions=el('div','service-actions');
+    const names={accent:'Highlight',primary:'Text'};
+    info.append(el('strong','',pg.name+' · Section '+(i+1)+' · '+kindTitle(slot.kind)),
+      el('small','sub',Object.entries(placementOverride(slot.colors)).map(([k,v])=>names[k]+' '+v).join(' · ')));
+    const edit=button('Edit',()=>followTarget({tab:'Layouts',page:pg.id,index:i}));
+    const reset=button('Reset',()=>change(()=>{const s=config.pages.find(x=>x.id===pg.id)?.slots.find(x=>x.id===slot.id);if(s)delete s.colors}),'quiet');
+    edit.setAttribute('aria-label','Edit '+pg.name+' section '+(i+1));reset.setAttribute('aria-label','Reset colours of '+pg.name+' section '+(i+1));
+    actions.append(edit,reset);line.append(tag(slot.kind),info,actions);overrides.append(line);
+  }
+  const grid=el('div','general-grid'),left=el('div','general-column'),right=el('div','general-column');
+  left.append(highlight,text);right.append(overrides);grid.append(left,right);main.append(grid);
+}
+// Updates & about: Dashledge's own updates and the Marketplace widgets', side by side,
+// the updates waiting for you, and the credits.
+function updatesTab(){
+  main.append(heading('Updates & about'));
+  loadCatalogQuietly();
+  const app=panel('Dashledge'),widgets=panel('Widgets from the Marketplace'),about=el('div','general-column about-column');
+  const updateText=el('small','sub',updateMessage||'Checking…');updateText.setAttribute('role','status');
+  const restoreUpdate=()=>invoke('update_status').then(message=>{updateMessage=message;updateText.textContent=message}).catch(e=>notice(String(e)));
   const check=button('Check and install update',async()=>{
     check.disabled=true;
     updateText.textContent='Checking for updates…';
     try{await invoke('check_and_install');await restoreUpdate()}catch(e){notice(String(e))}finally{check.disabled=false}
   });
-  const updates=panel('Updates',settingRow('Automatically install Dashledge updates',preference('autoUpdates','checkbox')),row(check,updateText));
-  updates.append(el('small','sub','Checks at launch and daily. Dashledge reopens after installing an update.'));
-  // Marketplace widgets: the same choice for the widgets you installed, kept beside the app's.
+  const version=el('div');version.append(el('strong','',appVersion?'Version '+appVersion:'Dashledge'),updateText);
+  app.append(el('div','setting-row update-row'),settingRow('Install Dashledge updates automatically',preference('autoUpdates','checkbox')),
+    el('small','sub','Checks at launch and daily. Dashledge reopens after installing an update.'));
+  app.querySelector('.update-row').append(version,check);
   const widgetAuto=el('input');widgetAuto.type='checkbox';widgetAuto.id='pref-marketAutoUpdate';widgetAuto.disabled=true;
   invoke('marketplace_auto_update').then(on=>{widgetAuto.checked=on;widgetAuto.disabled=false}).catch(e=>notice(String(e)));
   widgetAuto.onchange=()=>invoke('marketplace_set_auto_update',{on:widgetAuto.checked})
     .then(()=>notice(widgetAuto.checked?'Widget updates that ask for nothing new install on their own.':'Every widget update waits for you in the Marketplace.'))
     .catch(e=>{widgetAuto.checked=!widgetAuto.checked;notice(String(e))});
-  updates.append(settingRow('Automatically update Marketplace widgets',widgetAuto),
-    el('small','sub','Only updates that ask for nothing new. Updates that ask for more access wait for you in the Marketplace.'));
-  const grid=el('div','general-grid'),hardware=el('div','general-column'),preferences=el('div','general-column');
-  hardware.append(display,touch);
-  preferences.append(appearance,updates);
-  grid.append(hardware,preferences);main.append(grid);
-  restoreUpdate();refresh();
-  const poll=setInterval(()=>{if(!display.isConnected){clearInterval(poll);return}refresh();restoreUpdate()},3000);
-  cleanupTab=()=>clearInterval(poll);
+  widgets.append(settingRow('Update widgets automatically',widgetAuto),
+    el('small','sub','Only updates that ask for nothing new. Updates that ask for more access wait for you.'));
+  const waiting=marketState.view?.plugins.filter(p=>p.update)||[];
+  if(!marketState.view)widgets.append(el('p','empty-info','Checking the Marketplace…'));
+  else if(!waiting.length)widgets.append(el('p','empty-info','Every widget from the Marketplace is up to date.'));
+  for(const plugin of waiting){
+    const line=el('div','service-row'),info=el('div','service-identity');
+    info.append(el('strong','',(plugin.title||plugin.id)+' '+plugin.update),
+      el('small','sub',plugin.updateAdds?.length?'Asks for more access. Review it before it installs.':'Asks for nothing new.'));
+    const review=button('Review',()=>{marketState.detail=plugin.id;go('Marketplace')},plugin.updateAdds?.length?'primary':'');
+    review.setAttribute('aria-label','Review '+(plugin.title||plugin.id)+' '+plugin.update);
+    line.append(tag(plugin.id),info,review);widgets.append(line);
+  }
+  about.append(document.querySelector('#about-page').content.cloneNode(true));
+  for(const link of about.querySelectorAll('a[href]')){
+    link.addEventListener('click',event=>{
+      event.preventDefault();
+      invoke('open_project_link',{url:link.href}).catch(error=>notice(String(error)));
+    });
+  }
+  const grid=el('div','general-grid'),left=el('div','general-column');
+  left.append(app,widgets);grid.append(left,about);main.append(grid);
+  restoreUpdate();
+}
+// Studio: for people building widget packages. Start from the example, work on a folder
+// that reloads as you save, install a package file, and publish from the widget's page.
+function studioTab(){
+  const {upload,sample,unpacked,install}=authorTools();
+  main.append(heading('Studio'),upload);
+  main.append(el('p','detail-description','Build your own widget package. The example’s README walks you through it.'));
+  const start=panel('Start from the example',el('p','sub','A working package with a view, settings and a connection, as a ZIP you can unpack and edit.'),row(sample));
+  const folder=panel('Work on a folder',el('p','sub','Load a package folder in place. Its view and connector reload when you save; reload after editing widget.json.'),row(unpacked));
+  const mine=config.plugins.filter(p=>p.unpacked);
+  for(const pkg of mine){
+    const line=el('div','service-row'),info=el('div','service-identity');
+    info.append(el('strong','',pkg.title||pkg.id),el('code','endpoint',pkg.path||pkg.id));
+    const open=button('Widget page',()=>widgetSettings(pkg.id));open.setAttribute('aria-label',(pkg.title||pkg.id)+' widget page');
+    line.append(tag(pkg.id),info,open);folder.append(line);
+  }
+  const file=panel('Install a package file',el('p','sub','A ZIP from an author or from the dashledge-package tool. It shows as Unverified until it comes from the Marketplace.'),row(install));
+  const publish=panel('Publish',el('p','sub','Open an unpacked widget’s page and choose Submit to Marketplace. Dashledge packs it with the same rules as the registry’s checker and tells you what to do next.'));
+  const speak=panel('Speaking aloud');
+  const code=el('pre','voice-code');
+  code.textContent='// widget.json\n"permissions": ["speech"]\n\n// view\nconst result = await Dashledge.speech.say(\'Your export is ready\');\n// {spoken: true}, or {spoken: false, reason}:\n//   unavailable  natural voices aren’t installed\n//   muted        the user muted Dashledge’s voice\n//   quiet        it’s quiet hours\n//   busy         another line was said in the last second\nDashledge.speech.stop();';
+  speak.append(el('p','','Any widget, bundled or installed, can speak by declaring the speech permission. It speaks in the voice and at the volume chosen in Voice. A widget never picks either, and must still show anything important on screen.'),code,
+    el('small','sub','Details: docs/widget-packages.md (Speaking aloud) and the author guide in widgets/example/README.md.'));
+  const grid=el('div','general-grid'),left=el('div','general-column'),right=el('div','general-column');
+  left.append(start,folder,file);right.append(publish,speak);grid.append(left,right);main.append(grid);
 }
 // Voice: Dashledge's natural voice, used by spoken reminders and by any widget with
 // the `speech` permission. Settings apply at once and are the same everywhere.
@@ -938,7 +1410,7 @@ function voiceTab(){
     el('p','','Dashledge can say your reminders out loud when they’re due, and read out what widgets want you to hear. It speaks with Kokoro, a free, natural-sounding voice that runs entirely on this Mac. What it says is never sent anywhere.'),
     el('p','sub','Dashledge stays silent until you download the natural voices. Everything on this page applies to the whole app.'));
   const install=panel('Natural voices'),choose=panel('Voice and volume'),quiet=panel('Quiet hours');
-  const how=panel('How it works'),who=panel('What can speak'),authors=panel('For widget authors');
+  const how=panel('How it works'),who=panel('What can speak');
   let timer=0,data=null;
   const update=async patch=>{try{data.settings=await invoke('voice_update',{patch});draw()}catch(e){notice(String(e))}};
   const minutes=value=>{const [h,m]=String(value).split(':').map(Number);return h*60+m};
@@ -992,42 +1464,50 @@ function voiceTab(){
     'Spoken reminders: turn them on with the line under the Reminders widget’s ring, and choose whether it also warns you a few minutes early.',
     'Widgets with the Speak aloud permission: the install sheet says when a widget asks for it. They can speak only while they’re on screen, at most one line a second, and never while muted or in quiet hours.',
   ]));
-  const sample=el('pre','voice-code');
-  sample.textContent='// widget.json\n"permissions": ["speech"]\n\n// view\nconst result = await Dashledge.speech.say(\'Your export is ready\');\n// {spoken: true}, or {spoken: false, reason}:\n//   unavailable  natural voices aren’t installed\n//   muted        the user muted Dashledge’s voice\n//   quiet        it’s quiet hours\n//   busy         another line was said in the last second\nDashledge.speech.stop();';
-  authors.append(el('p','','Any widget, bundled or installed, can speak by declaring the speech permission. It speaks in the voice chosen here, at this volume. A widget never picks the voice or volume, and must still show anything important on screen.'),sample,
-    el('small','sub','Details: docs/widget-packages.md (Speaking aloud) and the author guide in widgets/example/README.md.'));
   const grid=el('div','general-grid'),left=el('div','general-column'),right=el('div','general-column');
-  left.append(install,choose,quiet);right.append(how,who,authors);grid.append(left,right);
+  left.append(install,choose,quiet);right.append(how,who,el('p','sub','Building a widget that speaks? Studio shows how.'));grid.append(left,right);
   main.append(intro,grid);
   const load=async()=>{clearTimeout(timer);try{data=await invoke('voice_settings');draw()}catch(e){install.replaceChildren(el('h2','','Natural voices'),el('small','sub',String(e)))}};
   load();
   cleanupTab=()=>clearTimeout(timer);
 }
 let cleanupTab;
+// The sidebar. Overview carries a count of what needs you; answers that arrive later
+// (Mac access, the display, the Marketplace catalog) repaint only this.
+function paintNav(){
+  const nav=document.querySelector('#nav');nav.replaceChildren();
+  const needs=needsList().length;
+  for(const [group,items] of navGroups){
+    nav.append(el('div','nav-heading',group));
+    for(const [key,label,symbol] of items){
+      // Widgets holds what's installed and the Marketplace, so it's current for both.
+      const here=tab===key||key==='Widget Studio'&&tab==='Marketplace';
+      const b=decorated(label,()=>go(key),symbol,here?'active':'');
+      if(here)b.setAttribute('aria-current','page');
+      if(key==='Overview'&&needs){
+        const badge=el('span','nav-badge',String(needs));badge.setAttribute('aria-hidden','true');b.append(badge);
+        b.setAttribute('aria-label','Overview, '+needs+(needs===1?' item needs':' items need')+' you');
+      }
+      nav.append(b);
+    }
+  }
+}
 function render(){
   cleanupTab?.();cleanupTab=null;
-  const nav=document.querySelector('#nav');nav.replaceChildren();
-  for(const [key,label,symbol] of links){
-    const b=decorated(label,()=>go(key),symbol,tab===key?'active':'');
-    if(tab===key)b.setAttribute('aria-current','page');
-    nav.append(b);
-  }
+  paintNav();
   // Moving an iframe reloads it, so the live stage stays put while Pages & layouts redraws.
   const keep=tab==='Layouts'&&stage?.panel.isConnected?stage.panel:null;
   for(const node of [...main.childNodes])if(node!==keep)node.remove();
-  if(tab==='About'){
-    main.append(document.querySelector('#about-page').content.cloneNode(true));
-    for(const link of main.querySelectorAll('a[href]')){
-      link.addEventListener('click',event=>{
-        event.preventDefault();
-        invoke('open_project_link',{url:link.href}).catch(error=>notice(String(error)));
-      });
-    }
-  }
+
   if(tab==='Layouts'){const h=heading('Pages & layouts',previewButton());if(keep)main.insertBefore(h,keep);else main.append(h);layouts()}else discardDraft();
   if(tab==='Widget Studio'){if(detail&&installed(config,detail))widgetDetail(detail);else plugins()}
-  if(tab==='General')generalTab();
-  if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading,notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()},openTab:go},marketState);
+  if(tab==='Studio')studioTab();
+  if(tab==='Overview')overviewTab();
+  if(tab==='Display')displayTab();
+  if(tab==='Appearance')appearanceTab();
+  if(tab==='Updates')updatesTab();
+  if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading:(text,actions)=>text==='Marketplace'?widgetsHeading('Marketplace',actions):heading(text,actions),notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()},localState:stateOf,openWidget:widgetSettings,openTab:go},marketState);
+  if(tab==='Connections')connectionsTab();
   if(tab==='Voice')voiceTab();
 }
 function syncEditor(){
@@ -1040,7 +1520,11 @@ window.addEventListener('pagehide',clearPreview);
 function followRoute(){
   const route=takeSettingsRoute();if(!route)return false;
   config=state();
-  const target=settingsTarget(config,route);if(!target)return false;
+  return followTarget(settingsTarget(config,route));
+}
+// Go where settingsTarget points: the Edge's routes and Overview's fix buttons both land here.
+function followTarget(target){
+  if(!target)return false;
   if(target.tab==='Marketplace'){marketState.detail=target.widget||null;go('Marketplace')}
   else if(target.tab==='Layouts'){chosen=target.page;index=target.index;go('Layouts')}
   else if(target.widget){
@@ -1052,11 +1536,10 @@ function followRoute(){
 }
 window.addEventListener('storage',e=>{if(e.key===ROUTE_KEY&&e.newValue)followRoute()});
 if(!followRoute())render();
-invoke('plugin:app|version').then(version=>{document.querySelector('#app-version').textContent='Version '+version}).catch(()=>{});
-loadGeneral().then(()=>{if(tab==='General'||tab==='Layouts')render()}).catch(e=>notice(String(e)));
-invoke('display_info').then(d=>{
-  document.querySelector('#device-status').textContent=d.enabled?(d.connected?'Display connected':'Awaiting display'):'Preview mode';
-  document.querySelector('.hardware-status').classList.toggle('online',!!d.connected);
-}).catch(()=>document.querySelector('#device-status').textContent='Status unavailable');
+invoke('plugin:app|version').then(version=>{appVersion=version;document.querySelector('#app-version').textContent='Version '+version}).catch(()=>{});
+loadGeneral().then(()=>{if(['Overview','Display','Appearance','Updates','Layouts'].includes(tab))render()}).catch(e=>notice(String(e)));
+refreshSignals().catch(()=>document.querySelector('#device-status').textContent='Status unavailable');
+window.addEventListener('focus',()=>refreshSignals().catch(()=>{}));
+loadCatalogQuietly();
 
 addBundledDmdPage().then(added=>{if(added)syncEditor()});

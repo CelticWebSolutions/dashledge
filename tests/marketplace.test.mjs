@@ -45,7 +45,7 @@ test('each plugin shows where it stands and offers the right action', () => {
 
   const newer = plugin({available: null});
   assert.equal(pluginStatus(newer).label, 'Needs a newer Dashledge');
-  assert.match(pluginStatus(newer).text, /in General/, 'the app updater is in General, not About');
+  assert.match(pluginStatus(newer).text, /in Updates & about/, 'the app updater is in Updates & about');
   assert.equal(pluginAction(newer), null);
   assert.equal(pluginAction(plugin({installed: '1.1.0', origin: 'marketplace'})), null, 'up to date');
 });
@@ -77,7 +77,7 @@ test('Dashledge’s own plugins say so, but only when they come from the Marketp
   assert.equal(isFirstParty('plugin.alice.dashledge'), false);
 });
 
-test('the Marketplace header says whether widgets update on their own, set in General', () => {
+test('the Marketplace header says whether widgets update on their own, set in Updates & about', () => {
   assert.equal(autoUpdateText(true), 'Widgets update automatically');
   assert.equal(autoUpdateText(false), 'Widget updates wait for you');
   assert.equal(autoUpdateText(undefined), '', 'nothing until the catalog loads');

@@ -6,17 +6,17 @@
 
 1. Open the [releases page](https://github.com/dgruhin-hrizn/dashledge/releases/latest) for the latest build. For a Dashledge ZIP, expand it and move **Dashledge.app** to **Applications**. Quit an existing copy of Dashledge or its predecessor, Edge Workbench, before launching the new version.
 2. Open **Settings → Pages & layouts**, add a page, and choose **Add widget**. Give one widget the whole screen or split the page into sections. The page shows live as you edit it, and **Show Window Preview** opens it in a floating window.
-3. In **General → Display**, select the EDGE and choose **Move to display**. Enable direct touch and grant Input Monitoring if macOS asks. Choose **Return to preview** to release the panel.
-4. Swipe left or right to change pages. Over a carousel, start at either bezel. Tap the middle of the left edge or press **Option-P** for the page picker.
+3. In **Display & touch**, turn **Show on the Edge** on. If Dashledge picks another screen, choose the EDGE under **Display**. Enable direct touch and grant Input Monitoring if macOS asks. **Test touch** shows a circle on the Edge and reports where your tap landed. Turn **Show on the Edge** off to release the panel. The window preview keeps working either way.
+4. Swipe left or right to change pages. Over a carousel, start at either bezel. Swipe up from the bottom middle, tap the middle of the left edge or press **Option-P** for the page selector. It marks pages with tiles that need a fix, and **Edit on Mac** opens the current page in Settings.
 
-The menu-bar icon reopens Settings. You can also run the dashboard in a resizable window using **Show Window Preview**.
+The menu-bar icon reopens Settings. It opens on **Overview**, which lists anything that needs you, such as a widget without a connection, a permission that’s off in macOS or an update waiting for approval. Each item has the button that fixes it. You can also run the dashboard in a resizable window using **Show Window Preview**.
 
 ## What goes on the ledge?
 
 | Widget | What you can see or do |
 | --- | --- |
 | AI Plan Monitor | See the tightest Claude or Codex allowance on a dial, when it resets, and whether your current pace runs it out before then. Each account shows its plan (Max, Pro, Plus…), its other windows, a reached limit and any banked Codex resets. An account without a reading says why, such as which profile to sign in to, and a reading that couldn’t be refreshed shows its age. The Edge shows readings only. Choose the accounts each placement shows, and name them, in **Pages & layouts**; one chosen account fills the tile. The list shows each account’s status and offers **Check now**. Sign in to Claude Code or Codex on your Mac. Dashledge bundles Anthropic’s Claude Agent and TypeScript SDKs and OpenAI’s Codex SDK to read subscription windows without sending prompts. It also discovers named profiles in `~/.claude-NAME` and `~/.codex-NAME` with their provider settings file. Provider artwork from LobeHub ships inside the app. |
-| Market Watch | Follow real-time IEX trades for US stocks and ETFs. Use **Edit list** to add or remove US tickers per placement. Stock and ETF logos load automatically from LogoAPI.sh, with ticker initials for missing artwork. Pre-market and after-hours trades carry a session label, and after-hours movement is measured from the last observed regular-session IEX price. Connect an Alpaca paper or live account in **Widget Studio → Market Watch** using its API key ID and secret. |
+| Market Watch | Follow real-time IEX trades for US stocks and ETFs. Use **Edit list** to add or remove US tickers per placement. Stock and ETF logos load automatically from LogoAPI.sh, with ticker initials for missing artwork. Pre-market and after-hours trades carry a session label, and after-hours movement is measured from the last observed regular-session IEX price. Connect an Alpaca paper or live account in **Settings → Connections** using its API key ID and secret. |
 | Apple Music | Browse playlists by cover, search your library, and see what follows the current song in album or playlist order. Choose AirPlay speakers, adjust EQ, rate a track, or read lyrics saved with it. |
 | Spotify | Browse playlists and recent plays, search for songs, add to the queue, switch playback devices, and watch a live audio spectrum. |
 | Slack Workspace | Read mentions, direct messages, favorite channels, and thread replies in one full-screen view. Ten individual Slack widgets are also available for split layouts. |
@@ -37,9 +37,9 @@ The menu-bar icon reopens Settings. You can also run the dashboard in a resizabl
 
 ### Connect a service
 
-Widget Studio and the layout picker group widgets by purpose. Studio opens with the first available category expanded. Use **Jump to section** or select a category heading to switch sections.
+**Settings → Widgets** and the layout picker group widgets by purpose. Widgets opens with the first available category expanded. Use **Jump to section** or select a category heading to switch sections.
 
-In **Widget Studio**, open the widget’s settings, choose **Add connection**, enter the server details, and select **Test**. Pick that connection in the layout inspector. Saved credentials are protected by the macOS Keychain. Existing installations retain their layouts and the Keychain item named **Edge Workbench Connections**.
+In **Widgets**, open the widget’s page, choose **Add connection**, enter the server details, and select **Test**. Pick that connection in the layout inspector. Saved credentials are protected by the macOS Keychain. Existing installations retain their layouts and the Keychain item named **Edge Workbench Connections**.
 
 The connection name is optional. Left blank, widgets show the name the server reports, such as Emby’s server name, Unraid’s host name or the Proxmox cluster, and otherwise the address’s host. Type a name to rename it everywhere that connection appears.
 
@@ -47,7 +47,7 @@ For Spotify playlists, search, and queue access, register `http://127.0.0.1:4848
 
 ### Choose your Slack view
 
-Open a Slack widget’s settings in **Widget Studio** and choose **Create workspace app**. Install the preconfigured Slack app in your workspace, copy its **User OAuth Token** from **OAuth & Permissions**, and paste it into **Connect workspace**. All eleven Slack widgets share that connection.
+In **Settings → Connections**, under the Slack workspace, choose **Create workspace app**. Install the preconfigured Slack app in your workspace, copy its **User OAuth Token** from **OAuth & Permissions**, and paste it into **Connect workspace**. All eleven Slack widgets share that connection.
 
 Use **Slack Workspace** for the full reader. For a split page, choose the widget that matches what you want to follow or control.
 
@@ -64,7 +64,7 @@ Add **Mail & Calendar** in Pages & layouts. Tap **Allow calendar access** on the
 
 Use the swap button beside **Calendar** to choose which pane comes first. Each placement remembers its own order. On narrow tiles the panes stack. Tap **Calendars** to show or hide individual calendars grouped by account. Each widget placement remembers its selection. Tap a date to filter the agenda.
 
-In the **Inbox** pane, choose **Use Apple Mail** for the unified inbox, unread count, recent messages and compose. Approve the macOS Automation prompt to read inbox headers. Choose **Use Spark** to see the latest eight cached inbox messages and unread total across Spark accounts. Dashledge reads local message headers in read-only mode every 20 seconds while the mail view is visible. Tap a recent message to expand its header. Use pinned deep links to open specific conversations in Spark, or save recipients for one-tap compose. In Widget Studio you can switch clients or pin messages using Spark’s **Copy Deep Link** command.
+In the **Inbox** pane, choose **Use Apple Mail** for the unified inbox, unread count, recent messages and compose. Approve the macOS Automation prompt to read inbox headers. Choose **Use Spark** to see the latest eight cached inbox messages and unread total across Spark accounts. Dashledge reads local message headers in read-only mode every 20 seconds while the mail view is visible. Tap a recent message to expand its header. Use pinned deep links to open specific conversations in Spark, or save recipients for one-tap compose. On the widget’s page in **Widgets** you can switch clients or pin messages using Spark’s **Copy Deep Link** command.
 
 ### Load a Run-DMD card
 
@@ -72,7 +72,7 @@ Add **Run-DMD** to a page and tap the dot matrix to open its menu. Under **Anima
 
 ### Add your own widget
 
-Widgets are plugins: a folder with a manifest, an HTML view and, if needed, a small JavaScript connector. You give a plugin a server’s address and its API key or sign-in. **[Build widgets for Dashledge](widgets/README.md)** walks through writing, testing and sharing one, and [`widgets/example/`](widgets/example/README.md) holds the full reference. **Widget Studio → Download example** gives you the same working package as a ZIP. Edit it and use **Install package** to add it. Keep its package ID to update an existing widget; its placements stay.
+Widgets are plugins: a folder with a manifest, an HTML view and, if needed, a small JavaScript connector. You give a plugin a server’s address and its API key or sign-in. **[Build widgets for Dashledge](widgets/README.md)** walks through writing, testing and sharing one, and [`widgets/example/`](widgets/example/README.md) holds the full reference. **Settings → Studio → Download example** gives you the same working package as a ZIP. Edit it and use **Install package…** to add it. Keep its package ID to update an existing widget; its placements stay.
 
 Every widget view runs in a sandbox. It can’t reach the network, your files, your credentials or other widgets. A package gets its data in one of two ways, and the install sheet says which before you confirm:
 
@@ -96,7 +96,7 @@ Packages can also ask for Dashledge capabilities, listed at install:
 
 **Settings → Marketplace** lists plugins that passed the registry's checks and a maintainer's review. Updates that ask for nothing new install on their own; the rest wait for your approval. Packages installed from a file show as Unverified. To publish your own, see [Publish to the Marketplace](widgets/README.md#publish-to-the-marketplace).
 
-For widget authors, **Load unpacked package** runs a package straight from its folder and reloads it when files change. A connector widget’s page in Widget Studio shows its recent console output. `dashledge.d.ts` in the example declares the view and connector APIs for TypeScript.
+For widget authors, **Settings → Studio** has the example package, **Load unpacked package**, which runs a package straight from its folder and reloads it when files change, and **Install package…** for a ZIP. A connector widget’s page in **Widgets** shows its recent console output. `dashledge.d.ts` in the example declares the view and connector APIs for TypeScript.
 
 ## Development
 
@@ -123,7 +123,7 @@ Run `node scripts/release-version.mjs 0.6.0` with the intended version, then mer
 
 The authenticated GitHub CLI account needs permission to publish releases. Set `DASHLEDGE_NOTARY_PROFILE` to use a different notary profile. Public builds omit personal Run-DMD artwork.
 
-**General → Updates → Automatically install updates** checks GitHub at launch and every 24 hours while Dashledge is running. A newer release downloads, verifies its checksum and HORIZN INC signature, replaces the app, and reopens it. Use **Check and install update** to run the same process manually. Install version 0.6.1 once to receive future updates this way.
+**Updates & about → Install Dashledge updates automatically** checks GitHub at launch and every 24 hours while Dashledge is running. A newer release downloads, verifies its checksum and HORIZN INC signature, replaces the app, and reopens it. Use **Check and install update** to run the same process manually. Install version 0.6.1 once to receive future updates this way.
 
 ## Upstream credit
 

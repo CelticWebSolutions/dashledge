@@ -8,14 +8,14 @@ import {packageInfo} from '../ui/packages.js';
 import {settingValues} from '../ui/package-settings.js';
 
 // A layout saved before AI Plan Monitor became a package: choices on the slot as
-// planDisplay, and Widget Studio defaults for slots without their own as planDefaults.
+// planDisplay, and widget-page defaults for slots without their own as planDefaults.
 const saved = () => ({
   version: 1, originalDashboards: true,
   pages: [
     {id: 'p1', name: 'AI', preset: 'Four', slots: [
       // Its own overview list, with a name for one account.
       {id: 's1', kind: 'plans', source: '', volume: '', planDisplay: {mode: 'overview', ids: ['claude:work', 'codex:local'], pin: '', aliases: {'claude:work': 'Work'}}},
-      // No choices of its own: it followed the Widget Studio defaults.
+      // No choices of its own: it followed the widget page's defaults.
       {id: 's2', kind: 'plans', source: '', volume: ''},
       // Every account, including ones found later.
       {id: 's3', kind: 'plans', source: '', volume: '', planDisplay: {mode: 'overview', ids: null, pin: 'claude:main', aliases: {}}},

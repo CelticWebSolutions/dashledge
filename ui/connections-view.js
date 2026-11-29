@@ -1,0 +1,70 @@
+// Settings › Connections: what Dashledge can reach. Saved connections grouped by the
+// server they reach, and what each macOS permission is for. Pure data, so it's tested
+// without Settings.
+import {hostOf} from './display-name.js';
+
+// The widgets that use a saved connection. A server connection belongs to the widget
+// kind it was made for; a legacy JSON endpoint to its owner, the widgets it's linked to,
+// and any placement that chose it.
+export function connectionUsers(config, source) {
+  if (source.kind !== 'json') return [source.kind];
+  const kinds = [source.owner, ...(source.widgets || []),
+    ...config.pages.flatMap(page => page.slots.filter(slot => slot.source === source.id).map(slot => slot.kind))];
+  return [...new Set(kinds.filter(Boolean))];
+}
+
+// How many placements show this connection, and whether it's a widget's default.
+function usage(config, source) {
+  const placements = config.pages.reduce((n, page) => n + page.slots.filter(slot => slot.source === source.id).length, 0);
+  const isDefault = Object.values(config.widgetDefaults || {}).includes(source.id);
+  return {placements, isDefault};
+}
+
+// Saved connections by server: [{host, connections: [{source, users, placements, isDefault}]}],
+// servers by name and each server's connections by the first widget's title. A host row
+// only sums up its connections: each keeps its own credential and Test.
+export function serverGroups(config, titleOf = kind => kind) {
+  const groups = new Map();
+  for (const source of config.sources || []) {
+    const host = hostOf(source.address) || source.address || 'No address';
+    if (!groups.has(host)) groups.set(host, []);
+    groups.get(host).push({source, users: connectionUsers(config, source), ...usage(config, source)});
+  }
+  const title = entry => titleOf(entry.users[0] || entry.source.kind) || '';
+  return [...groups].sort(([a], [b]) => a.localeCompare(b))
+    .map(([host, connections]) => ({host, connections: connections.sort((a, b) => title(a).localeCompare(title(b)))}));
+}
+
+// A server's state from its connections' last Test: a failure wins, then untested.
+export function serverHealth(results) {
+  if (results.some(result => result && result !== 'Connected' && result !== 'Testing…')) return 'attention';
+  if (results.length && results.every(result => result === 'Connected')) return 'connected';
+  return 'untested';
+}
+
+// macOS permissions Dashledge uses, the pane that changes each, and what it's for.
+// `kinds` lists the widgets that need it; an item shows when one is installed.
+export const MAC_ACCESS = [
+  {key: 'inputMonitoring', pane: 'inputMonitoring', title: 'Input Monitoring', use: 'Direct touch on the Edge', kinds: null},
+  {key: 'photos', pane: 'photos', title: 'Photos', use: 'Apple Photos', kinds: ['photos']},
+  {key: 'calendars', pane: 'calendars', title: 'Calendars', use: 'Mail & Calendar agenda', kinds: ['googledesk']},
+  {key: 'reminders', pane: 'reminders', title: 'Reminders', use: 'Reminders', kinds: ['reminders']},
+  {key: 'automation.mail', pane: 'automation', title: 'Automation · Mail', use: 'Mail & Calendar inbox from Apple Mail', kinds: ['googledesk']},
+  {key: 'automation.music', pane: 'automation', title: 'Automation · Music', use: 'Apple Music controls', kinds: ['applemusic']},
+  {key: 'automation.spotify', pane: 'automation', title: 'Automation · Spotify', use: 'Spotify controls', kinds: ['spotify']},
+];
+
+// What a status from `mac_access` means to the user, and whether its pane needs opening.
+export function accessState(state, key = '') {
+  switch (state) {
+    case 'allowed': return {label: 'Allowed', tone: 'ok', fix: false};
+    case 'denied': return {label: 'Off', tone: 'bad', fix: true};
+    case 'notAsked': return {label: 'Asked on first use', tone: 'muted', fix: false};
+    case 'notRunning': return {label: 'Checked while the app is open', tone: 'muted', fix: false};
+    case 'unsupported': return {label: 'Not on this Mac', tone: 'muted', fix: false};
+    default: return {label: key === 'inputMonitoring' ? 'Checked while direct touch is on' : 'Unknown', tone: 'muted', fix: false};
+  }
+}
+
+// The status for one MAC_ACCESS key from the `mac_access` answer.
+export const accessValue = (answer, key) => key.split('.').reduce((value, part) => value?.[part], answer);

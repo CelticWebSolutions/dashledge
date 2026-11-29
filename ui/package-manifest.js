@@ -75,3 +75,21 @@ export function permissionSummary(manifest, previous = null) {
   if (!lines.length) lines.push('Shows its own view only. It can’t reach the network.');
   return lines;
 }
+
+// What a catalog version may do, from its grants (package-core grants.rs), in the
+// same words as the install sheet. The Marketplace lists it before anything downloads.
+export function grantSummary(grants = []) {
+  const of = kind => grants.filter(grant => grant?.kind === kind).map(grant => String(grant.value ?? ''));
+  const unquote = value => value.replace(/^"|"$/g, '');
+  const max = Math.max(0, ...of('connections').map(Number).filter(Number.isFinite));
+  const manifest = {
+    sources: max ? {max, types: of('connectionType').map(id => ({id, label: id}))} : undefined,
+    data: of('data'), actions: of('action'),
+    connector: of('connector').length ? {hosts: of('host')} : undefined,
+    collector: of('collector').length > 0,
+    permissions: of('permission').map(unquote),
+  };
+  if (!manifest.sources?.types?.length && manifest.sources) delete manifest.sources.types;
+  return permissionSummary(manifest);
+}
+

@@ -5,7 +5,7 @@
 //! by a `widget.json` that `package_manifest` validates; installed packages may not
 //! declare a collector.
 //!
-//! For package authors, Widget Studio can also load an unpacked folder. It is checked
+//! For package authors, Studio can also load an unpacked folder. It is checked
 //! like an installed package but served from where it is, and a watcher reloads its
 //! views and connector when its files change.
 use crate::package_manifest::{self, Manifest, Origin, Tier};
@@ -40,7 +40,7 @@ pub struct PackageInfo {
     /// Why this installed version doesn't run: the Marketplace pulled it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disabled: Option<String>,
-    /// The connection form for each connection type, as Widget Studio draws it.
+    /// The connection form for each connection type, as Settings draws it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub connection_forms: Vec<Form>,
 }
@@ -338,7 +338,7 @@ pub fn open_setup_link(window: tauri::WebviewWindow, id: String, source_type: Op
 
 pub(crate) fn settings_only(window: &tauri::WebviewWindow) -> Result<(), String> {
     if window.label() != "settings" {
-        return Err("Open Widget Studio in Settings.".into());
+        return Err("Open Settings.".into());
     }
     Ok(())
 }
@@ -413,7 +413,7 @@ pub fn list_packages() -> Vec<PackageInfo> {
     all().into_iter().map(|(p, _)| p).collect()
 }
 
-/// Load an unpacked package folder the author chooses. Widget Studio never passes a
+/// Load an unpacked package folder the author chooses. Studio never passes a
 /// path itself: the folder comes from the system's folder picker.
 #[tauri::command]
 pub async fn choose_unpacked_package(window: tauri::WebviewWindow) -> Result<Option<PackageInfo>, String> {

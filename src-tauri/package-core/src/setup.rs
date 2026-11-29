@@ -139,7 +139,7 @@ impl Auth {
 }
 
 /// The connection form for one connection type, or for a widget without types, as
-/// Widget Studio draws it. Hidden fields are `None`.
+/// Settings draws it. Hidden fields are `None`.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Form {

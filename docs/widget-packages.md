@@ -76,7 +76,7 @@ The validator refuses a collector in an installed or unpacked package. A view on
 
 - A message counts only when its `source` is a registered frame's `contentWindow`. Everything else is ignored.
 - `packageState(entry)` is what a view sees in `Dashledge.subscribe`:
-  - the theme: the placement's colours, else General;
+  - the theme: the placement's colours, else the app's colours from Appearance;
   - the display name, server name and host;
   - the connection's type (`connectionType`, from `sources.types`);
   - the viewport (`native` or `reference`);
@@ -97,7 +97,7 @@ The validator refuses a collector in an installed or unpacked package. A view on
 
 ## Per-placement state
 
-A **placement** is one slot on one page. Keep its choices with it, never in the widget or in General.
+A **placement** is one slot on one page. Keep its choices with it, never in the widget or in an app-wide setting such as Appearance.
 
 | What | Stored on the slot | Edited from | Reaches the widget |
 | --- | --- | --- | --- |
@@ -107,7 +107,7 @@ A **placement** is one slot on one page. Keep its choices with it, never in the 
 
 Settings and colours are left out of the dashboard's page signature, so changing them updates the live view without rebuilding the page. The placement panel (`placementPanel` in `ui/editor.js`) keeps colours and settings in one draft. While it differs from the saved slot, the panel writes it to `localStorage['edge.placementPreview']` (`writePreview` in `ui/placement-colors.js`), and the dashboard shows it on that one placement (`shown()` in `ui/dashboard.js`) until Save or Discard. Selecting another placement or leaving the tab discards the draft. The panel and the gear draw settings with the same `settingsForm` (`ui/package-settings.js`). Saving refuses when the section no longer holds the widget ("This section changed"). Settings reach only the view: a connector serves every placement on the same connection.
 
-**Dynamic settings** (`settings.choices`). A `choice` or `multi` setting marked `dynamic` lists what the view finds at run time, such as the accounts on this Mac, instead of options in the manifest. The view calls `Dashledge.settings.offer(id, options)`; the bridge cleans the list and stores it in `localStorage['edge.packageChoices']`, keyed by widget and connection, so the placement panel and the gear list it in any window even when no view is on screen. Values are checked by shape only (`choice_value` in `manifest.rs`, `CHOICE_VALUE` in `ui/package-choices.js`: 1–128 ASCII letters, digits, `.`, `_`, `:`, `@`, `/` or `-`, the same rule for `names` keys), never against the latest offer: a saved account that is offline right now keeps its place and its name, and the editor shows it as not available. **Check now** writes a request that every window's bridge forwards to live views of that widget and connection (`Dashledge.settings.onRefresh`). A `names` setting holds the user's name for each option of the setting named by `for`. Bundled packages have no Widget Studio defaults: a new placement starts from the manifest's defaults.
+**Dynamic settings** (`settings.choices`). A `choice` or `multi` setting marked `dynamic` lists what the view finds at run time, such as the accounts on this Mac, instead of options in the manifest. The view calls `Dashledge.settings.offer(id, options)`; the bridge cleans the list and stores it in `localStorage['edge.packageChoices']`, keyed by widget and connection, so the placement panel and the gear list it in any window even when no view is on screen. Values are checked by shape only (`choice_value` in `manifest.rs`, `CHOICE_VALUE` in `ui/package-choices.js`: 1–128 ASCII letters, digits, `.`, `_`, `:`, `@`, `/` or `-`, the same rule for `names` keys), never against the latest offer: a saved account that is offline right now keeps its place and its name, and the editor shows it as not available. **Check now** writes a request that every window's bridge forwards to live views of that widget and connection (`Dashledge.settings.onRefresh`). A `names` setting holds the user's name for each option of the setting named by `for`. Bundled packages have no widget-page defaults: a new placement starts from the manifest's defaults.
 
 ## Manifest fields that change app behaviour
 
@@ -251,9 +251,9 @@ The Marketplace distributes reviewed plugins from the registry repository [dgruh
   - It installs only bytes it verified itself, through `package_store::install_bytes`. The settings UI never passes package bytes or URLs to the Marketplace commands.
 - **Expiry.** The catalog expires after 30 days, and the registry re-signs it weekly. An expired catalog still applies pulled versions but offers no installs or updates. Until it is re-signed, a replayed copy can hide a pull for at most that long.
 
-**First-party and third-party.** Dashledge's own plugins use `plugin.dashledge.<name>` IDs and come from [dgruhin-hrizn/dashledge-official-plugins](https://github.com/dgruhin-hrizn/dashledge-official-plugins). The registry lists that prefix only from a maintainer (`MAINTAINERS`, checked by `catalog::check_listing`), so the signed catalog vouches for it. `isFirstParty(id, origin)` in `ui/marketplace.js` is true only for a catalog entry or a Marketplace install with that prefix. The Marketplace then shows **by Dashledge** with a Dashledge badge, and Widget Studio labels the install **Dashledge**. The catalog carries no extra field for this. The first-party spec, which that repository's CI enforces, is in its `AGENTS.md`.
+**First-party and third-party.** Dashledge's own plugins use `plugin.dashledge.<name>` IDs and come from [dgruhin-hrizn/dashledge-official-plugins](https://github.com/dgruhin-hrizn/dashledge-official-plugins). The registry lists that prefix only from a maintainer (`MAINTAINERS`, checked by `catalog::check_listing`), so the signed catalog vouches for it. `isFirstParty(id, origin)` in `ui/marketplace.js` is true only for a catalog entry or a Marketplace install with that prefix. The Marketplace then shows **by Dashledge** with a Dashledge badge, and Widgets labels the install **Dashledge**. The catalog carries no extra field for this. The first-party spec, which that repository's CI enforces, is in its `AGENTS.md`.
 
-**Origins.** Widget Studio labels installed packages:
+**Origins.** Settings › Widgets labels installed packages:
 - **Dashledge:** a Marketplace install with a `plugin.dashledge.` ID.
 - **Marketplace:** recorded in `marketplace.json` at that version.
 - **Unverified:** installed from a file. A file install over a Marketplace package clears its record.

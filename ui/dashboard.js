@@ -7,7 +7,7 @@ import {renderGoogle} from './google-desk.js';
 import {renderAppleMusic} from './apple-music.js';
 import {renderSpotify} from './spotify.js';
 import {mountDmd} from './rundmd/player.js';
-import {appendPage,assignWidget,pickWidget} from './page-actions.js';
+import {appendPage,assignWidget,pickWidget,slotsNeedingFix} from './page-actions.js';
 import {renderPageCards,cardKeys} from './page-switcher.js';
 import {general,loadGeneral,onGeneral} from './general.js';
 import {instrumentKinds,renderInstrument} from './instruments.js';
@@ -16,10 +16,12 @@ import {titles,layout,readPath,originalKinds} from './model.js';
 import {addBundledDmdPage,ensure,state,current,activate,save,invoke,el,button,num} from './common.js';
 import {loadPackages,nativeViewport,packageInfo,installedPackages} from './packages.js';
 import {syncInstalled} from './widget-catalog.js';
+import {widgetState} from './widget-state.js';
 import {blurFrames,deliverMetrics} from './package-bridge.js';
 import {editPackageSettings,settingValues} from './package-settings.js';
 import {applyTileColors,readPreview,PREVIEW_KEY} from './placement-colors.js';
 import {openSettingsAt} from './settings-route.js';
+import {TOUCH_TEST_KEY,TOUCH_RESULT_KEY,readRequest,placeTarget,judge} from './touch-test.js';
 const $=s=>document.querySelector(s);
 await loadPackages();
 let config=ensure();
@@ -157,14 +159,14 @@ function renderTile(t){
   else if(kind==='empty'){
     if(box.querySelector('.add-widget'))return;
     const pageId=t.pageId;
-    nodes=[button('+ Add widget',()=>pickWidget(state(),kind=>{
+    nodes=[button('+ Add widget',()=>{const latestConfig=state();pickWidget(latestConfig,kind=>{
       if(kind==='photos'){editPhotos(null,photoDisplay=>saveSection(t,'photos',{photoDisplay}),{touch:true});return}
       if(kind==='shortcuts'){editShortcuts([],items=>saveSection(t,'shortcuts',{shortcutPins:items}),{touch:true,title:'Choose shortcuts'});return}
       const latest=state(),target=latest.pages.find(p=>p.id===pageId);
       const i=target?.slots.findIndex(item=>item.id===s.id)??-1;
       if(i>=0){target.slots[i]=assignWidget(latest,kind,target.slots[i]);save(latest)}
       mount();
-    }),'add-widget')];
+    },{touch:true,stateOf:kind=>widgetState(latestConfig,kind,{bundled:packageInfo.get(kind)||null})})},'add-widget')];
   }
   else {const src=config.sources.find(x=>x.id===s.source);nodes=src?remote(t,src,custom):[sub('Connect '+title+' to show it here.'),button('Connect '+title,()=>openSettingsAt({widget:kind,slot:s.id,connect:true}))]}
   if(instrumentKinds.includes(kind)){
@@ -243,12 +245,18 @@ function mount(){
   for(const key of feeds.keys())if(!usedFeeds.has(key))feeds.delete(key);
 }
 function switchPage(next){activate(next);mount();if($('#picker').open)$('#picker').close()}
+// A bundled widget whose manifest asks for a connection shows nothing until it has one.
+const bundledNeedsSource=slot=>!!packageInfo.get(slot.kind)?.sources&&!widgetSources(slot.kind,slot.source,config.sources).length;
+const fixes=p=>slotsNeedingFix(config,p,bundledNeedsSource);
 // The page selector: one card per page, fitted to the screen.
 let stopFitting=null;
 function renderPages(){
   stopFitting?.();
   $('#page-count').textContent=config.pages.length===1?'1 page':config.pages.length+' pages';
-  stopFitting=renderPageCards($('#page-list'),{config,currentId:page.id,vertical:prefs.vertical,choose:switchPage});
+  const here=fixes(page);
+  $('#picker-note').textContent=here?page.name+' has '+here+(here===1?' tile that needs':' tiles that need')+' a fix. Tap the tile to fix it.':'';
+  $('#picker-settings').setAttribute('aria-label','Edit '+page.name+' on Mac');
+  stopFitting=renderPageCards($('#page-list'),{config,currentId:page.id,vertical:prefs.vertical,choose:switchPage,fixes});
 }
 function openPages(){
   if($('#picker').open)return;
@@ -262,7 +270,8 @@ $('#picker').addEventListener('close',()=>{stopFitting?.();stopFitting=null});
 cardKeys($('#page-list'));
 $('#add-page').onclick=()=>{const latest=state();const added=appendPage(latest);save(latest);switchPage(added)};
 $('#widget-pages').onclick=openPages;
-$('#picker-settings').onclick=()=>invoke('open_settings');
+// Opens Pages & layouts on the Mac at the page the Edge is showing.
+$('#picker-settings').onclick=()=>{$('#picker').close();openSettingsAt({tab:'Layouts',page:page.id}).catch(()=>{})};
 $('#dismiss').onclick=()=>$('#picker').close();
 window.addEventListener('edgepageswipe',({detail:step})=>{
   if(document.querySelector('dialog[open]')||config.pages.length<2)return;
@@ -271,6 +280,33 @@ window.addEventListener('edgepageswipe',({detail:step})=>{
 });
 window.addEventListener('edgepagepicker',openPages);
 window.addEventListener('storage',e=>{if(['edge-workbench.layout.v1','edge.current'].includes(e.key))mount()});
+// Touch test from Settings › Display & touch: only the Edge shows it, not the preview
+// window or the Pages & layouts stage. The first tap is judged and reported back.
+const onEdge=()=>{try{return window.parent!==window&&window.parent.document.body.classList.contains('edge-output')}catch{return false}};
+function touchTest(request){
+  if(!onEdge()||document.querySelector('.touch-test'))return;
+  const layer=el('div','touch-test'),circle=el('div','touch-target');
+  layer.setAttribute('role','dialog');layer.setAttribute('aria-label','Touch test');
+  const target=placeTarget(innerWidth,innerHeight);
+  Object.assign(circle.style,{left:target.x-target.r+'px',top:target.y-target.r+'px',width:2*target.r+'px',height:2*target.r+'px'});
+  layer.append(el('p','touch-test-label','Touch test · Tap the circle'),circle);document.body.append(layer);
+  let timer=0;
+  const finish=result=>{
+    clearTimeout(timer);
+    localStorage.setItem(TOUCH_RESULT_KEY,JSON.stringify({id:request.id,...result}));
+    setTimeout(()=>layer.remove(),result.cancelled?0:900);
+  };
+  timer=setTimeout(()=>finish({cancelled:true}),20000);
+  layer.addEventListener('pointerdown',e=>{
+    e.preventDefault();e.stopPropagation();
+    // A split page is a 1920 × 540 canvas scaled to the Edge: report in the Edge's pixels.
+    const frameScale=(window.frameElement?.getBoundingClientRect().width||innerWidth)/innerWidth;
+    const result=judge(target,{x:e.clientX,y:e.clientY},frameScale*(devicePixelRatio||1));
+    const mark=el('i','touch-mark');Object.assign(mark.style,{left:e.clientX+'px',top:e.clientY+'px'});
+    layer.classList.add(result.onTarget?'hit':'miss');layer.append(mark);finish(result);
+  },{once:true});
+}
+window.addEventListener('storage',e=>{if(e.key===TOUCH_TEST_KEY){const request=readRequest(e.newValue);if(request)touchTest(request)}});
 function applyPreferences(settings){
   prefs=settings;
   document.body.style.setProperty('--primary',prefs.primary);

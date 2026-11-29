@@ -4,6 +4,7 @@ import {icon} from './admin-icons.js';
 import {openTouchKeyboard} from './search-keyboard.js';
 import {themes,sources,speeds,normalize,rememberNames,blocker,albumLabel,searchAlbums,ratioOf,assign,focusPosition,heartState,favoriteError} from './photo-settings.js';
 import {createDeck,createPacer} from './photo-deck.js';
+import {openSettingsAt,inSettings} from './settings-route.js';
 import {stageThemes,picture,takeDistinct} from './photo-stage.js';
 
 const read=request=>invoke('photos_read',{request});
@@ -38,7 +39,7 @@ function coverImage(id,cls='ph-cover'){
   queueMicrotask(()=>io.observe(box));return box;
 }
 
-// One editor for the live gear, Pages & layouts and Widget Studio. Changes stay in a
+// One editor for the live gear, Pages & layouts and Widgets. Changes stay in a
 // draft until Save; Cancel discards them.
 export function editPhotos(initial,save,{title='Apple Photos',touch=false}={}){
   const draft=normalize(initial);
@@ -115,6 +116,9 @@ export function editPhotos(initial,save,{title='Apple Photos',touch=false}={}){
       const denied=catalog.access==='denied';
       box.append(el('p','',denied?'Dashledge isn’t allowed to read Photos. Turn it on in System Settings → Privacy & Security → Photos.':'Allow Photos access to choose what appears on this display.'),
         button(denied?'Check again':'Allow Photos',()=>load(!denied),'primary'));
+      // Connections → Mac access opens the Photos pane of Privacy & Security. On the Edge,
+      // Settings opens on the Mac and this draft stays open; in Settings it would hide the tab.
+      if(denied)box.append(' ',button('Open Mac access',()=>{if(inSettings())box.closest('dialog')?.close();openSettingsAt({tab:'Connections'}).catch(()=>{})}));
     }
     return box;
   }

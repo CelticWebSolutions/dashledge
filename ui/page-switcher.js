@@ -48,14 +48,16 @@ function layoutMap(config,page,vertical){
   return map;
 }
 
-function card(config,page,index,currentId,vertical,choose){
+function card(config,page,index,currentId,vertical,choose,fixes){
   const b=el('button','page-card'+(page.id===currentId?' selected':''));
   b.type='button';b.dataset.page=page.id;
-  b.setAttribute('aria-label','Page '+(index+1)+': '+page.name+(page.id===currentId?', current page':''));
+  const needs=fixes?.(page)||0;
+  b.setAttribute('aria-label','Page '+(index+1)+': '+page.name+(page.id===currentId?', current page':'')+(needs?', '+needs+(needs===1?' tile needs':' tiles need')+' a fix':''));
   if(page.id===currentId)b.setAttribute('aria-current','page');
   const thumb=el('span','page-card-thumb');thumb.append(layoutMap(config,page,vertical));
   const meta=el('span','page-card-meta');
   meta.append(el('span','page-card-number',String(index+1)),el('span','page-card-name',page.name));
+  if(needs)meta.append(el('span','page-needs',String(needs)));
   b.append(thumb,meta);
   b.onclick=()=>choose(page);
   return b;
@@ -63,10 +65,11 @@ function card(config,page,index,currentId,vertical,choose){
 
 // Fill `list` with one card per page and keep the grid fitted while it's shown.
 // Returns a function that stops the fitting.
-export function renderPageCards(list,{config,currentId,vertical,choose}){
+// `fixes(page)` counts the tiles on a page that need a fix; each card shows its count.
+export function renderPageCards(list,{config,currentId,vertical,choose,fixes}){
   // A refresh while the selector is open keeps the scroll position and the focused card.
   const top=list.scrollTop,focused=list.contains(document.activeElement)?document.activeElement.dataset.page:null;
-  list.replaceChildren(...config.pages.map((p,i)=>card(config,p,i,currentId,vertical,choose)));
+  list.replaceChildren(...config.pages.map((p,i)=>card(config,p,i,currentId,vertical,choose,fixes)));
   list.dataset.count=String(config.pages.length);
   function fit(){
     const em=parseFloat(getComputedStyle(list).fontSize)||16;

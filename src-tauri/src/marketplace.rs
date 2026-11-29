@@ -228,7 +228,7 @@ async fn package(registry: &Registry, catalog: &Catalog, id: &str, version: &str
 
 fn refuse_unpacked(id: &str) -> Result<(), String> {
     if package_store::lookup(id).is_some_and(|(p, _)| p.origin == "unpacked") {
-        return Err("An unpacked folder with this ID is loaded in Widget Studio. Remove it there first.".into());
+        return Err("An unpacked folder with this ID is loaded in Studio. Remove it there first.".into());
     }
     Ok(())
 }
@@ -510,7 +510,7 @@ pub async fn marketplace_prepare_submission(window: tauri::WebviewWindow, id: St
     package_store::settings_only(&window)?;
     let (_, dir) = package_store::lookup_any(&id)
         .filter(|(p, _)| p.origin == "unpacked")
-        .ok_or("Load the package’s folder in Widget Studio, then submit it from there.")?;
+        .ok_or("Load the package’s folder in Studio, then submit it from its widget page.")?;
     let (raw, files) = package_store::read_folder(&dir)?;
     let prepared = submission(&raw, &files)?;
     let Some(file) = rfd::AsyncFileDialog::new()
@@ -539,7 +539,7 @@ pub fn open_registry_page(window: tauri::WebviewWindow, url: String) -> Result<(
     std::process::Command::new("/usr/bin/open").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// IDs installed from the Marketplace, so Widget Studio can label the rest Unverified.
+/// IDs installed from the Marketplace, so Widgets can label the rest Unverified.
 /// Reads only this Mac's record; nothing is fetched.
 #[tauri::command]
 pub fn marketplace_installed(window: tauri::WebviewWindow, app: tauri::AppHandle) -> Result<Vec<String>, String> {

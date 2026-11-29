@@ -14,7 +14,7 @@
 .canvas .empty-slot{border-style:dashed;color:var(--lime)}
 .widget-picker{width:min(720px,92vw);max-height:89vh;overflow:auto}
 .picker-head{display:flex;align-items:center;justify-content:space-between;gap:1em;margin-bottom:.7em}
-.widget-picker button,#picker button,.add-widget{min-height:44px}.add-widget{flex:1;align-self:stretch;border-style:dashed;color:var(--lime)}
+.widget-picker button,#picker button,.add-widget{min-height:44px}.page-needs{flex:none;margin-left:auto;display:inline-grid;place-items:center;min-width:1.6em;height:1.6em;padding:0 .45em;border-radius:.8em;background:#f0c46a;color:#2a2105;font-size:.78em;font-weight:700;font-variant-numeric:tabular-nums}#picker-note:empty{display:none}#picker-note{flex:none;margin:0}.add-widget{flex:1;align-self:stretch;border-style:dashed;color:var(--lime)}
 
 .tile.original-widget {display:block;position:relative;padding:0;overflow:hidden;background:#101317;border:0}
 .original-frame {display:block;width:100%;height:100%;border:0}
@@ -40,6 +40,17 @@
 .guest-rows{display:grid;gap:.6em;margin:.4em 0}.guest-row{display:grid;grid-template-columns:6em minmax(0,1fr) auto;gap:.4em;align-items:center;padding-bottom:.6em;border-bottom:1px solid var(--border)}.guest-row input{min-width:0;width:100%}.guest-row input:nth-child(3){grid-column:2/-1;grid-row:2}.guest-row button{grid-column:3;grid-row:1}.guest-row input,.guest-row button{min-height:44px}.certificate-status{overflow-wrap:anywhere}.field textarea{font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical;min-height:6em}
 /* A field the form hides (an unused username, a widget without connection types) takes no space. */
 .field[hidden]{display:none!important}
+/* The widget picker: categories, icons and a state note (page-actions.js). */
+.widget-picker{width:min(880px,94vw)}.widget-picker.touch{width:94vw;max-width:none;max-height:92vh}.widget-picker .picker-head{position:sticky;top:-1.3em;z-index:1;background:inherit;padding:.3em 0 .6em}
+.picker-search{flex:1;min-height:44px;padding:0 .9em;max-width:22em}button.picker-search{text-align:left;color:var(--sub)}
+.picker-group{margin:.9em 0 .4em;font-size:.72em;letter-spacing:.1em;text-transform:uppercase;color:var(--sub)}
+.picker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(13.5em,1fr));gap:.45em}
+.picker-widget{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;align-items:center;column-gap:.6em;text-align:left;min-height:52px;padding:.5em .7em}
+.picker-widget img{grid-row:span 2;width:28px;height:28px;border-radius:7px;object-fit:contain}
+.picker-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picker-state{font-size:.75em}.picker-state.warning{color:#f0c46a}.picker-state.danger{color:#ff8f84}
+.sp-search-sheet .picker-group{color:var(--sub)}.sp-search-sheet .picker-grid{grid-template-columns:repeat(auto-fill,minmax(10em,1fr))}
+
 
 /* The page selector fills the display: one card per page, fitted by ui/page-switcher.js. */
 #picker.page-switcher{width:100vw;height:100vh;max-width:none;max-height:none;margin:0;inset:0;border:0;border-radius:0;padding:.8em 1em 1em;background:#101317;overflow:hidden}
@@ -76,3 +87,11 @@
   @keyframes page-switcher-in{from{opacity:0;transform:translateY(5%)}}
 }
 @media(prefers-reduced-motion:reduce){#picker .page-card{transition:none}#picker .page-card.edge-pressed,#picker .page-card:active{transform:none}}
+
+/* Touch test from Settings › Display & touch (ui/touch-test.js). */
+.touch-test{position:fixed;inset:0;z-index:2147483000;background:#0b0e10ee;touch-action:none}
+.touch-test-label{position:absolute;top:1.2em;left:0;right:0;margin:0;text-align:center;font-weight:600;color:var(--sub,#a7afac)}
+.touch-target{position:absolute;border-radius:50%;border:3px solid var(--highlight,#c4eb9e);box-shadow:0 0 0 .5em #c4eb9e22}
+.touch-test.hit .touch-target{background:#c4eb9e44}.touch-test.miss .touch-target{border-color:#ff9f8f}
+.touch-mark{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#fff}
+@media(prefers-reduced-motion:no-preference){.touch-target{animation:touch-pulse 1.4s ease-in-out infinite}@keyframes touch-pulse{50%{box-shadow:0 0 0 1em #c4eb9e11}}}

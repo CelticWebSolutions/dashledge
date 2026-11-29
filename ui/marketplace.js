@@ -2,7 +2,7 @@
 // Rust fetches and verifies the signed catalog, downloads and checks every package,
 // and installs only bytes it verified (src-tauri/src/marketplace.rs). This page only
 // shows what Rust returns and asks it to act.
-import {packageFacts} from './package-manifest.js';
+import {packageFacts, grantSummary} from './package-manifest.js';
 
 // First-party plugins: built and released by Dashledge from dashledge-official-plugins.
 // The registry admits only Dashledge maintainers under this prefix, so a plugin from the
@@ -43,10 +43,10 @@ export function pluginStatus(plugin) {
     : {label: 'Update available', tone: 'accent', text: 'Version ' + plugin.update + ' is ready.'};
   if (plugin.installed) {
     if (plugin.origin === 'marketplace') return {label: 'Installed', tone: 'ok', text: 'Version ' + plugin.installed + ' from the Marketplace.'};
-    if (plugin.origin === 'unpacked') return {label: 'Unpacked', tone: 'muted', text: 'A folder with this ID is loaded in Widget Studio.'};
+    if (plugin.origin === 'unpacked') return {label: 'Unpacked', tone: 'muted', text: 'A folder with this ID is loaded in Studio.'};
     return {label: 'Unverified', tone: 'muted', text: 'Installed from a file, not from the Marketplace.'};
   }
-  if (!plugin.available) return {label: 'Needs a newer Dashledge', tone: 'muted', text: 'Update Dashledge in General to install it.'};
+  if (!plugin.available) return {label: 'Needs a newer Dashledge', tone: 'muted', text: 'Update Dashledge in Updates & about to install it.'};
   return null;
 }
 
@@ -66,7 +66,7 @@ export function autoUpdateText(on) {
   return on ? 'Widgets update automatically' : 'Widget updates wait for you';
 }
 
-// What an author does after Widget Studio saves their package for the Marketplace.
+// What an author does after Dashledge saves their package for the Marketplace.
 export function submissionSteps(prepared) {
   const {repo, tag, asset} = prepared.listing.source;
   return [
@@ -88,13 +88,13 @@ export function submissionFields(el, prepared) {
 }
 
 // Installed plugins can be removed from the Marketplace too. An author's unpacked folder
-// is only unlinked, which Widget Studio does.
+// is only unlinked, which Widgets does.
 export const pluginCanRemove = plugin => !!plugin.installed && plugin.origin !== 'unpacked';
 
 export const publishedDate = seconds => new Date(seconds * 1000).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'});
 
 // Render the tab. `ui` carries the Settings page's helpers so this module has no
-// dependency on the editor: {main, invoke, el, button, row, heading, notice, installSheet, rerender, openTab}.
+// dependency on the editor: {main, invoke, el, button, row, heading, notice, installSheet, rerender, openTab, localState, openWidget}.
 export function renderMarketplace(ui, state) {
   const {main, invoke, el, button, row, heading, notice} = ui;
   const images = state.images ??= new Map();
@@ -146,9 +146,9 @@ export function renderMarketplace(ui, state) {
       await load(false);
     } catch (e) { notice(e?.message || String(e)); } finally { check.disabled = false; }
   });
-  // The automatic-update choice lives in General › Updates, beside Dashledge's own.
+  // The automatic-update choice lives in Updates & about, beside Dashledge's own.
   const autoNote = el('span', 'market-auto', autoUpdateText(state.view?.autoUpdate));
-  const change = button('Change in General', () => ui.openTab?.('General'), 'quiet');
+  const change = button('Change in Updates & about', () => ui.openTab?.('Updates'), 'quiet');
   const actions = row(autoNote, change, check);
   actions.classList.add('market-actions');
   main.append(heading('Marketplace', actions));
@@ -183,6 +183,14 @@ export function renderMarketplace(ui, state) {
   main.append(search, results);
   draw();
 
+  // An installed plugin's state on this Mac (widget-state.js): Needs connection, Not
+  // placed or On N pages. The Marketplace's own status covers updates and pulls.
+  function localBadge(plugin) {
+    if (!plugin.installed || plugin.origin === 'unpacked') return null;
+    const local = ui.localState?.(plugin.id);
+    return local && ['connect', 'place', 'ready'].includes(local.key) ? el('span', 'market-badge ' + local.tone, local.label) : null;
+  }
+
   function firstPartyBadge() {
     const badge = el('span', 'market-badge first-party', 'Dashledge');
     badge.title = 'Built and released by Dashledge.';
@@ -209,6 +217,8 @@ export function renderMarketplace(ui, state) {
       badge.title = status.text;
       actions.append(badge);
     }
+    const local = localBadge(plugin);
+    if (local) actions.append(local);
     if (action) actions.append(button(action.label, () => install(plugin, action.version), 'primary'));
     if (pluginCanRemove(plugin)) actions.append(removeButton(plugin));
     article.append(actions);
@@ -257,10 +267,21 @@ export function renderMarketplace(ui, state) {
     if (facts) section.append(el('p', 'package-facts', facts));
     const status = pluginStatus(plugin), action = pluginAction(plugin);
     if (status) section.append(el('p', 'market-status ' + status.tone, status.text));
+    const local = localBadge(plugin);
+    if (local) section.append(row(local));
     const buttons = row();
     if (action) buttons.append(button(action.label, () => install(plugin, action.version), 'primary'));
     if (pluginCanRemove(plugin)) buttons.append(removeButton(plugin));
+    // An installed plugin's own page: its connections, defaults and placements.
+    if (plugin.installed && ui.openWidget) buttons.append(button('Widget page', () => ui.openWidget(plugin.id)));
     if (buttons.childElementCount) section.append(buttons);
+    // What the version you'd get may do, before anything downloads.
+    const shown = plugin.versions.find(v => v.version === (plugin.available || plugin.installed)) || newest;
+    if (shown?.grants) {
+      const can = el('ul', 'package-permissions');
+      for (const line of grantSummary(shown.grants)) can.append(el('li', '', line));
+      section.append(el('h3', '', 'What it can do'), can);
+    }
     if (plugin.screenshots?.length) {
       const shots = el('div', 'market-shots');
       plugin.screenshots.forEach((path, i) => shots.append(image(path, plugin.title + ' screenshot ' + (i + 1), 'market-shot')));

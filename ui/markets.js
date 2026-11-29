@@ -68,7 +68,7 @@ export function mountMarkets(box,slot,save){
   const rail=el('aside','mw-rail'),rows=el('div','mw-rows'),controls=el('div','mw-controls');
   const choose=s=>save({marketSymbol:s,marketSymbols:tickers});
   const picker=marketPicker(slot,choose);picker.setAttribute('aria-label','Featured symbol');
-  const setup=button('Connect Alpaca',()=>openSettingsAt({tab:'Widget Studio',widget:'markets'}).catch(e=>state.textContent=String(e)));
+  const setup=button('Connect Alpaca',()=>openSettingsAt({tab:'Connections'}).catch(e=>state.textContent=String(e)));
   setup.hidden=true;
   const logoSurfaces=new Map();
   const heroMark=marketLogo(selected),session=el('span','mw-session');

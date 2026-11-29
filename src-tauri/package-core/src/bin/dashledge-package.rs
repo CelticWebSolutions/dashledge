@@ -118,7 +118,7 @@ fn run(args: &[String]) -> Result<String, String> {
     let a = parse(rest)?;
     match command.as_str() {
         "pack" => {
-            // The same files, rules and bytes as Submit to Marketplace in Widget Studio.
+            // The same files, rules and bytes as Submit to Marketplace in Dashledge.
             let (raw, files) = archive::read_folder(Path::new(a.arg(0, "package folder")?))?;
             archive::check(&raw, &files)?;
             let bytes = archive::pack(&files)?;
@@ -201,7 +201,7 @@ fn check(package: &[u8]) -> Result<String, String> {
         "sha256": catalog::sha256_hex(package),
         "size": package.len(),
         "grants": grants(&manifest),
-        // What Widget Studio's connection form shows for each connection type.
+        // What Settings' connection form shows for each connection type.
         "connectionForms": manifest.sources.as_ref().map(|s| s.forms()).unwrap_or_default(),
     })))
 }

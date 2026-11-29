@@ -9,8 +9,8 @@ fn store() -> Url {
 pub fn credentials() -> Result<Value, String> {
     let raw = crate::vault::get("alpaca", &store())?
         .key
-        .ok_or("Connect Alpaca in Widget Studio to stream live trades.")?;
-    serde_json::from_str(&raw).map_err(|_| "Reconnect Alpaca in Widget Studio.".into())
+        .ok_or("Connect Alpaca in Settings › Connections to stream live trades.")?;
+    serde_json::from_str(&raw).map_err(|_| "Reconnect Alpaca in Settings › Connections.".into())
 }
 
 #[tauri::command]
@@ -20,7 +20,7 @@ pub async fn markets_connect(
     secret: String,
 ) -> Result<(), String> {
     if window.label() != "settings" {
-        return Err("Open Widget Studio.".into());
+        return Err("Open Settings.".into());
     }
     let (key, secret) = (key.trim(), secret.trim());
     if key.is_empty() != secret.is_empty() {
