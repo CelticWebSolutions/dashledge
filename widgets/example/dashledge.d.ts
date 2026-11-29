@@ -28,9 +28,9 @@ declare namespace DashledgeView {
 
   interface Theme {
     mode: 'dark';
-    /** The user's text colour; also set as `--text` on the root element. */
+    /** The user's text color; also set as `--text` on the root element. */
     primary: string;
-    /** The user's highlight colour; also set as `--accent`. */
+    /** The user's highlight color; also set as `--accent`. */
     accent: string;
   }
 

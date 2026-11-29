@@ -123,7 +123,7 @@ export function mountOriginal(box, slot, connections, {native = false, colors = 
   if (!info?.sources || sources.length) connect();
   else needsConnection(status, message, slot, titles[slot.kind], connections);
   const dispose = () => { closed = true; clearTimeout(timer); unregister(); release(feed); };
-  // This placement's settings or colours changed: update the live view without reloading it.
+  // This placement's settings or colors changed: update the live view without reloading it.
   dispose.settings = next => { saved = next; unregister.settings?.(next); };
   dispose.colors = next => { colors = next; unregister.colors?.(next); };
   return dispose;

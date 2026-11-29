@@ -115,7 +115,7 @@
 .market-search {width:min(100%,420px);min-height:44px;margin:4px 0 14px;padding:0 12px}
 .market-auto {display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--sub)}.market-auto input {width:20px;height:20px;accent-color:var(--lime)}
 .market-badge {display:inline-flex;align-items:center;min-height:26px;padding:0 9px;border-radius:999px;border:1px solid var(--border);color:var(--sub);font-size:12px;white-space:nowrap}
-/* Who made it is not a status: a neutral badge with a check, apart from the coloured states. */
+/* Who made it is not a status: a neutral badge with a check, apart from the colored states. */
 .market-badge.first-party {border-color:#4b5450;background:transparent;color:var(--fg);font-weight:600;gap:4px}
 .market-badge.first-party::before {content:"✓";color:var(--lime);font-weight:700}
 .market-badge.ok,.market-status.ok {color:var(--lime)}.market-badge.accent {border-color:var(--lime);color:var(--lime)}.market-badge.warning,.market-status.warning {color:#ffc94d}.market-badge.danger,.market-status.danger {color:#ff9f8f}
@@ -191,7 +191,7 @@
 .general-grid .panel>p+button {margin-top:12px}
 .general-grid .panel>.sub {display:block;margin-top:8px}
 
-/* Per-placement colours editor */
+/* Per-placement colors editor */
 
 /* Pages & layouts: the selected placement's panel (ui/editor.js placementPanel). */
 .settings .placement-panel {display:grid;gap:14px}

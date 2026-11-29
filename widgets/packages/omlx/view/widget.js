@@ -298,7 +298,7 @@
     const peak = Math.max(1, ...points.map((p) => Math.max(p.prefill ?? 0, p.estimate ?? 0)));
     const end = snapshot?.at ?? Date.now();
     const bar = Math.max(4 * scale, width * .012);
-    // Canvas needs a resolved colour; --text is the hex the SDK sets.
+    // Canvas needs a resolved color; --text is the hex the SDK sets.
     ctx.fillStyle = getComputedStyle(root).getPropertyValue("--text").trim() || "#f4f5f0";
     for (const point of points) {
       const rate = point.prefill ?? point.estimate;

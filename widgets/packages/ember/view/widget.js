@@ -91,7 +91,7 @@
   function groupFor(state) {
     if (state === "Finished") return "Finished";
     if (state === "Queued") return "Queued";
-    if (["Cancelled", "Stopped", "Failed", "Paused", "Needs attention"].includes(state)) return "Attention";
+    if (["Canceled", "Stopped", "Failed", "Paused", "Needs attention"].includes(state)) return "Attention";
     return "In progress";
   }
 

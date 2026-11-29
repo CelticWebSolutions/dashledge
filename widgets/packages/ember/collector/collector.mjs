@@ -189,7 +189,7 @@ function trackedPlans(chatById, bonfirePaths, messages) {
         planFiles.set(path, cached);
       }
       const items = cached.todos.filter(t => group.all || group.scope.has(t.id)).map(t => ({
-        id: t.id, label: t.content, state: ({ completed: "Finished", in_progress: "Working", cancelled: "Cancelled" })[t.status] ?? "Queued",
+        id: t.id, label: t.content, state: ({ completed: "Finished", in_progress: "Working", cancelled: "Canceled" })[t.status] ?? "Queued",
       }));
       plans.push({ id: path, label: cached.label, items, buildMode:group.building ? "building" : group.background ? "background" : "paused", total: items.length, done: items.filter(t => t.state === "Finished").length });
     } catch {

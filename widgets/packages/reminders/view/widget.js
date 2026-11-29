@@ -120,7 +120,7 @@
     return li;
   }
 
-  // One card per list (or due section), tinted in the list's own Reminders colour.
+  // One card per list (or due section), tinted in the list's own Reminders color.
   function section(group) {
     const box = el('section', 'rm-group');
     box.dataset.id = group.id;

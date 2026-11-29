@@ -32,7 +32,7 @@ test('a frame gets its state when its SDK is ready', async () => {
   assert.equal(packageState({viewer: 'x', displayName: 'Tower'}).displayName, 'Tower');
 });
 
-test('a view that says ready before its frame loads still gets its state and live colours', async () => {
+test('a view that says ready before its frame loads still gets its state and live colors', async () => {
   // The real order: the SDK posts `ready` from <head>, then the frame's load event fires.
   const {frame, posted, load} = fakeFrame();
   const unregister = registerFrame(frame, {viewer: 'v-early', feed: 'f-early', native: true, colors: {accent: '#33aaff'}});

@@ -4,7 +4,7 @@ Read this before you build a new widget or change how widgets load, talk to Dash
 
 ## The model in one paragraph
 
-Every widget with its own view is a **package**: a folder with a `widget.json` manifest, a `view/`, and optionally a collector or connector that gets its data. The app has no per-widget code paths. It reads everything it needs, such as title, icon, connections, auth, Test routes, outputs, commands, display-name field, viewport and theme, from the manifest, which `src-tauri/package-core/src/manifest.rs` validates. Every view runs in a sandboxed iframe with an opaque origin and reaches Dashledge only by `postMessage` through the package bridge. Data reaches a view in one of three trust tiers, and each placement of a widget on a page keeps its own connection, settings and colours.
+Every widget with its own view is a **package**: a folder with a `widget.json` manifest, a `view/`, and optionally a collector or connector that gets its data. The app has no per-widget code paths. It reads everything it needs, such as title, icon, connections, auth, Test routes, outputs, commands, display-name field, viewport and theme, from the manifest, which `src-tauri/package-core/src/manifest.rs` validates. Every view runs in a sandboxed iframe with an opaque origin and reaches Dashledge only by `postMessage` through the package bridge. Data reaches a view in one of three trust tiers, and each placement of a widget on a page keeps its own connection, settings and colors.
 
 ## Where things live
 
@@ -37,7 +37,7 @@ Every widget with its own view is a **package**: a folder with a `widget.json` m
 | `ui/original-widgets.js` | `mountOriginal` (bundled) and `mountPackage` (installed): create the sandboxed frame and drive its feed |
 | `ui/package-bridge.js` | Host side of the bridge: state, commands, capability gates |
 | `ui/package-sdk.js` | Injected into every view as `window.Dashledge` |
-| `ui/package-settings.js`, `ui/placement-colors.js` | Per-placement settings and colours: resolution and the shared editors |
+| `ui/package-settings.js`, `ui/placement-colors.js` | Per-placement settings and colors: resolution and the shared editors |
 | `ui/package-choices.js` | Options views offer for `dynamic` settings, kept per widget and connection; Check now |
 | `ui/package-manifest.js` | Install-sheet text (`permissionSummary`, `packageFacts`) and tier names |
 | `ui/marketplace.js` | The Marketplace tab and the submission sheet |
@@ -76,7 +76,7 @@ The validator refuses a collector in an installed or unpacked package. A view on
 
 - A message counts only when its `source` is a registered frame's `contentWindow`. Everything else is ignored.
 - `packageState(entry)` is what a view sees in `Dashledge.subscribe`:
-  - the theme: the placement's colours, else the app's colours from Appearance;
+  - the theme: the placement's colors, else the app's colors from Appearance;
   - the display name, server name and host;
   - the connection's type (`connectionType`, from `sources.types`);
   - the viewport (`native` or `reference`);
@@ -103,17 +103,17 @@ A **placement** is one slot on one page. Keep its choices with it, never in the 
 | --- | --- | --- | --- |
 | Connection | `source` | Pages & layouts | Collector or connector setup |
 | Package settings | `packageSettings` | The placement panel in Pages & layouts, or the view's gear (`Dashledge.settings.open()`) | `subscribe` state, live |
-| Colours | `colors: {primary?, accent?}` | The placement panel in Pages & layouts (Highlight and Text) | Tile CSS variables, or the view's theme, live |
+| Colors | `colors: {primary?, accent?}` | The placement panel in Pages & layouts (Highlight and Text) | Tile CSS variables, or the view's theme, live |
 
-Settings and colours are left out of the dashboard's page signature, so changing them updates the live view without rebuilding the page. The placement panel (`placementPanel` in `ui/editor.js`) keeps colours and settings in one draft. While it differs from the saved slot, the panel writes it to `localStorage['edge.placementPreview']` (`writePreview` in `ui/placement-colors.js`), and the dashboard shows it on that one placement (`shown()` in `ui/dashboard.js`) until Save or Discard. Selecting another placement or leaving the tab discards the draft. The panel and the gear draw settings with the same `settingsForm` (`ui/package-settings.js`). Saving refuses when the section no longer holds the widget ("This section changed"). Settings reach only the view: a connector serves every placement on the same connection.
+Settings and colors are left out of the dashboard's page signature, so changing them updates the live view without rebuilding the page. The placement panel (`placementPanel` in `ui/editor.js`) keeps colors and settings in one draft. While it differs from the saved slot, the panel writes it to `localStorage['edge.placementPreview']` (`writePreview` in `ui/placement-colors.js`), and the dashboard shows it on that one placement (`shown()` in `ui/dashboard.js`) until Save or Discard. Selecting another placement or leaving the tab discards the draft. The panel and the gear draw settings with the same `settingsForm` (`ui/package-settings.js`). Saving refuses when the section no longer holds the widget ("This section changed"). Settings reach only the view: a connector serves every placement on the same connection.
 
 **Dynamic settings** (`settings.choices`). A `choice` or `multi` setting marked `dynamic` lists what the view finds at run time, such as the accounts on this Mac, instead of options in the manifest. The view calls `Dashledge.settings.offer(id, options)`; the bridge cleans the list and stores it in `localStorage['edge.packageChoices']`, keyed by widget and connection, so the placement panel and the gear list it in any window even when no view is on screen. Values are checked by shape only (`choice_value` in `manifest.rs`, `CHOICE_VALUE` in `ui/package-choices.js`: 1–128 ASCII letters, digits, `.`, `_`, `:`, `@`, `/` or `-`, the same rule for `names` keys), never against the latest offer: a saved account that is offline right now keeps its place and its name, and the editor shows it as not available. **Check now** writes a request that every window's bridge forwards to live views of that widget and connection (`Dashledge.settings.onRefresh`). A `names` setting holds the user's name for each option of the setting named by `for`. Bundled packages have no widget-page defaults: a new placement starts from the manifest's defaults.
 
-## Manifest fields that change app behaviour
+## Manifest fields that change app behavior
 
 `package_manifest.rs` is the reference; unknown fields are refused. These are the fields the host acts on:
 - `view.viewport`: `native` renders at the display's real size when the widget fills a page. The SDK sets `--px-scale` (4/3 on the Edge) so px-authored sizes keep their physical size.
-- `view.theme: true`: the view follows Dashledge's colours (`state.theme`, also set as `--text` and `--accent`). Only then does Pages & layouts offer per-placement colours.
+- `view.theme: true`: the view follows Dashledge's colors (`state.theme`, also set as `--text` and `--accent`). Only then does Pages & layouts offer per-placement colors.
 - `sources`:
   - `min`/`max`: how many connections a placement takes.
   - `auth`: how the credential travels: a named style (`bearer`, `emby-token`, `pve-token`, `basic`, `none`), `{"header", "format"?}` or `{"query"}`. `package_connector::Credential::for_auth` is the one place that turns it and the saved `Secret` (username and key) into a header or query parameter, for connector fetches and sockets, declarative routes, actions and Test alike. `RESERVED_HEADERS` lists the headers a credential may not use. `package_connector::forbidden_header` lists the ones a connector may not set itself: `Authorization`, `Cookie`, `Host`, `X-Emby-Token`, `Proxy-Authorization`, `Content-Length`, and the package's own credential or session header. Everything else, `Content-Type` included, is the package's. A query key replaces the package's parameter of that name; `scrub` replaces an echoed credential in returned headers and bodies.
@@ -190,7 +190,7 @@ Nothing else in the app changes: `list_packages` registers it in the catalog, th
 - `src-tauri/speech.m`: plays the WAV through `AVAudioPlayer` at Dashledge's volume. Audio lives in a few fixed files under `voices/audio/`, cleared at launch.
 Never bundle the natural-voice files in the app, and never call `say` on a timer the user didn't ask for.
 
-**A new per-placement option for all widgets** (like colours): store it on the slot, leave it out of the page signature, apply it in `renderTile`, and pass it to `mountOriginal`/`mountPackage` and `registerFrame` with a live update method. Add its control to the draft part of the placement panel, carry it in the preview so the Edge shows it before Save, and offer it only where the widget honours it.
+**A new per-placement option for all widgets** (like colors): store it on the slot, leave it out of the page signature, apply it in `renderTile`, and pass it to `mountOriginal`/`mountPackage` and `registerFrame` with a live update method. Add its control to the draft part of the placement panel, carry it in the preview so the Edge shows it before Save, and offer it only where the widget honors it.
 
 ## Live streams
 

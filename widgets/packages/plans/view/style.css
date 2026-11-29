@@ -15,7 +15,7 @@ html,body{height:100%;margin:0;background:#0b1019}
   color:#fff7ee;text-align:left;scroll-snap-align:start;line-height:1.17
 }
 .pm-widget .pm-account[data-provider=Codex]{--ink:#8ecfff}
-/* Low allowances change colour so they read from across the desk. */
+/* Low allowances change color so they read from across the desk. */
 .pm-account[data-level=low]{--level:#ffc94d}
 .pm-account[data-level=critical],.pm-account[data-level=out]{--level:#ff6f6f}
 
@@ -35,7 +35,7 @@ html,body{height:100%;margin:0;background:#0b1019}
 .pm-scale{background:repeating-conic-gradient(from 225deg,#ffffff76 0 1deg,transparent 1deg 9deg);mask:conic-gradient(from 225deg,black 0 271deg,transparent 271deg),radial-gradient(farthest-side,transparent 95%,black 95%);mask-composite:intersect}
 @media (prefers-reduced-motion:no-preference){.pm-arc{transition:background .6s}}
 .pm-dial-center{display:grid;justify-items:center;place-content:center;line-height:1}
-/* Room for "100" so the dial's centre never shifts as the reading changes. */
+/* Room for "100" so the dial's center never shifts as the reading changes. */
 .pm-value{display:flex;align-items:baseline;justify-content:center;min-width:2.6ch;color:#fff;font-size:clamp(23px,8.7cqh,68px);letter-spacing:-.055em}
 .pm-value small{color:var(--level);font-weight:600;font-size:.41em;letter-spacing:0}
 .pm-dial-label{font-size:clamp(12px,2.5cqh,20px);color:#ccd3df}
