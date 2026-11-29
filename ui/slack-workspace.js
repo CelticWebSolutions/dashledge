@@ -57,7 +57,7 @@ export function renderWorkspace(box,info,feed){
     info=previewWorkspace;feed=previewFeed;
     if(!v.welcome){
       v.welcome=true;
-      const connect=button('Connect Slack',()=>openSettingsAt({tab:'Widget Studio',widget:'slackworkspace'}).catch(e=>v.issue.textContent=String(e)),'sw-primary');
+      const connect=button('Connect Slack',()=>openSettingsAt({tab:'Connections'}).catch(e=>v.issue.textContent=String(e)),'sw-primary');
       v.accountAction.append(el('span','sw-demo-label','Sample workspace'),connect);
     }
   }

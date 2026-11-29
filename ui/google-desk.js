@@ -49,7 +49,7 @@ function pins(){
 }
 function setup(v,section){
   localStorage.setItem('edge.desk.edit',section||'pins');
-  openSettingsAt({tab:'Widget Studio',widget:'googledesk'}).catch(e=>v.status.textContent=String(e));
+  openSettingsAt({tab:'Connections'}).catch(e=>v.status.textContent=String(e));
 }
 function people(){
   try{return JSON.parse(localStorage.getItem(peopleKey)||'[]').filter(p=>p.name&&validAddress(p.address))}catch{return []}

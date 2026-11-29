@@ -43,5 +43,6 @@ test('routes reach a placement, a widget page, the Marketplace or a tab', () => 
   assert.deepEqual(settingsTarget(config, {tab: 'Widget Studio', widget: 'plugin.gone'}), {tab: 'Widget Studio'}, 'a removed widget opens its tab');
   assert.deepEqual(settingsTarget(config, {tab: 'Layouts', slot: 'slot-gone'}), {tab: 'Layouts'}, 'a removed section opens Pages & layouts');
   assert.equal(settingsTarget(config, {slot: 'slot-gone'}), null, 'nowhere to go: Settings opens as usual');
+  assert.deepEqual(settingsTarget(config, readRoute(stored({tab: 'Connections'}), now)), {tab: 'Connections'}, 'account and Mac access buttons open Connections');
   assert.equal(settingsTarget(config, null), null);
 });
