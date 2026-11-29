@@ -17,6 +17,7 @@ import {general,loadGeneral,updateGeneral,dimensions,onGeneral} from './general.
 import {icon} from './admin-icons.js';
 import {renderMarketplace,submissionFields} from './marketplace.js';
 import {widgetState,widgetTrust,NEEDS_YOU,ATTENTION} from './widget-state.js';
+import {serverGroups,serverHealth,MAC_ACCESS,accessState,accessValue} from './connections-view.js';
 import {ROUTE_KEY,takeSettingsRoute,settingsTarget} from './settings-route.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
 import {presets,titles,id,resize,resizePlan,resizeMoving,freeSections,split,removeSection,layout,plugin,movePage,duplicatePage} from './model.js';
@@ -37,7 +38,7 @@ function loadMarketIds(){invoke('marketplace_installed').then(ids=>{marketIds=ne
 loadMarketIds();
 let tab='General',chosen=current(config).id,index=0,undo=[],statusTimer;
 const main=document.querySelector('#editor');
-const links=[['General','General','general'],['Layouts','Pages & layouts','pages'],['Widget Studio','Widget Studio','studio'],['Marketplace','Marketplace','market'],['Voice','Voice','voice'],['About','About','info']];
+const links=[['General','General','general'],['Layouts','Pages & layouts','pages'],['Widget Studio','Widget Studio','studio'],['Marketplace','Marketplace','market'],['Connections','Connections','connections'],['Voice','Voice','voice'],['About','About','info']];
 const sourcesStatus=new Map();
 function decorated(label,action,symbol,cls=''){const b=button(label,action,cls);b.prepend(icon(symbol));return b}
 function heading(text,actions){const h=el('header','admin-heading');h.append(el('h1','',text));if(actions)h.append(actions);return h}
@@ -650,10 +651,86 @@ function certificateField(kind,existing){
     },
   };
 }
+// Connections: everything Dashledge can reach, each with the widgets that use it. Servers
+// group the saved connections by host; each keeps its own credential and Test. Shared
+// accounts are the same editors as on their widget pages. Mac access reads what macOS
+// allows without asking it, and opens the pane where each answer changes.
+function connectionsTab(){
+  const tests=[];
+  const testAll=button('Test all',async()=>{testAll.disabled=true;try{await Promise.all(tests.map(test=>test()))}finally{testAll.disabled=false}});
+  testAll.disabled=!config.sources.length;
+  main.append(heading('Connections',row(testAll,decorated('Add connection',addConnection,'plus','primary'))));
+  main.append(el('p','detail-description','Everything Dashledge can reach: your servers, shared accounts, and what macOS lets it read. Credentials stay in Dashledge’s encrypted store on this Mac.'));
+  const titleOf=kind=>widgetInfo(config,kind)?.title||titles[kind]||kind;
+  // Servers.
+  const servers=panel('Servers'),groups=serverGroups(config,titleOf);
+  if(!groups.length)servers.append(el('p','empty-info','No servers yet. Add a connection to show a server on the Edge.'));
+  const healthText={connected:['Connected','ok'],attention:['Needs attention','danger'],untested:['Not tested','muted']};
+  for(const group of groups){
+    const box=el('section','server-group'),head=el('div','server-head'),badge=el('span','market-badge');
+    head.append(el('strong','',group.host),badge);box.append(head);
+    const paint=()=>{const [text,tone]=healthText[serverHealth(group.connections.map(c=>sourcesStatus.get(c.source.kind+'|'+c.source.address)))];badge.textContent=text;badge.className='market-badge '+tone};
+    for(const c of group.connections){
+      const s=c.source,kind=c.users[0]||s.kind,key=s.kind+'|'+s.address,known=!!widgetInfo(config,kind);
+      const line=el('div','service-row'),details=el('div','service-identity'),health=el('small','service-health'),actions=el('div','service-actions');
+      health.textContent=sourcesStatus.get(key)||'';
+      const use=[connectionLabel(s),c.placements?c.placements+' '+(c.placements===1?'placement':'placements'):'Not on a page',c.isDefault?'Default':null].filter(Boolean).join(' · ');
+      details.append(el('strong','',c.users.map(titleOf).join(', ')||'No widget'),el('small','sub',use),el('code','endpoint',s.address));
+      const test=async()=>{
+        sourcesStatus.set(key,health.textContent='Testing…');paint();
+        try{await invoke('source_read',{kind:s.kind,address:s.address,sourceType:s.type||null});health.textContent='Connected'}
+        catch(e){health.textContent=String(e)}finally{sourcesStatus.set(key,health.textContent);paint()}
+      };
+      tests.push(test);
+      const testButton=button('Test',async()=>{testButton.disabled=true;try{await test()}finally{testButton.disabled=false}});
+      testButton.setAttribute('aria-label','Test '+connectionLabel(s));actions.append(testButton);
+      if(known){
+        const edit=button('Edit',()=>sourceForm(kind,s));edit.setAttribute('aria-label','Edit '+connectionLabel(s));
+        const page=button('Widget page',()=>widgetSettings(kind),'quiet');page.setAttribute('aria-label',titleOf(kind)+' widget page');
+        actions.append(edit,page);
+      }
+      line.append(known?tag(kind):el('span','kind-icon'),details,health,actions);box.append(line);
+    }
+    paint();servers.append(box);
+  }
+  // Accounts several widgets share.
+  const accounts=panel('Accounts'),account=(title,uses,node)=>{const b=el('section','account-block');b.append(el('h3','',title),el('small','sub','Used by '+uses+'.'),node);return b};
+  if(Object.keys(slackWidgets).some(k=>installed(config,k)))accounts.append(account('Slack workspace','every Slack widget',slackSettings()));
+  if(installed(config,'markets'))accounts.append(account('Alpaca market data','Market Watch',marketConnection()));
+  if(installed(config,'googledesk'))accounts.append(account('Mail & Calendar','Mail & Calendar',googleSettings()));
+  if(!accounts.querySelector('.account-block'))accounts.append(el('p','empty-info','No installed widget uses a shared account.'));
+  // Mac access.
+  const access=panel('Mac access'),list=el('div','access-list');
+  list.append(el('p','sub','Checking with macOS…'));
+  access.append(list,el('small','sub','Open goes to that pane of Privacy & Security. Dashledge checks again when you come back to this window.'));
+  const items=MAC_ACCESS.filter(item=>!item.kinds||item.kinds.some(k=>installed(config,k)));
+  const draw=answer=>list.replaceChildren(...items.map(item=>{
+    const state=accessState(accessValue(answer,item.key),item.key),line=el('div','access-row'),text=el('div');
+    text.append(el('strong','',item.title),el('small','sub',item.use));
+    const open=button('Open',()=>invoke('open_privacy',{pane:item.pane}).catch(e=>notice(String(e))),state.fix?'primary':'');
+    open.setAttribute('aria-label','Open '+item.title+' in System Settings');
+    line.append(text,el('span','market-badge '+(state.tone==='bad'?'danger':state.tone),state.label),open);
+    return line;
+  }));
+  const load=()=>invoke('mac_access').then(answer=>{if(list.isConnected)draw(answer)}).catch(e=>list.replaceChildren(el('p','sub',String(e))));
+  window.addEventListener('focus',load);cleanupTab=()=>window.removeEventListener('focus',load);
+  const grid=el('div','general-grid'),left=el('div','general-column'),right=el('div','general-column');
+  left.append(servers);right.append(access,accounts);grid.append(left,right);main.append(grid);
+  load();
+}
+// Add a connection from the Connections tab: first which widget it's for, since each
+// widget's form says where to find its address and credential.
+function addConnection(){
+  const kinds=catalogGroups(config).flatMap(([,list])=>list).filter(k=>Object.hasOwn(sourceNames,widgetInfo(config,k)?.feed||''));
+  if(!kinds.length)return notice('Install a widget that connects to a server first.');
+  const choice=select(kinds.map(k=>[k,widgetInfo(config,k).title]),kinds[0],()=>{});
+  formDialog('Add a connection',[el('p','sub','Choose the widget this server is for. Its form says where to find the address and credential.'),field('Widget',choice)],
+    ()=>{const kind=choice.value;setTimeout(()=>sourceForm(kind))},'Continue');
+}
 function connections(widget){
   const matching=connectionsFor(config,widget);
   const sources=el('section','panel service-panel');
-  sources.append(row(el('h2','','Connections'),decorated('Add connection',()=>sourceForm(widget),'plus','primary')));
+  sources.append(row(el('h2','','Connections'),decorated('Add connection',()=>sourceForm(widget),'plus','primary'),button('All connections',()=>go('Connections'),'quiet')));
   const tools=el('div','connection-tools');
   const actions=row(button('Unlock connections',async()=>{
     try{await invoke('unlock_connections');notice('Connections unlocked')}catch(e){notice(String(e))}
@@ -756,9 +833,10 @@ function widgetDetail(kind){
       value=>localStorage.setItem('edge.'+kind+'.spectrum',value));
     main.append(panel('Appearance',field('Disc behind the album cover',disc),field('Playback bar spectrum',spectrum),el('small','sub','Applies to every '+info.title+' placement.')));
   }
-  if(kind==='markets')main.append(panel('Alpaca market data',marketConnection()));
-  if(slackWidgets[kind])main.append(panel('Slack workspace',slackSettings()));
-  if(kind==='googledesk')main.append(panel('Mail and calendar accounts',googleSettings()));
+  const shared=text=>el('small','sub shared-note',text+' Also listed in Connections.');
+  if(kind==='markets')main.append(panel('Alpaca market data',marketConnection(),shared('Your Alpaca account.')));
+  if(slackWidgets[kind])main.append(panel('Slack workspace',slackSettings(),shared('Every Slack widget shares this workspace.')));
+  if(kind==='googledesk')main.append(panel('Mail and calendar accounts',googleSettings(),shared('Your Mac’s mail and calendar accounts.')));
   if(info.apiVersion===2&&info.unpacked)main.append(panel('Unpacked package',el('p','sub',info.path||''),
     el('p','sub','Views and the connector reload when files in this folder change. Reload after editing widget.json.'),
     button('Reload',async()=>{
@@ -1175,6 +1253,7 @@ function render(){
   if(tab==='Widget Studio'){if(detail&&installed(config,detail))widgetDetail(detail);else plugins()}
   if(tab==='General')generalTab();
   if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading,notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()},localState:stateOf,openWidget:widgetSettings,openTab:go},marketState);
+  if(tab==='Connections')connectionsTab();
   if(tab==='Voice')voiceTab();
 }
 function syncEditor(){

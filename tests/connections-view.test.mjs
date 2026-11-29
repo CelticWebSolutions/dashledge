@@ -1,0 +1,61 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {serverGroups, serverHealth, connectionUsers, MAC_ACCESS, accessState, accessValue} from '../ui/connections-view.js';
+import {initial, makePage} from '../ui/model.js';
+
+function layout() {
+  const config = initial();
+  config.sources = [
+    {id: 'u1', kind: 'unraid', name: 'Tower', address: 'http://tower.local/'},
+    {id: 'd1', kind: 'plugin.dashledge.docker', name: '', address: 'http://tower.local:2375/'},
+    {id: 'n1', kind: 'plugin.dashledge.downloads', name: 'Basement', address: 'http://basement.local:6789/', type: 'nzbget'},
+    {id: 'j1', kind: 'json', name: '', address: 'https://status.example/api', owner: 'plugin.status'},
+  ];
+  const home = makePage('Home', 'Three', ['unraid', 'unraid', 'plugin.other']);
+  home.slots[0].source = 'u1';home.slots[1].source = 'u1';home.slots[2].source = 'j1';
+  config.pages = [home];
+  config.widgetDefaults = {unraid: 'u1'};
+  return config;
+}
+const titles = {unraid: 'Unraid', 'plugin.dashledge.docker': 'Docker', 'plugin.dashledge.downloads': 'Download clients', 'plugin.status': 'Status', 'plugin.other': 'Other'};
+
+test('saved connections group by the server they reach', () => {
+  const groups = serverGroups(layout(), kind => titles[kind]);
+  assert.deepEqual(groups.map(g => g.host), ['basement.local', 'status.example', 'tower.local'], 'by host, ignoring the port');
+  const tower = groups.find(g => g.host === 'tower.local');
+  assert.deepEqual(tower.connections.map(c => titles[c.users[0]]), ['Docker', 'Unraid'], 'each server’s widgets by title');
+  const unraid = tower.connections.find(c => c.source.id === 'u1');
+  assert.equal(unraid.placements, 2);
+  assert.equal(unraid.isDefault, true);
+  assert.equal(tower.connections.find(c => c.source.id === 'd1').placements, 0);
+  assert.deepEqual(serverGroups({...layout(), sources: []}), [], 'nothing saved yet');
+});
+
+test('a JSON endpoint is used by its owner, linked widgets and placements that chose it', () => {
+  const config = layout();
+  assert.deepEqual(connectionUsers(config, config.sources[3]), ['plugin.status', 'plugin.other']);
+  assert.deepEqual(connectionUsers(config, {id: 'x', kind: 'json', address: 'https://x/'}), [], 'unused');
+  assert.deepEqual(connectionUsers(config, config.sources[0]), ['unraid']);
+});
+
+test('a server is connected only when every connection passed its last Test', () => {
+  assert.equal(serverHealth(['Connected', 'Connected']), 'connected');
+  assert.equal(serverHealth(['Connected', undefined]), 'untested');
+  assert.equal(serverHealth([]), 'untested');
+  assert.equal(serverHealth(['Connected', 'Error: 401 Unauthorized']), 'attention');
+  assert.equal(serverHealth(['Testing…']), 'untested');
+});
+
+test('each Mac permission names its pane and says what its status means', () => {
+  const answer = {photos: 'denied', calendars: 'allowed', reminders: 'notAsked', inputMonitoring: 'unknown',
+    automation: {mail: 'notRunning', music: 'allowed', spotify: 'denied'}};
+  for (const item of MAC_ACCESS) assert.ok(accessValue(answer, item.key), item.key);
+  assert.equal(accessValue(answer, 'automation.spotify'), 'denied');
+  assert.deepEqual(accessState('denied'), {label: 'Off', tone: 'bad', fix: true}, 'only a refusal offers the fix first');
+  assert.equal(accessState('allowed').fix, false);
+  assert.equal(accessState('notRunning').label, 'Checked while the app is open');
+  assert.equal(accessState('unknown', 'inputMonitoring').label, 'Checked while direct touch is on');
+  assert.equal(accessState(undefined).label, 'Unknown');
+  assert.deepEqual([...new Set(MAC_ACCESS.map(item => item.pane))].sort(), ['automation', 'calendars', 'inputMonitoring', 'photos', 'reminders'],
+    'every pane is one access.rs opens');
+});
