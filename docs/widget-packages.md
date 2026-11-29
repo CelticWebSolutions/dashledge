@@ -89,9 +89,10 @@ The validator refuses a collector in an installed or unpacked package. A view on
   - `image` (with `images`): the bytes come back as an `ArrayBuffer` in the transfer list and the SDK turns them into the frame's own `blob:` URL;
   - `media.open` and `media.close` (with `media`): the bridge passes only the path, connection index and `keepUntil` to `package_media_open`, keeps only a `/widget-media/` URL from the answer, copies `url`, `type` and `size` into the reply, and holds at most 8 per frame. Closing an unknown URL never reaches Rust. Unregistering the frame, or a new document in it (`ready`), closes them.
   - `stream.open`, `stream.send` and `stream.close` (with `stream`): `openStream` opens a Tauri `Channel`, queues events until the frame knows its stream ID, and relays binary frames with transfer lists. Unregistering the frame closes its streams.
+  - `keyboard.open` with `suggest: true` and `keyboard.suggest` (with `keyboard`): the bridge sends the frame `{type: 'keyboard', event: 'input', seq, text}` when the sheet opens and after 120 ms of quiet typing. The SDK calls the view's `suggest(text)` and answers with `keyboard.suggest {seq, items, note}`. `showSuggestions` drops any answer whose `seq` isn't the latest, `cleanSuggestions` keeps at most 10 rows with string IDs and capped plain text, and the rows are built with `textContent` in the sheet's `content` pane. A tap resolves the open call with `{text, id}` after freeing the frame's sheet, so the view can open another at once. The SDK strips the function before posting, and plain `keyboard.open` still resolves with a string.
   - `settings.open`, `settings.offer`, `keyboard.open`, `mac.metrics`, `mac.subscribe` and `reminders.*` (`read`, `changes`, `complete`, `add`, `privacy`, `voice`, `voice.set`, `voice.test`, `voice.settings`) and `speech.*` (`say`, `stop`) when the matching permission is present. `reminders` is bundled-only, and asking macOS for access, changing a reminder or changing the voice needs the widget on screen. `speech` is open to installed packages, works only on screen and needs the natural voices installed. Spoken reminders run in the host (`src-tauri/src/voice.rs`), not the view: they work on any page.
   - Anything else gets `Unknown widget command`. The bridge is the enforcement point; SDK-side checks are convenience only.
-- Touch from the Edge is forwarded into frames. The SDK replays it as pointer events, scrolling and taps, then reports whether a horizontal drag belongs to the page, so page swipes still work. Its scrolls are `scrollBy` with `behavior: 'instant'`, so a view's `scroll-behavior: smooth` can't make the content trail the finger.
+- Touch from the Edge is forwarded into frames. The SDK replays it as pointer events, scrolling and taps, then reports whether a horizontal drag belongs to the page, so page swipes still work. Its scrolls are `scrollBy` with `behavior: 'instant'`, so a view's `scroll-behavior: smooth` can't make the content trail the finger. An upward drag that starts in the home strip (the bottom 6% of the display, middle third; `homeStrip` in `ui/touch.js`) belongs to the host: it stops forwarding the moves, ends the view's gesture with `turned`, and opens the page selector (`ui/page-switcher.js`). A mouse drag inside a view reaches the host as a `lift` message in frame coordinates, which the bridge maps to the dashboard's before `__edgeLift` checks the strip.
 - The view CSP names `tauri://localhost` explicitly. `'self'` blocks every script in an opaque-origin frame.
 
 ## Per-placement state
@@ -276,9 +277,36 @@ The Marketplace distributes reviewed plugins from the registry repository [dgruh
 
 Release builds ignore both variables.
 
+## Rendering performance
+
+Views render in the system's WebKit, inside a sandboxed frame, inside the dashboard's frame. Chromium and Playwright's WebKit build render differently, so a view that is smooth there can crawl on the Edge.
+
+**Gradients are expensive inside Dashledge.** Every gradient paint, from CSS (`linear-gradient`, `radial-gradient`, `repeating-*`, in a background, `mask-image` or `border-image`) or from a canvas gradient, runs `WebCore::Gradient::paint` → `platformConvertColorComponents` in WebKit's GPU process. Inside Dashledge, that builds a new ColorSync converter each time (`CGCMSConverterCreate`, vImage gamma tables). WebKit repaints a CSS gradient whenever anything over or under it changes. The GPU process draws the canvas and the page's layers on one queue, so animation frames wait behind those paints.
+
+In CrowdSec 1.2.1 (`plugin.dgruhin-hrizn.crowdsec`), a full-screen scanline-and-vignette overlay sat over the war board's animated canvas. The GPU process ran at 120% CPU, nearly all of it in `Gradient::paint`, and the board drew about one frame a second. Map, in the same frame with no gradient over its canvas, stayed smooth. Version 1.2.2 draws the overlay once into an off-screen canvas, stamps it with `drawImage` each frame, and gives the status column a solid background. That removed every gradient paint from the profile. Earlier, per-frame canvas gradients and `shadowBlur` caused intermittent pauses for the same reason.
+
+The rules, for every view:
+
+- No CSS gradient on or behind content that changes every frame (an animated canvas, a clock, typed text). A static gradient that nothing repaints is fine.
+- No `createLinearGradient`, `createRadialGradient` or `shadowBlur` in a frame loop. Draw glows, blooms, beams and overlays once into an off-screen canvas, for example on layout, and `drawImage` them.
+- No DOM rebuilt every frame. Change one text node, and measure layout only when the layout changes.
+- A widget frame gets about 30 rendering updates a second. WebKit halves animation frames for a cross-origin frame the user hasn't tapped, and stops them in a window macOS reports as covered.
+
+**Checking a view.** `scripts/wk-probe.swift` opens the view in a macOS `WKWebView`, in an opaque-origin `sandbox="allow-scripts"` frame, optionally full screen on the Edge (`--edge`). It prints how many of ten snapshots a second changed, which is what reached the screen. A view's dev build can also post `{probe: {...}}` to `parent`, such as an animation-frame count, and the probe prints it; CrowdSec's `dev/stub.js` does this with `?probe=1`.
+
+**Profiling Dashledge itself.** Open the slow view on the Edge, then sample WebKit's GPU and web content processes that belong to Dashledge. They are the ones started when Dashledge started:
+
+```sh
+ps -axo pid,etime,%cpu,command | grep -E 'Dashledge.app/Contents/MacOS|WebKit.(GPU|WebContent)'
+sample <GPU pid> 3 -file gpu.txt
+```
+
+In `gpu.txt`, the `RemoteRenderingBackend work queue` thread shows what the GPU process spends its time drawing, and "Sort by top of stack" lists the hottest functions. ColorSync, `CGCMSConverter` and vImage gamma functions there mean gradients. A GPU process well above 100% CPU while the web content process is light means painting, not JavaScript, is the bottleneck.
+
 ## Verifying a change
 
 - `npm test` runs the JavaScript and Rust tests, including every bundled package validating and its files existing.
+- For animated views: run `scripts/wk-probe.swift` on the Edge (`--edge`) and check that nearly every snapshot changes; follow [Rendering performance](#rendering-performance).
 - For views: check the Edge viewport (2560 × 720, native) and a compact placement. Use long real labels, empty and failed states, and a live refresh. See AGENTS.md's widget design principles and full-screen rendering rules.
 - For settings: configure two placements differently, edit one, cancel an edit on the other, and reopen the app.
 - Build a personal app with `scripts/package-mac.sh --prepare-only` and install it with `scripts/sign-mac.sh` (see AGENTS.md).

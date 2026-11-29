@@ -8,6 +8,7 @@ import {renderAppleMusic} from './apple-music.js';
 import {renderSpotify} from './spotify.js';
 import {mountDmd} from './rundmd/player.js';
 import {appendPage,assignWidget,pickWidget,slotsNeedingFix} from './page-actions.js';
+import {renderPageCards,cardKeys} from './page-switcher.js';
 import {general,loadGeneral,onGeneral} from './general.js';
 import {instrumentKinds,renderInstrument} from './instruments.js';
 import {mountOriginal,mountPackage,widgetSources} from './original-widgets.js';
@@ -237,28 +238,34 @@ function mount(){
     if(p.id===page.id){view.grid.hidden=false;tiles=view.tiles;tiles.forEach(renderTile)}
     else if(!view.grid.hidden){conceal(view.grid);view.grid.hidden=true}
   }
+  if($('#picker')?.open)renderPages();
   const usedFeeds=new Set([...mountedPages.values()].flatMap(v=>v.tiles.map(t=>t.feed)));
   for(const key of feeds.keys())if(!usedFeeds.has(key))feeds.delete(key);
 }
 function switchPage(next){activate(next);mount();if($('#picker').open)$('#picker').close()}
 // A bundled widget whose manifest asks for a connection shows nothing until it has one.
 const bundledNeedsSource=slot=>!!packageInfo.get(slot.kind)?.sources&&!widgetSources(slot.kind,slot.source,config.sources).length;
-function openPages(){
-  if($('#picker').open)return;conceal(mountedPages.get(page.id)?.grid);
-  $('#page-list').replaceChildren(...config.pages.map(p=>{
-    const b=button('',()=>switchPage(p),page.id===p.id?'selected':''),fixes=slotsNeedingFix(config,p,bundledNeedsSource);
-    b.append(el('span','',p.name));
-    if(fixes){
-      const badge=el('span','page-needs',String(fixes));badge.setAttribute('aria-hidden','true');b.append(badge);
-      b.setAttribute('aria-label',p.name+', '+fixes+(fixes===1?' tile needs':' tiles need')+' a fix');
-    }
-    return b;
-  }));
-  const here=slotsNeedingFix(config,page,bundledNeedsSource);
+const fixes=p=>slotsNeedingFix(config,p,bundledNeedsSource);
+// The page selector: one card per page, fitted to the screen.
+let stopFitting=null;
+function renderPages(){
+  stopFitting?.();
+  $('#page-count').textContent=config.pages.length===1?'1 page':config.pages.length+' pages';
+  const here=fixes(page);
   $('#picker-note').textContent=here?page.name+' has '+here+(here===1?' tile that needs':' tiles that need')+' a fix. Tap the tile to fix it.':'';
-  $('#picker-settings').textContent='Edit '+page.name+' on Mac';
-  $('#picker').showModal();
+  $('#picker-settings').setAttribute('aria-label','Edit '+page.name+' on Mac');
+  stopFitting=renderPageCards($('#page-list'),{config,currentId:page.id,vertical:prefs.vertical,choose:switchPage,fixes});
 }
+function openPages(){
+  if($('#picker').open)return;
+  conceal(mountedPages.get(page.id)?.grid);
+  // Open first so the grid is fitted to the space it really has.
+  $('#picker').showModal();renderPages();
+  const selected=$('#page-list .page-card.selected');
+  selected?.focus({preventScroll:true});selected?.scrollIntoView({block:'nearest'});
+}
+$('#picker').addEventListener('close',()=>{stopFitting?.();stopFitting=null});
+cardKeys($('#page-list'));
 $('#add-page').onclick=()=>{const latest=state();const added=appendPage(latest);save(latest);switchPage(added)};
 $('#widget-pages').onclick=openPages;
 // Opens Pages & layouts on the Mac at the page the Edge is showing.

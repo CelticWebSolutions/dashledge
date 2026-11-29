@@ -132,17 +132,20 @@ export function pickDevice(api){
   let transferring=false;
   function show(devices,active){
     list.replaceChildren();
+    const saved=api.savedDevice?.();
     for(const d of devices){
       const row=el('div','sp-device-row');
       const isActive=d.id===active&&!!d.id;
       const b=button((isActive?'✓  ':'')+d.name,async()=>{
         if(transferring)return;transferring=true;b.disabled=true;
         try{
-          await api.request({kind:'transfer',device:d.id});api.refresh();
+          await api.request({kind:'transfer',device:d.id});api.rememberDevice?.(d);api.refresh();
           status.textContent='Playback transferred to '+d.name;show(devices,d.id);
         }catch(e){status.textContent=String(e);b.disabled=false}finally{transferring=false}
       });
       b.disabled=isActive||!d.id||d.is_restricted;row.append(b);
+      // Playback starts here next time nothing is playing, including after a relaunch.
+      if(saved&&(saved.id===d.id||saved.name===d.name))row.append(el('small','sp-device-default','Default'));
       if(isActive&&d.supports_volume&&!d.is_restricted&&Number.isFinite(d.volume_percent)){
         const label=el('label','sp-volume'),value=el('span','', 'Volume '+d.volume_percent+'%');
         const range=el('input');range.type='range';range.min='0';range.max='100';range.value=d.volume_percent;range.dataset.edgeRange='';range.setAttribute('aria-label','Playback volume');

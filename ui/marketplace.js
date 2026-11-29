@@ -60,6 +60,12 @@ export function pluginAction(plugin) {
   return null;
 }
 
+// The Marketplace header's line about automatic updates. Unknown until the catalog loads.
+export function autoUpdateText(on) {
+  if (on === undefined) return '';
+  return on ? 'Widgets update automatically' : 'Widget updates wait for you';
+}
+
 // What an author does after Widget Studio saves their package for the Marketplace.
 export function submissionSteps(prepared) {
   const {repo, tag, asset} = prepared.listing.source;
@@ -88,7 +94,7 @@ export const pluginCanRemove = plugin => !!plugin.installed && plugin.origin !==
 export const publishedDate = seconds => new Date(seconds * 1000).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'});
 
 // Render the tab. `ui` carries the Settings page's helpers so this module has no
-// dependency on the editor: {main, invoke, el, button, row, heading, notice, installSheet, rerender}.
+// dependency on the editor: {main, invoke, el, button, row, heading, notice, installSheet, rerender, openTab}.
 export function renderMarketplace(ui, state) {
   const {main, invoke, el, button, row, heading, notice} = ui;
   const images = state.images ??= new Map();
@@ -140,17 +146,10 @@ export function renderMarketplace(ui, state) {
       await load(false);
     } catch (e) { notice(e?.message || String(e)); } finally { check.disabled = false; }
   });
-  const auto = el('input');
-  auto.type = 'checkbox';
-  auto.id = 'market-auto';
-  auto.checked = state.view?.autoUpdate ?? true;
-  auto.onchange = () => invoke('marketplace_set_auto_update', {on: auto.checked})
-    .then(() => notice(auto.checked ? 'Updates that ask for nothing new install on their own.' : 'Every update waits for you.'))
-    .catch(e => { auto.checked = !auto.checked; notice(e?.message || String(e)); });
-  const autoLabel = el('label', 'market-auto', 'Update automatically');
-  autoLabel.htmlFor = 'market-auto';
-  autoLabel.prepend(auto);
-  const actions = row(autoLabel, check);
+  // The automatic-update choice lives in General › Updates, beside Dashledge's own.
+  const autoNote = el('span', 'market-auto', autoUpdateText(state.view?.autoUpdate));
+  const change = button('Change in General', () => ui.openTab?.('General'), 'quiet');
+  const actions = row(autoNote, change, check);
   actions.classList.add('market-actions');
   main.append(heading('Marketplace', actions));
 

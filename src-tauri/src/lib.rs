@@ -280,7 +280,7 @@ pub fn run() {
             package_store::list_packages, package_store::remove_widget_package, package_store::open_setup_link,
             marketplace::marketplace_catalog, marketplace::marketplace_image,
             marketplace::marketplace_inspect, marketplace::marketplace_install,
-            marketplace::marketplace_check, marketplace::marketplace_set_auto_update,
+            marketplace::marketplace_check, marketplace::marketplace_auto_update, marketplace::marketplace_set_auto_update,
             marketplace::marketplace_installed, marketplace::marketplace_prepare_submission,
             marketplace::open_registry_page,
             package_store::choose_unpacked_package, package_store::reload_unpacked_package,

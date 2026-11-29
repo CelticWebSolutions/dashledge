@@ -75,3 +75,49 @@ test('removing an installed widget clears its placements, retains credentials an
   const legacy={id:'legacy',kind:'json'};config.sources.push(legacy);page.slots[2]={...page.slots[2],kind:'plugin.custom',source:'legacy'};
   assert.ok(connectionsFor(config,'plugin.custom').includes(legacy));assert.ok(!connectionsFor(config,'plugin.another').includes(legacy));
 });
+
+test('a smaller preset says which widgets keep a section and which don’t fit, changing nothing',async()=>{
+  const {resizePlan}=await import('../ui/model.js');
+  const page=makePage('Home','Three',['cpu','gpu','memory']),before=structuredClone(page);
+  const plan=resizePlan(page,'Two');
+  assert.deepEqual(plan.kept.map(s=>s.kind),['cpu','gpu']);
+  assert.deepEqual(plan.overflow.map(s=>s.kind),['memory']);
+  assert.deepEqual(page,before);
+  assert.deepEqual(resizePlan(makePage('Gap','Three',['empty','cpu']),'One').overflow,[],'empty sections never overflow');
+});
+
+test('widgets that don’t fit move to another page, a new page, or off the page',async()=>{
+  const {resizeMoving,split}=await import('../ui/model.js');
+  const config=initial();
+  const home=makePage('Home','Four',['cpu','gpu','memory','disk']);
+  const spare=makePage('Spare','Featured',['clock']);
+  split(spare,1,'row');
+  config.pages=[home,spare];
+  const [,,memory,disk]=home.slots;memory.volume='/Volumes/Keep';
+  const moves={[memory.id]:{page:spare.id},[disk.id]:{newPage:'Spare'}};
+  const added=resizeMoving(config,home,'Two',moves);
+  assert.deepEqual(home.slots.map(s=>s.kind),['cpu','gpu']);
+  assert.equal(home.preset,'Two');
+  const moved=spare.slots.find(s=>s.kind==='memory');
+  assert.equal(moved.id,memory.id,'it keeps its ID, so per-placement state follows it');
+  assert.equal(moved.volume,'/Volumes/Keep');
+  assert.equal(spare.regions.length,spare.slots.length);
+  assert.ok(JSON.stringify(spare.divisions).includes(memory.id),'the split layout names the moved widget');
+  assert.equal(added.length,1);assert.equal(added[0].name,'Spare 2','a new page gets an unused name');
+  assert.equal(config.pages[1],added[0],'right after the page being changed');
+  assert.equal(added[0].slots[0].id,disk.id);
+});
+
+test('a move with nowhere to go, or too few empty sections, changes nothing',async()=>{
+  const {resizeMoving}=await import('../ui/model.js');
+  const config=initial();
+  const home=makePage('Home','Three',['cpu','gpu','memory']),spare=makePage('Spare','Two',['clock']);
+  config.pages=[home,spare];
+  const [,gpu,memory]=home.slots,before=structuredClone(config);
+  assert.throws(()=>resizeMoving(config,home,'One',{[gpu.id]:{page:spare.id}}),/Choose where/);
+  assert.throws(()=>resizeMoving(config,home,'One',{[gpu.id]:{page:spare.id},[memory.id]:{page:spare.id}}),/enough empty sections/);
+  assert.throws(()=>resizeMoving(config,home,'One',{[gpu.id]:{page:home.id},[memory.id]:{remove:true}}),/Choose where/,'not onto itself');
+  assert.deepEqual(config,before);
+  resizeMoving(config,home,'One',{[gpu.id]:{remove:true},[memory.id]:{remove:true}});
+  assert.deepEqual(home.slots.map(s=>s.kind),['cpu']);
+});
