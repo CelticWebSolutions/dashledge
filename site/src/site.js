@@ -1,5 +1,6 @@
 import {seed, layout, setColors, colors, defaultColors} from '/edge/host.js';
-import {HIGHLIGHTS, TEXTS} from '/app/placement-colors.js';
+import {HIGHLIGHTS, TEXTS, followsColors} from '/app/placement-colors.js';
+import {titles} from '/app/model.js';
 import packages from '/edge/packages.js';
 
 const $ = s => document.querySelector(s);
@@ -146,15 +147,26 @@ if (!reduced) {
 }
 
 // ── Make it yours: the Appearance colours, as Settings sets them in the app ────
-// Pages whose widgets follow Appearance; the rest keep their own palette (album art, brands).
-const followers = ['system', 'studio', 'weather', 'omlx', 'proxmox', 'today'];
+// Whether a widget follows them is the app's own rule (followsColors): packages say so in their
+// manifest, built-in tiles do unless they carry a palette of their own (album art, brands).
 const accents = [['Ember', defaultColors.accent], ...HIGHLIGHTS];
 const texts = [['Paper', defaultColors.primary], ...TEXTS];
-const note = $('#tint-note');
+const note = $('#tint-note'), status = $('#tint-status'), pick = $('.tint-pick');
 const pageName = id => layout.pages.find(p => p.id === id)?.name || id;
+const bundled = kind => packages.find(p => p.id === kind);
+const widgetName = kind => bundled(kind)?.title || titles[kind] || kind;
+function support(id) {
+  const page = layout.pages.find(p => p.id === id);
+  const kinds = (page?.slots || []).map(s => s.kind).filter(k => k && k !== 'empty');
+  const follow = kinds.filter(k => followsColors(k, {bundled: bundled(k)}));
+  return {kinds, follow, own: kinds.filter(k => !follow.includes(k)),
+    level: !kinds.length ? 'none' : follow.length === kinds.length ? 'all' : follow.length ? 'some' : 'none'};
+}
+const followingPages = layout.pages.filter(p => support(p.id).level === 'all').map(p => p.id);
+const list = names => names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names.at(-1);
 
-function swatches(box, list, key, label) {
-  for (const [name, hex] of list) {
+function swatches(box, choices, key, label) {
+  for (const [name, hex] of choices) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'swatch'; b.role = 'radio';
     b.dataset.hex = hex; b.title = name;
@@ -163,10 +175,10 @@ function swatches(box, list, key, label) {
     if (key === 'primary') b.textContent = 'Aa';
     b.onclick = () => {
       boot();
-      // On a page with its own palette, show the change where it lands.
-      if (!followers.includes(current())) go('system');
+      // The colour applies to the page on the Edge. If nothing on it follows, say so right here.
       setColors({[key]: hex});
       markColors();
+      if (support(current()).level === 'none') { status.classList.remove('nudge'); void status.offsetWidth; status.classList.add('nudge'); }
     };
     box.append(b);
   }
@@ -180,61 +192,84 @@ function markColors() {
   for (const b of document.querySelectorAll('#texts .swatch')) b.setAttribute('aria-checked', b.dataset.hex === now.primary);
   $('#tint').style.setProperty('--pick', now.accent);
 }
+let shownFor = null;
 function markNote() {
   const id = current();
-  if (followers.includes(id) || !id) {
-    note.textContent = 'Pick a highlight and a text colour. Every widget that follows your colours changes as you tap.';
-    return;
+  if (id === shownFor) return;
+  shownFor = id;
+  const {follow, own, level} = support(id);
+  status.dataset.level = level;
+  pick.classList.toggle('muted', level === 'none');
+  if (level === 'all') {
+    status.textContent = follow.length > 1 ? `Every widget on ${pageName(id)} follows your colours` : `${widgetName(follow[0])} follows your colours`;
+    note.textContent = 'Tap a highlight or a text colour and watch it change on the Edge.';
+  } else if (level === 'some') {
+    status.textContent = `${list(follow.map(widgetName))} ${follow.length > 1 ? 'follow' : 'follows'} your colours`;
+    note.textContent = `${list(own.map(widgetName))} ${own.length > 1 ? 'keep' : 'keeps'} ${own.length > 1 ? 'their' : 'its'} own palette, the way ${own.length > 1 ? 'they do' : 'it does'} in the app.`;
+  } else {
+    status.textContent = `${list(own.map(widgetName)) || pageName(id)} ${own.length > 1 ? 'keep' : 'keeps'} ${own.length > 1 ? 'their' : 'its'} own colours`;
+    note.replaceChildren('Nothing on this page follows them, just as in the app. Try ');
+    followingPages.slice(0, 4).forEach((f, i, all) => {
+      const a = document.createElement('button');
+      a.type = 'button'; a.className = 'inline'; a.textContent = pageName(f);
+      a.onclick = () => go(f);
+      note.append(a, i < all.length - 2 ? ', ' : i === all.length - 2 ? ' or ' : '.');
+    });
   }
-  note.replaceChildren(`${pageName(id)} keeps its own palette, the way it does in the app. These follow yours: `);
-  followers.filter(f => f !== 'studio').forEach((f, i, all) => {
-    const a = document.createElement('button');
-    a.type = 'button'; a.className = 'inline'; a.textContent = pageName(f);
-    a.onclick = () => go(f);
-    note.append(a, i < all.length - 1 ? ', ' : '.');
-  });
 }
 markColors(); markNote();
 addEventListener('storage', e => { if (e.key === 'edge.current') markNote(); });
-setInterval(markNote, 1200);
+setInterval(markNote, 800);
 
-// ── The Marketplace: what's listed today, read from the registry when the site was built ──
-const shelf = $('#listings'), feature = $('#feature-shots');
-// How a publisher's GitHub login reads on the page; links still use the real login.
-const byline = l => l.firstParty ? 'by Dashledge' : 'by ' + l.publisher.replace(/-hrizn$/, '');
-fetch('/marketplace/listings.json').then(r => r.ok ? r.json() : []).then(listings => {
-  for (const l of listings) {
+// ── The Marketplace: pick a listing and it shows on the featured Edge ──────────
+import('/market.js').then(async ({listings, byline, detailsUrl, icon, previewer}) => {
+  const all = await listings();
+  const shelf = $('#listings');
+  const dots = $('#feature-dots');
+  const view = previewer($('#feature-shots'), {onShot: (n, count) => {
+    dots.replaceChildren(...Array.from({length: count > 1 ? count : 0}, (_, i) => {
+      const d = document.createElement('i'); if (i === n) d.className = 'on'; return d;
+    }));
+  }});
+  const items = [];
+  let auto = 0, chosen = -1;
+  function choose(i, byHand = false) {
+    if (byHand) { clearInterval(auto); auto = 0; }
+    chosen = i;
+    const l = all[i];
+    items.forEach((b, j) => b.setAttribute('aria-selected', j === i));
+    view.show(l);
+    $('#feature-label').textContent = byHand ? l.category : 'Featured';
+    $('#feature-name').textContent = l.title;
+    const by = $('#feature-by');
+    by.className = 'badge' + (l.firstParty ? ' first' : ''); by.textContent = byline(l);
+    $('#feature-sum').textContent = l.summary;
+    $('#feature-link').href = detailsUrl(l);
+    $('#feature-link').textContent = `${l.title} in the Marketplace`;
+  }
+  all.forEach((l, i) => {
     const li = document.createElement('li');
-    li.className = 'listing';
-    li.innerHTML = `<a><span class="l-ico"></span><span class="l-text"><span class="l-head"><b></b><span class="badge"></span></span><span class="l-sum"></span><span class="l-meta"></span></span></a>`;
-    const a = li.querySelector('a');
-    a.href = l.homepage;
-    if (l.icon) { const img = document.createElement('img'); img.src = '/marketplace/' + l.icon; img.alt = ''; li.querySelector('.l-ico').append(img); }
-    li.querySelector('b').textContent = l.title;
-    const badge = li.querySelector('.badge');
-    badge.textContent = byline(l);
-    badge.classList.toggle('first', l.firstParty);
-    li.querySelector('.l-sum').textContent = l.summary;
-    li.querySelector('.l-meta').textContent = [l.category, 'v' + l.version].filter(Boolean).join(' · ');
-    shelf.append(li);
-  }
-  // The featured plugin: its own Edge screenshots, one after another.
-  const star = listings.find(l => l.screenshots?.some(s => /\.(jpe?g|png)$/.test(s)));
-  if (!star) { $('.feature')?.remove(); return; }
-  const wide = star.screenshots.filter(s => !/tile/.test(s));
-  for (const [i, shot] of wide.entries()) {
-    const img = document.createElement('img');
-    img.src = '/marketplace/' + shot; img.alt = `${star.title} on the Edge`; img.loading = 'lazy';
-    if (i === 0) img.className = 'on';
-    feature.append(img);
-  }
-  $('#feature-name').textContent = star.title;
-  $('#feature-by').textContent = byline(star);
-  $('#feature-sum').textContent = star.summary;
-  $('#feature-link').href = star.homepage;
-  const shots = [...feature.children];
-  if (shots.length > 1 && !reduced) {
-    let n = 0;
-    setInterval(() => { shots[n].classList.remove('on'); n = (n + 1) % shots.length; shots[n].classList.add('on'); }, 4200);
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'listing'; b.role = 'option';
+    const text = document.createElement('span'); text.className = 'l-text';
+    text.innerHTML = '<span class="l-head"><b></b></span><span class="l-sum"></span><span class="l-meta"></span>';
+    text.querySelector('b').textContent = l.title;
+    const tag = document.createElement('span'); tag.className = 'badge' + (l.firstParty ? ' first' : ''); tag.textContent = byline(l);
+    text.querySelector('.l-head').append(tag);
+    text.querySelector('.l-sum').textContent = l.summary;
+    text.querySelector('.l-meta').textContent = [l.category, 'v' + l.version].filter(Boolean).join(' · ');
+    b.append(icon(l), text);
+    b.onclick = () => {
+      choose(i, true);
+      if (innerWidth < 960) $('.feature').scrollIntoView({behavior: reduced ? 'auto' : 'smooth', block: 'center'});
+    };
+    items.push(b); li.append(b); shelf.append(li);
+  });
+  // Start on the first listing with previews, then move through the ones that have them
+  // until a visitor picks one.
+  const shown = all.map((l, i) => l.previews?.length ? i : -1).filter(i => i >= 0);
+  choose(shown[0] ?? 0);
+  if (shown.length > 1 && !reduced) {
+    auto = setInterval(() => choose(shown[(shown.indexOf(chosen) + 1) % shown.length]), 9000);
   }
 }).catch(() => $('.market')?.remove());

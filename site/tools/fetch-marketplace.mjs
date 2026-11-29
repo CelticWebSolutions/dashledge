@@ -70,7 +70,8 @@ for (const [id, version] of [...latest].sort()) {
     await rm(dir, {recursive: true, force: true});
     listings.push({id, title: manifest.title, version, publisher: listing.publisher,
       firstParty: id.startsWith('plugin.dashledge.'), category: manifest.category || '',
-      summary: listing.summary || manifest.description || '', icon, screenshots,
+      summary: listing.summary || manifest.description || '', notes: listing.notes || '',
+      description: manifest.description || '', minAppVersion: manifest.minAppVersion || '', icon, screenshots,
       homepage: manifest.homepage || `https://github.com/${repo}`});
     console.log(`  ${id} ${version}`);
   } catch (error) {

@@ -6,6 +6,10 @@
     {
       "source": "/download",
       "destination": "/api/download"
+    },
+    {
+      "source": "/marketplace",
+      "destination": "/marketplace.html"
     }
   ],
   "headers": [
