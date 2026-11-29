@@ -1,0 +1,63 @@
+# Contributing to Dashledge
+
+Thanks for helping. Bug fixes, widget improvements and docs are all welcome.
+
+- **Building a plugin?** You don't need a pull request here. Build it in your own repository and submit it to the Marketplace. [`widgets/README.md`](widgets/README.md) walks you through it.
+- **Something bigger?** Open an issue first, so we can agree on the approach before you spend time on it.
+
+## Make a change
+
+1. Fork `dgruhin-hrizn/dashledge` and create a branch from the latest `main`.
+2. Install with `npm ci` and run the app with `npm run dev`.
+3. Make one change per pull request. Follow [`AGENTS.md`](AGENTS.md) for widget design, settings and package rules, and [`docs/widget-packages.md`](docs/widget-packages.md) if you touch how packages load.
+4. Run `npm test`. It runs the JavaScript and Rust tests.
+5. Open a pull request into `main` and fill in the template.
+
+## Pull requests
+
+A check runs on every pull request. It reports **PR title, summary and type**, labels the PR, and leaves a comment that lists anything to fix. Edit the title or description and the check runs again. Nothing merges until the check passes and the maintainer approves.
+
+### Title
+
+Write the title as `type(scope): what changes`:
+
+```text
+feat(spotify): queue a track from search
+fix(settings): keep a placement's colors after Cancel
+docs(packages): explain the stream capability
+```
+
+- **Type:** one of the types below. It must match the box you tick in the description.
+- **Scope:** optional. The widget, screen or area you changed, in lowercase, such as `spotify`, `settings`, `marketplace` or `packages`.
+- **What changes:** at least 10 characters, saying what the change does. A title like `fix: update` or `chore: changes` doesn't pass.
+- **Length:** 90 characters or fewer, with no period at the end and no "WIP". Open the PR as a draft if it isn't ready.
+- **Breaking change:** add `!` after the type or scope, as in `feat(packages)!: require minAppVersion`, and explain under **Notes for review** what happens to existing placements, connections or packages. The PR also gets the `breaking change` label.
+
+### Type and label
+
+Tick exactly one box under **Type**. The check applies the matching label. Contributors can't set labels on a fork's pull request, so the box is how you choose one.
+
+| Box | Label | Use it when |
+|---|---|---|
+| `feat` | `type: feature` | Users or widget authors can do something new |
+| `fix` | `type: fix` | Something that was broken now works |
+| `docs` | `type: docs` | Only documentation changes |
+| `refactor` | `type: refactor` | Code is restructured and behavior stays the same |
+| `perf` | `type: performance` | Something is faster or lighter and behavior stays the same |
+| `test` | `type: tests` | Only tests change |
+| `chore` | `type: chore` | Build, CI, dependencies, releases or tooling |
+
+If a change does two of these, split it into two pull requests.
+
+### Description
+
+- **Summary** (required, at least 50 characters): what changes and why. Name the widget, screen or package, and say what a reviewer should look at first.
+- **How it was tested** (required): the commands you ran and what you tried in the app. For a widget, try the full Edge viewport and a compact placement.
+- **Screenshots:** before and after, for any visible change.
+- **Notes for review:** optional. What happens to existing placements, saved connections or installed packages, and anything you weren't sure about.
+
+## Review
+
+The maintainer reviews every pull request and is the only person who merges. Expect questions or requested changes. Push new commits to the same branch. Approval has to come after your last push, so a new push asks for a fresh review.
+
+Workflows don't run on a fork's pull request until the maintainer allows them.

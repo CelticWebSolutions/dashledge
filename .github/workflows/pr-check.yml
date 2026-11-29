@@ -1,0 +1,35 @@
+name: PR check
+
+# pull_request_target runs this workflow and .github/scripts/check-pr.mjs from
+# the base branch, so a pull request can't change the rules it's checked
+# against, and fork PRs can be labeled. Never check out or run the PR's own code
+# here: the token can write labels, comments and statuses.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: pr-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Title, summary and type
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - run: node .github/scripts/check-pr.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
