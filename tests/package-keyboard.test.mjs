@@ -57,12 +57,15 @@ function frameFor(permissions = ['keyboard']) {
 }
 // Open a keyboard; the reply arrives only once the sheet is submitted or closed.
 function open(entry, posted, args, id = 1) {
+  tap(entry);
   const replied = handleMessage(entry, {dashledge: 1, type: 'command', id, name: 'keyboard.open', args})
     .then(() => posted.findLast(m => m.type === 'reply' && m.id === id));
   const sheet = document.body.children.at(-1);
   const input = find(sheet, 'sp-search')[0];
   return {replied, sheet, input};
 }
+// A fresh Edge touch on the frame, as touch.js stamps it; each opens at most one sheet.
+const tap = entry => { entry.frame.__lastTouch = Math.max(Date.now(), (entry.frame.__lastTouch ?? 0) + 1); };
 const suggest = (entry, args) => handleMessage(entry, {dashledge: 1, type: 'command', id: 99, name: 'keyboard.suggest', args});
 const type = (input, value) => { input.value = value; input.dispatchEvent(new Event('input')); };
 const key = (target, name) => target.dispatchEvent(Object.assign(new Event('keydown'), {key: name, isComposing: false}));
@@ -172,6 +175,25 @@ test('the action key, a physical Enter and the arrows work with suggestions', as
   type(input, 'Spring');
   key(input, 'Enter');
   assert.deepEqual((await replied).value, {text: 'Spring', id: null}, 'Enter from a physical keyboard');
+});
+
+test('the keyboard opens once per tap, never over itself or straight after it closes', async () => {
+  const {entry, posted} = frameFor();
+  const sheets = () => document.body.children.length;
+  const ask = id => handleMessage(entry, {dashledge: 1, type: 'command', id, name: 'keyboard.open', args: {title: 'Again'}})
+    .then(() => posted.findLast(m => m.type === 'reply' && m.id === id));
+  const before = sheets();
+  assert.match((await ask(10)).error, /only after a tap/, 'a view can’t open the keyboard by itself');
+  assert.equal(sheets(), before);
+
+  const {replied, sheet} = open(entry, posted, {title: 'First'}, 11);
+  assert.match((await ask(12)).error, /one at a time/);
+  find(sheet, 'sp-search')[0].value = 'done';
+  key(find(sheet, 'sp-search')[0], 'Enter');
+  assert.equal((await replied).value, 'done');
+  // Reopening from the reply, with the same tap, is refused.
+  assert.match((await ask(13)).error, /only after a tap/);
+  assert.equal(sheets(), before + 1, 'no new sheet appeared');
 });
 
 test('suggestions need the keyboard permission', async () => {

@@ -55,6 +55,32 @@ const touchedRecently = entry => {
 };
 const focused = entry => globalThis.document?.activeElement === entry.frame;
 
+// A sheet (the settings editor, the keyboard, the Settings window) interrupts the user, so
+// a view raises one only on screen, one at a time, and after a user action in its frame.
+// Each action raises at most one sheet: a touch once, and, in the preview, keyboard focus
+// once until the frame loses focus with no sheet open (focus comes back as a sheet closes).
+function sheetRefusal(entry) {
+  if (!onScreen(entry)) return 'only while the widget is on screen';
+  if (entry.sheet) return 'one at a time';
+  if (touchedRecently(entry) && entry.frame.__lastTouch !== entry.sheetTouch) return null;
+  if (focused(entry) && !entry.focusSpent) return null;
+  return 'only after a tap in the widget';
+}
+// Raise a sheet for `entry`: `open()` returns a promise that settles when it closes.
+// `what` names it for the refusal, as in "The keyboard opens".
+async function raiseSheet(entry, what, open) {
+  const refused = sheetRefusal(entry);
+  if (refused) throw new Error(`${what} ${refused}`);
+  entry.sheet = what;
+  entry.sheetTouch = entry.frame.__lastTouch;
+  entry.focusSpent = focused(entry);
+  try {
+    return await open();
+  } finally {
+    entry.sheet = null;
+  }
+}
+
 // The documented subset of read_metrics that `mac.metrics` packages receive. Fields are
 // copied one by one, so volume names, interfaces and the host name stay private.
 export function publicMetrics(raw) {
@@ -248,7 +274,7 @@ async function reminders(entry, name, args) {
     return invoke('reminders_create', {title: args.title, list: text('list') || null, due: text('due') || null, time: text('time') || null, priority});
   }
   if (name === 'reminders.voice.set') return invoke('voice_update', {patch: reminderVoicePatch(args.settings)});
-  if (name === 'reminders.voice.settings') return openSettingsAt({tab: 'Voice'});
+  if (name === 'reminders.voice.settings') return raiseSheet(entry, 'Voice settings open', () => openSettingsAt({tab: 'Voice'}));
   if (name === 'reminders.voice.test') return invoke('voice_test', {patch: null});
   if (name === 'reminders.privacy') return invoke('reminders_privacy');
   throw new Error('Unknown widget command');
@@ -266,11 +292,14 @@ export function registerFrame(frame, {viewer, feed, kind = '', title = '', comma
   const entry = {frame, viewer, feed, kind, title: clean(title, 64) || 'Widget', commands, actions, permissions, schema, source, connectionType,
     connectorCommands,
     settings: settingValues(schema, saved), openSettings, colors, displayName, host, serverField, native,
-    serverName: '', window: null, data: null, ready: false, metrics: false, keyboard: null, streams: new Set(), media: new Set()};
+    serverName: '', window: null, data: null, ready: false, metrics: false, keyboard: null, sheet: null, sheetTouch: null, focusSpent: false,
+    streams: new Set(), media: new Set()};
   entries.add(entry);
   // Readiness comes from the view's `ready`, which each new document sends; load fires
   // after it, so it only maps the window.
   frame.addEventListener('load', () => track(entry, frame.contentWindow));
+  // The user moved focus away; clicking back into the frame may raise a sheet again.
+  frame.addEventListener('blur', () => { if (!entry.sheet) entry.focusSpent = false; });
   const unregister = () => {
     entries.delete(entry);
     if (entry.window) frames.delete(entry.window);
@@ -399,14 +428,11 @@ export async function handleMessage(entry, message) {
             ...connectionIndex(message.args.connection)}));
         }
         // Capabilities, each only when the manifest declares it.
-        if (message.name === 'settings.open' && granted(entry, 'settings') && entry.openSettings) {
-          if (!onScreen(entry)) return reply(undefined, 'Settings open only while the widget is on screen');
-          return reply(await entry.openSettings());
-        }
-        if (message.name === 'keyboard.open' && granted(entry, 'keyboard')) {
-          if (!onScreen(entry)) return reply(undefined, 'The keyboard opens only while the widget is on screen');
-          return reply(await openKeyboard(entry, message.args && typeof message.args === 'object' ? message.args : {}));
-        }
+        if (message.name === 'settings.open' && granted(entry, 'settings') && entry.openSettings)
+          return reply(await raiseSheet(entry, 'Settings open', () => entry.openSettings()));
+        if (message.name === 'keyboard.open' && granted(entry, 'keyboard'))
+          return reply(await raiseSheet(entry, 'The keyboard opens',
+            () => openKeyboard(entry, message.args && typeof message.args === 'object' ? message.args : {})));
         // Rows for the open keyboard's latest text, when the view opened it with suggestions.
         if (message.name === 'keyboard.suggest' && granted(entry, 'keyboard'))
           return reply(showSuggestions(entry, message.args && typeof message.args === 'object' ? message.args : {}));

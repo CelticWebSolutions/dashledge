@@ -166,8 +166,51 @@ test('the install sheet names the images capability', () => {
 
 test('the settings gear opens the placement editor', async () => {
   const {entry, posted} = frameFor({permissions: ['settings'], schema, openSettings: async () => ({metric: 'cpu'})});
+  entry.frame.__lastTouch = Date.now();
   const reply = await command(entry, posted, 'settings.open');
   assert.deepEqual(reply.value, {metric: 'cpu'});
+});
+
+test('settings open one at a time, and only after a tap that hasn’t opened one yet', async () => {
+  let opened = 0, close;
+  const {entry, posted} = frameFor({permissions: ['settings'], schema,
+    openSettings: () => { opened++; return new Promise(resolve => { close = resolve; }); }});
+  // A view that opens settings by itself, in a loop, gets nothing.
+  for (let i = 0; i < 5; i++) assert.match((await command(entry, posted, 'settings.open')).error, /only after a tap/);
+  assert.equal(opened, 0);
+
+  entry.frame.__lastTouch = Date.now();
+  const first = handleMessage(entry, {dashledge: 1, type: 'command', id: 1, name: 'settings.open'});
+  assert.equal(opened, 1);
+  assert.match((await command(entry, posted, 'settings.open')).error, /one at a time/, 'no second sheet over the first');
+  close({metric: 'cpu'});
+  await first;
+  // The same tap can't reopen it as it closes.
+  assert.match((await command(entry, posted, 'settings.open')).error, /only after a tap/);
+  assert.equal(opened, 1);
+  // A tap long past doesn't count either.
+  entry.frame.__lastTouch = Date.now() - 5000;
+  assert.match((await command(entry, posted, 'settings.open')).error, /only after a tap/);
+
+  // In the preview, a click gives the frame focus: that opens one sheet, and focus coming
+  // back as it closes doesn't open another until focus leaves the frame and returns.
+  // `onScreen` reads `hidden`; `focused` reads `activeElement`.
+  const previous = globalThis.document;
+  globalThis.document = {hidden: false, activeElement: entry.frame};
+  try {
+    const clicked = handleMessage(entry, {dashledge: 1, type: 'command', id: 2, name: 'settings.open'});
+    assert.equal(opened, 2);
+    close({});
+    await clicked;
+    assert.match((await command(entry, posted, 'settings.open')).error, /only after a tap/);
+    entry.frame.dispatchEvent(new Event('blur'));
+    const again = handleMessage(entry, {dashledge: 1, type: 'command', id: 3, name: 'settings.open'});
+    assert.equal(opened, 3);
+    close({});
+    await again;
+  } finally {
+    globalThis.document = previous;
+  }
 });
 
 test('Mac metrics carry only the documented fields', async () => {
@@ -262,6 +305,10 @@ test('Reminders reach only views that declare them, with checked arguments', asy
       'Reminders changes only its alerts and mute; voice, volume and quiet hours are Settings’');
     await command(entry, posted, 'reminders.voice.test');
     assert.deepEqual(calls.at(-1), ['voice_test', {patch: null}]);
+    const before = calls.length;
+    assert.match((await command(entry, posted, 'reminders.voice.settings')).error, /only after a tap/);
+    assert.equal(calls.length, before, 'Settings never opens without a tap in the widget');
+    entry.frame.__lastTouch = Date.now();
     await command(entry, posted, 'reminders.voice.settings');
     assert.deepEqual(calls.at(-1), ['open_settings', {}]);
     assert.equal(JSON.parse(localStorage.getItem('edge.settings.route')).tab, 'Voice', 'Settings opens at Voice');
