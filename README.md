@@ -7,7 +7,7 @@
 1. Open the [releases page](https://github.com/dgruhin-hrizn/dashledge/releases/latest) for the latest build. For a Dashledge ZIP, expand it and move **Dashledge.app** to **Applications**. Quit an existing copy of Dashledge or its predecessor, Edge Workbench, before launching the new version.
 2. Open **Settings → Pages & layouts**, add a page, and choose **Add widget**. Give one widget the whole screen or split the page into sections. The page shows live as you edit it, and **Show Window Preview** opens it in a floating window.
 3. In **Display & touch**, turn **Show on the Edge** on. If Dashledge picks another screen, choose the EDGE under **Display**. Enable direct touch and grant Input Monitoring if macOS asks. **Test touch** shows a circle on the Edge and reports where your tap landed. Turn **Show on the Edge** off to release the panel. The window preview keeps working either way.
-4. Swipe left or right to change pages. Over a carousel, start at either bezel. Tap the middle of the left edge or press **Option-P** for the page picker. It marks pages with tiles that need a fix, and **Edit this page on Mac** opens that page in Settings.
+4. Swipe left or right to change pages. Over a carousel, start at either bezel. Swipe up from the bottom middle, tap the middle of the left edge or press **Option-P** for the page selector. It marks pages with tiles that need a fix, and **Edit on Mac** opens the current page in Settings.
 
 The menu-bar icon reopens Settings. It opens on **Overview**, which lists anything that needs you, such as a widget without a connection, a permission that’s off in macOS or an update waiting for approval. Each item has the button that fixes it. You can also run the dashboard in a resizable window using **Show Window Preview**.
 
