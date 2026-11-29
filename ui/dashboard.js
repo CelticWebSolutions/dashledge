@@ -8,6 +8,7 @@ import {renderAppleMusic} from './apple-music.js';
 import {renderSpotify} from './spotify.js';
 import {mountDmd} from './rundmd/player.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
+import {renderPageCards,cardKeys} from './page-switcher.js';
 import {general,loadGeneral,onGeneral} from './general.js';
 import {instrumentKinds,renderInstrument} from './instruments.js';
 import {mountOriginal,mountPackage,widgetSources} from './original-widgets.js';
@@ -18,6 +19,7 @@ import {syncInstalled} from './widget-catalog.js';
 import {blurFrames,deliverMetrics} from './package-bridge.js';
 import {editPackageSettings,settingValues} from './package-settings.js';
 import {applyTileColors,readPreview,PREVIEW_KEY} from './placement-colors.js';
+import {openSettingsAt} from './settings-route.js';
 const $=s=>document.querySelector(s);
 await loadPackages();
 let config=ensure();
@@ -135,6 +137,7 @@ function renderTile(t){
   if(custom?.disabled){
     const note=el('div','package-disabled');
     note.append(el('strong','',title+' is turned off'),el('p','','The Marketplace pulled this version: '+custom.disabled+' Update or remove it in Settings › Marketplace.'));
+    note.append(button('Open in Marketplace',()=>openSettingsAt({tab:'Marketplace',widget:kind}).catch(e=>{note.querySelector('p').textContent=String(e)})));
     box.replaceChildren(note);return;
   }
   // A widget alone on its page renders at the display's real size if its manifest asks.
@@ -163,7 +166,7 @@ function renderTile(t){
       mount();
     }),'add-widget')];
   }
-  else {const src=config.sources.find(x=>x.id===s.source);nodes=src?remote(t,src,custom):[sub('Add a connection in Widget Studio'),button('Settings',()=>invoke('open_settings'))]}
+  else {const src=config.sources.find(x=>x.id===s.source);nodes=src?remote(t,src,custom):[sub('Connect '+title+' to show it here.'),button('Connect '+title,()=>openSettingsAt({widget:kind,slot:s.id,connect:true}))]}
   if(instrumentKinds.includes(kind)){
     nodes.forEach((node,i)=>{
       const current=box.children[i];
@@ -235,11 +238,28 @@ function mount(){
     if(p.id===page.id){view.grid.hidden=false;tiles=view.tiles;tiles.forEach(renderTile)}
     else if(!view.grid.hidden){conceal(view.grid);view.grid.hidden=true}
   }
+  if($('#picker')?.open)renderPages();
   const usedFeeds=new Set([...mountedPages.values()].flatMap(v=>v.tiles.map(t=>t.feed)));
   for(const key of feeds.keys())if(!usedFeeds.has(key))feeds.delete(key);
 }
 function switchPage(next){activate(next);mount();if($('#picker').open)$('#picker').close()}
-function openPages(){if($('#picker').open)return;conceal(mountedPages.get(page.id)?.grid);const l=$('#page-list');l.replaceChildren(...config.pages.map(p=>button(p.name,()=>switchPage(p),page.id===p.id?'selected':'')));$('#picker').showModal()};
+// The page selector: one card per page, fitted to the screen.
+let stopFitting=null;
+function renderPages(){
+  stopFitting?.();
+  $('#page-count').textContent=config.pages.length===1?'1 page':config.pages.length+' pages';
+  stopFitting=renderPageCards($('#page-list'),{config,currentId:page.id,vertical:prefs.vertical,choose:switchPage});
+}
+function openPages(){
+  if($('#picker').open)return;
+  conceal(mountedPages.get(page.id)?.grid);
+  // Open first so the grid is fitted to the space it really has.
+  $('#picker').showModal();renderPages();
+  const selected=$('#page-list .page-card.selected');
+  selected?.focus({preventScroll:true});selected?.scrollIntoView({block:'nearest'});
+}
+$('#picker').addEventListener('close',()=>{stopFitting?.();stopFitting=null});
+cardKeys($('#page-list'));
 $('#add-page').onclick=()=>{const latest=state();const added=appendPage(latest);save(latest);switchPage(added)};
 $('#widget-pages').onclick=openPages;
 $('#picker-settings').onclick=()=>invoke('open_settings');

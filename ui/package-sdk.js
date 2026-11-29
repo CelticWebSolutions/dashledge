@@ -7,6 +7,7 @@
 //   reply   the answer to window.Dashledge.command()
 //   metrics this Mac's readings, for views that declare mac.metrics
 //   refresh Check now in the placement's settings, for views that declare settings.choices
+//   keyboard what's typed on a keyboard opened with suggest(), for the view's rows
 // `window.Zurface` is the same object, for views written against that API.
 (() => {
   const host = window.parent;
@@ -198,7 +199,33 @@
     stop: () => api.command('speech.stop'),
   };
   // keyboard: the shared touch keyboard. Resolves with the text, or null when closed.
-  api.keyboard = {open: (options = {}) => api.command('keyboard.open', options)};
+  // With `suggest(text)`, Dashledge asks the view for rows while the user types and shows
+  // them beside the keys; the call then resolves with {text, id}: the tapped row's id, or
+  // null when the action key or Enter submitted. `suggestions` says this host can.
+  let suggester = null;
+  api.keyboard = {
+    suggestions: true,
+    async open(options = {}) {
+      const {suggest, ...rest} = options && typeof options === 'object' ? options : {};
+      if (typeof suggest !== 'function') return api.command('keyboard.open', rest);
+      suggester = suggest;
+      try { return await api.command('keyboard.open', {...rest, suggest: true}); }
+      finally { if (suggester === suggest) suggester = null; }
+    },
+  };
+  async function keyboardInput(m) {
+    const suggest = suggester;
+    if (!suggest || m.event !== 'input') return;
+    let answer;
+    try { answer = await suggest(String(m.text ?? '')); }
+    catch (error) { console.warn('Dashledge: keyboard suggest', error?.message || error); answer = []; }
+    if (suggester !== suggest) return;
+    const list = Array.isArray(answer) ? answer : Array.isArray(answer?.items) ? answer.items : [];
+    const items = list.slice(0, 10).map(item => ({id: typeof item?.id === 'number' ? item.id : String(item?.id ?? ''),
+      title: String(item?.title ?? ''), detail: String(item?.detail ?? '')}));
+    const note = Array.isArray(answer) ? '' : String(answer?.note ?? '');
+    api.command('keyboard.suggest', {seq: m.seq, items, note}).catch(() => {});
+  }
   // mac.metrics: this Mac's CPU, GPU, memory and network readings, about once a second.
   function emitMetrics(next) {
     metrics = next;
@@ -341,6 +368,9 @@
     if (g.page && Math.abs(dx) >= threshold && Math.abs(dx) >= Math.abs(e.clientY - g.y) * 1.4) {
       suppressClick = true;
       send({type: 'swipe', step: dx < 0 ? 1 : -1});
+    } else if (g.axis === 'y' && !g.blocked && e.clientY < g.y) {
+      // An upward drag may start on the display's home strip; the host knows where this frame sits.
+      send({type: 'lift', from: [g.x, g.y], to: [e.clientX, e.clientY]});
     }
   }, true);
   document.addEventListener('pointercancel', e => { if (e.isTrusted) browser = null; }, true);
@@ -370,6 +400,8 @@
       for (const callback of refreshListeners) callback();
     } else if (message.type === 'stream') {
       streamMessage(message);
+    } else if (message.type === 'keyboard') {
+      keyboardInput(message);
     } else if (message.type === 'blur') {
       window.dispatchEvent(new Event('blur'));
     } else if (message.type === 'reply') {

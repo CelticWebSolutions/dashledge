@@ -58,7 +58,7 @@ test('settings reach the view in its state and update live', async () => {
 
 test('undeclared capabilities are refused', async () => {
   const {entry, posted} = frameFor({permissions: [], schema, openSettings: async () => ({})});
-  for (const name of ['settings.open', 'keyboard.open', 'mac.metrics', 'mac.subscribe'])
+  for (const name of ['settings.open', 'keyboard.open', 'keyboard.suggest', 'mac.metrics', 'mac.subscribe'])
     assert.equal((await command(entry, posted, name, {})).error, 'Unknown widget command', name);
   const declared = frameFor({permissions: ['settings']});
   assert.equal((await command(declared.entry, declared.posted, 'settings.open')).error, 'Unknown widget command',
@@ -264,6 +264,7 @@ test('Reminders reach only views that declare them, with checked arguments', asy
     assert.deepEqual(calls.at(-1), ['voice_test', {patch: null}]);
     await command(entry, posted, 'reminders.voice.settings');
     assert.deepEqual(calls.at(-1), ['open_settings', {}]);
+    assert.equal(JSON.parse(localStorage.getItem('edge.settings.route')).tab, 'Voice', 'Settings opens at Voice');
   } finally {
     window.__TAURI__.core.invoke = original;
   }
