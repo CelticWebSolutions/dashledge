@@ -15,6 +15,8 @@ extern "C" {
 pub fn privacy_pane(name: &str) -> Option<&'static str> {
     match name {
         "inputMonitoring" => Some("Privacy_ListenEvent"),
+        // Accessibility; macOS 27 calls this list Device Control and Data Access.
+        "dockControl" => Some("Privacy_Accessibility"),
         "photos" => Some("Privacy_Photos"),
         "calendars" => Some("Privacy_Calendars"),
         "reminders" => Some("Privacy_Reminders"),
@@ -52,6 +54,8 @@ pub async fn mac_access(window: tauri::WebviewWindow) -> Result<Value, String> {
     let touch = crate::touch::status();
     answer["inputMonitoring"] = json!(input_monitoring(&touch));
     answer["touch"] = serde_json::to_value(&touch).map_err(|e| e.to_string())?;
+    answer["dockControl"] = json!(crate::dock_lock::access());
+    answer["dockControlName"] = json!(crate::dock_lock::permission_name());
     Ok(answer)
 }
 
@@ -76,6 +80,7 @@ mod tests {
         assert_eq!(privacy_pane("photos"), Some("Privacy_Photos"));
         assert_eq!(privacy_pane("inputMonitoring"), Some("Privacy_ListenEvent"));
         assert_eq!(privacy_pane("automation"), Some("Privacy_Automation"));
+        assert_eq!(privacy_pane("dockControl"), Some("Privacy_Accessibility"));
         for name in ["", "Privacy_Photos", "fullDisk", "photos&x", "../"] {
             assert_eq!(privacy_pane(name), None, "{name}");
         }

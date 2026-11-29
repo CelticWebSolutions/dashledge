@@ -15,6 +15,7 @@
 
 mod access;
 mod connections;
+mod dock_lock;
 mod rundmd;
 mod instruments;
 mod spotify_queue;
@@ -160,7 +161,8 @@ fn display_info(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
         "connected": rect.is_some(),
         "size": rect.map(|r| format!("{} × {}", r.w, r.h)),
         "displays": touch::monitors(),
-        "touch": touch::status()
+        "touch": touch::status(),
+        "dockLock": dock_lock::info()
     }))
 }
 
@@ -190,6 +192,22 @@ fn set_edge_output(
     Ok(())
 }
 
+/// Follows the "Keep the Dock off the Edge" setting. `ask` is true only when the
+/// user has just turned it on, which is the one time macOS is asked for permission.
+pub fn sync_dock_lock(ask:bool){
+    dock_lock::set_enabled(general::general_settings().dock_lock,ask);
+}
+/// Opens the System Settings panes the Dock lock's fixes point to.
+#[tauri::command]
+fn open_system_pane(window:WebviewWindow,pane:String)->Result<(),String>{
+    package_store::settings_only(&window)?;
+    let url=match pane.as_str(){
+        "displays"=>"x-apple.systempreferences:com.apple.Displays-Settings.extension",
+        "desktopDock"=>"x-apple.systempreferences:com.apple.Desktop-Settings.extension",
+        _=>return Err("Unknown System Settings pane".into()),
+    };
+    std::process::Command::new("/usr/bin/open").arg(url).status().map_err(|e|e.to_string()).map(|_|())
+}
 pub fn sync_touch(app:&tauri::AppHandle){
     touch::enable(output_file(app).is_ok_and(|p|p.exists()) && general::general_settings().direct_touch);
 }
@@ -345,6 +363,7 @@ pub fn run() {
             open_settings,
             display_info,
             set_edge_output,
+            open_system_pane,
         ])
         .setup(|app| {
             let _ = APP.set(app.handle().clone());
@@ -368,6 +387,8 @@ pub fn run() {
             updater::start();
 
             sync_touch(app.handle());
+            sync_dock_lock(false);
+            dock_lock::start();
             // Touches go straight into the page. The mouse never moves.
             let handle = app.handle().clone();
             touch::start(move |ev| {
