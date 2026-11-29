@@ -21,6 +21,7 @@ import {blurFrames,deliverMetrics} from './package-bridge.js';
 import {editPackageSettings,settingValues} from './package-settings.js';
 import {applyTileColors,readPreview,PREVIEW_KEY} from './placement-colors.js';
 import {openSettingsAt} from './settings-route.js';
+import {TOUCH_TEST_KEY,TOUCH_RESULT_KEY,readRequest,placeTarget,judge} from './touch-test.js';
 const $=s=>document.querySelector(s);
 await loadPackages();
 let config=ensure();
@@ -279,6 +280,31 @@ window.addEventListener('edgepageswipe',({detail:step})=>{
 });
 window.addEventListener('edgepagepicker',openPages);
 window.addEventListener('storage',e=>{if(['edge-workbench.layout.v1','edge.current'].includes(e.key))mount()});
+// Touch test from Settings › Display & touch: only the Edge shows it, not the preview
+// window or the Pages & layouts stage. The first tap is judged and reported back.
+const onEdge=()=>{try{return window.parent!==window&&window.parent.document.body.classList.contains('edge-output')}catch{return false}};
+function touchTest(request){
+  if(!onEdge()||document.querySelector('.touch-test'))return;
+  const layer=el('div','touch-test'),circle=el('div','touch-target');
+  layer.setAttribute('role','dialog');layer.setAttribute('aria-label','Touch test');
+  const target=placeTarget(innerWidth,innerHeight);
+  Object.assign(circle.style,{left:target.x-target.r+'px',top:target.y-target.r+'px',width:2*target.r+'px',height:2*target.r+'px'});
+  layer.append(el('p','touch-test-label','Touch test · Tap the circle'),circle);document.body.append(layer);
+  let timer=0;
+  const finish=result=>{
+    clearTimeout(timer);
+    localStorage.setItem(TOUCH_RESULT_KEY,JSON.stringify({id:request.id,...result}));
+    setTimeout(()=>layer.remove(),result.cancelled?0:900);
+  };
+  timer=setTimeout(()=>finish({cancelled:true}),20000);
+  layer.addEventListener('pointerdown',e=>{
+    e.preventDefault();e.stopPropagation();
+    const result=judge(target,{x:e.clientX,y:e.clientY},devicePixelRatio||1);
+    const mark=el('i','touch-mark');Object.assign(mark.style,{left:e.clientX+'px',top:e.clientY+'px'});
+    layer.classList.add(result.onTarget?'hit':'miss');layer.append(mark);finish(result);
+  },{once:true});
+}
+window.addEventListener('storage',e=>{if(e.key===TOUCH_TEST_KEY){const request=readRequest(e.newValue);if(request)touchTest(request)}});
 function applyPreferences(settings){
   prefs=settings;
   document.body.style.setProperty('--primary',prefs.primary);

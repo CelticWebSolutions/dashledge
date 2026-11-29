@@ -87,3 +87,11 @@
   @keyframes page-switcher-in{from{opacity:0;transform:translateY(5%)}}
 }
 @media(prefers-reduced-motion:reduce){#picker .page-card{transition:none}#picker .page-card.edge-pressed,#picker .page-card:active{transform:none}}
+
+/* Touch test from Settings › Display & touch (ui/touch-test.js). */
+.touch-test{position:fixed;inset:0;z-index:2147483000;background:#0b0e10ee;touch-action:none}
+.touch-test-label{position:absolute;top:1.2em;left:0;right:0;margin:0;text-align:center;font-weight:600;color:var(--sub,#a7afac)}
+.touch-target{position:absolute;border-radius:50%;border:3px solid var(--highlight,#c4eb9e);box-shadow:0 0 0 .5em #c4eb9e22}
+.touch-test.hit .touch-target{background:#c4eb9e44}.touch-test.miss .touch-target{border-color:#ff9f8f}
+.touch-mark{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#fff}
+@media(prefers-reduced-motion:no-preference){.touch-target{animation:touch-pulse 1.4s ease-in-out infinite}@keyframes touch-pulse{50%{box-shadow:0 0 0 1em #c4eb9e11}}}
