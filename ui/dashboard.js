@@ -8,6 +8,7 @@ import {renderAppleMusic} from './apple-music.js';
 import {renderSpotify} from './spotify.js';
 import {mountDmd} from './rundmd/player.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
+import {renderPageCards,cardKeys} from './page-switcher.js';
 import {general,loadGeneral,onGeneral} from './general.js';
 import {instrumentKinds,renderInstrument} from './instruments.js';
 import {mountOriginal,mountPackage,widgetSources} from './original-widgets.js';
@@ -235,11 +236,28 @@ function mount(){
     if(p.id===page.id){view.grid.hidden=false;tiles=view.tiles;tiles.forEach(renderTile)}
     else if(!view.grid.hidden){conceal(view.grid);view.grid.hidden=true}
   }
+  if($('#picker')?.open)renderPages();
   const usedFeeds=new Set([...mountedPages.values()].flatMap(v=>v.tiles.map(t=>t.feed)));
   for(const key of feeds.keys())if(!usedFeeds.has(key))feeds.delete(key);
 }
 function switchPage(next){activate(next);mount();if($('#picker').open)$('#picker').close()}
-function openPages(){if($('#picker').open)return;conceal(mountedPages.get(page.id)?.grid);const l=$('#page-list');l.replaceChildren(...config.pages.map(p=>button(p.name,()=>switchPage(p),page.id===p.id?'selected':'')));$('#picker').showModal()};
+// The page selector: one card per page, fitted to the screen.
+let stopFitting=null;
+function renderPages(){
+  stopFitting?.();
+  $('#page-count').textContent=config.pages.length===1?'1 page':config.pages.length+' pages';
+  stopFitting=renderPageCards($('#page-list'),{config,currentId:page.id,vertical:prefs.vertical,choose:switchPage});
+}
+function openPages(){
+  if($('#picker').open)return;
+  conceal(mountedPages.get(page.id)?.grid);
+  // Open first so the grid is fitted to the space it really has.
+  $('#picker').showModal();renderPages();
+  const selected=$('#page-list .page-card.selected');
+  selected?.focus({preventScroll:true});selected?.scrollIntoView({block:'nearest'});
+}
+$('#picker').addEventListener('close',()=>{stopFitting?.();stopFitting=null});
+cardKeys($('#page-list'));
 $('#add-page').onclick=()=>{const latest=state();const added=appendPage(latest);save(latest);switchPage(added)};
 $('#widget-pages').onclick=openPages;
 $('#picker-settings').onclick=()=>invoke('open_settings');

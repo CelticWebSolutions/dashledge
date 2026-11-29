@@ -312,7 +312,7 @@ The XENEON EDGE is a 2560 × 720 touch display at arm's length. Widgets that fee
 - **Make every state actionable.** Show loading, empty and failure differently. Say what's wrong ("Radarr unavailable · HTTP 401") and keep the last good data on screen with its age.
 - **Preserve the source's identity.** Use posters, avatars and service colors, and reserve the artwork's space when it's missing.
 - **Follow the user's colors:** set `"view": {"theme": true}` and use `var(--text)` and `var(--accent)`, or `state.theme`. Each placement can then have its own colors.
-- **Touch just works.** Use ordinary buttons, links and scrolling containers. Dashledge replays touches from the Edge as pointer events, and a sideways swipe turns the page unless something under the finger scrolls sideways. Mark range sliders with `data-edge-range`.
+- **Touch just works.** Use ordinary buttons, links and scrolling containers. Dashledge replays touches from the Edge as pointer events, and a sideways swipe turns the page unless something under the finger scrolls sideways. A swipe up from the bottom middle of the display opens the page selector, so don't put drag controls in that strip. Mark range sliders with `data-edge-range`.
 - **For text entry, ask for the `keyboard` permission** and call `Dashledge.keyboard.open()`. It opens the shared touch keyboard, which also accepts typing.
 - **Per-placement options** go in `settings` with the `settings` permission. Users edit them in Pages & layouts or from your own gear button with `Dashledge.settings.open()`.
 

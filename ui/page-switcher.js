@@ -1,0 +1,89 @@
+// The full-screen page selector. A swipe up from the bottom middle of the display,
+// a tap on the left edge, Alt+P or a package's `pagepicker` message all open it.
+// Every page is a card with its number, name and a map of its layout, sized so the
+// whole set fits on one screen when it can.
+import {el} from './common.js';
+import {regions} from './model.js';
+import {widgetInfo} from './widget-catalog.js';
+
+// Choose columns and rows for `count` cards in a width × height area. The winner gives
+// each card the largest area at the target aspect ratio without dropping below the
+// minimum size. When even the minimum doesn't fit, rows keep the minimum height and
+// the grid scrolls.
+export function fitGrid(count,width,height,{gap=12,aspect=2.2,minWidth=180,minHeight=96}={}){
+  count=Math.max(1,count|0);
+  let best=null;
+  for(let columns=1;columns<=count;columns++){
+    const rows=Math.ceil(count/columns);
+    const w=(width-gap*(columns-1))/columns,h=(height-gap*(rows-1))/rows;
+    if(w<minWidth||h<minHeight)continue;
+    const card=Math.min(w,h*aspect),score=Math.round(card*card/aspect);
+    const empty=columns*rows-count;
+    if(!best||score>best.score||score===best.score&&empty<best.empty)best={columns,rows,score,empty};
+  }
+  if(best)return {columns:best.columns,rows:best.rows,scroll:false,rowHeight:null};
+  const columns=Math.max(1,Math.min(count,Math.floor((width+gap)/(Math.max(minWidth,minHeight*aspect)+gap))));
+  return {columns,rows:Math.ceil(count/columns),scroll:true,rowHeight:minHeight};
+}
+
+// A schematic of the page: each section at its place, with its widget's icon.
+function layoutMap(config,page,vertical){
+  const map=el('span','page-card-map');
+  map.style.setProperty('--ratio',vertical?String(540/1920):String(1920/540));
+  const boxes=regions(page);
+  page.slots.forEach((slot,i)=>{
+    const r=boxes[i];if(!r)return;
+    const [x,y,w,h]=vertical?[r.y,r.x,r.h,r.w]:[r.x,r.y,r.w,r.h];
+    const cell=el('i',slot.kind==='empty'?'empty':'');
+    Object.assign(cell.style,{left:x*100+'%',top:y*100+'%',width:w*100+'%',height:h*100+'%'});
+    const icon=slot.kind!=='empty'&&widgetInfo(config,slot.kind)?.icon;
+    if(icon){const img=el('img');img.src=icon;img.alt='';img.decoding='async';cell.append(img)}
+    map.append(cell);
+  });
+  return map;
+}
+
+function card(config,page,index,currentId,vertical,choose){
+  const b=el('button','page-card'+(page.id===currentId?' selected':''));
+  b.type='button';b.dataset.page=page.id;
+  b.setAttribute('aria-label','Page '+(index+1)+': '+page.name+(page.id===currentId?', current page':''));
+  if(page.id===currentId)b.setAttribute('aria-current','page');
+  const thumb=el('span','page-card-thumb');thumb.append(layoutMap(config,page,vertical));
+  const meta=el('span','page-card-meta');
+  meta.append(el('span','page-card-number',String(index+1)),el('span','page-card-name',page.name));
+  b.append(thumb,meta);
+  b.onclick=()=>choose(page);
+  return b;
+}
+
+// Fill `list` with one card per page and keep the grid fitted while it's shown.
+// Returns a function that stops the fitting.
+export function renderPageCards(list,{config,currentId,vertical,choose}){
+  list.replaceChildren(...config.pages.map((p,i)=>card(config,p,i,currentId,vertical,choose)));
+  list.dataset.count=String(config.pages.length);
+  function fit(){
+    const em=parseFloat(getComputedStyle(list).fontSize)||16;
+    const grid=fitGrid(config.pages.length,list.clientWidth,list.clientHeight,{
+      gap:em*.6,aspect:vertical?1.3:2.2,minWidth:em*7.5,minHeight:em*4.2});
+    list.style.gridTemplateColumns='repeat('+grid.columns+',minmax(0,1fr))';
+    list.style.gridAutoRows=grid.scroll?grid.rowHeight+'px':'minmax(0,1fr)';
+    list.style.gridTemplateRows=grid.scroll?'':'repeat('+grid.rows+',minmax(0,1fr))';
+    list.classList.toggle('scrolls',grid.scroll);
+    list.dataset.columns=String(grid.columns);
+  }
+  const observer=new ResizeObserver(fit);observer.observe(list);fit();
+  return ()=>observer.disconnect();
+}
+
+// Arrow keys move between cards in the grid.
+export function cardKeys(list){
+  list.addEventListener('keydown',e=>{
+    const cards=[...list.querySelectorAll('.page-card')],i=cards.indexOf(document.activeElement);
+    if(i<0)return;
+    const columns=Number(list.dataset.columns)||1;
+    const step={ArrowRight:1,ArrowLeft:-1,ArrowDown:columns,ArrowUp:-columns,Home:-i,End:cards.length-1-i}[e.key];
+    if(step===undefined)return;
+    e.preventDefault();
+    cards[Math.max(0,Math.min(cards.length-1,i+step))].focus();
+  });
+}

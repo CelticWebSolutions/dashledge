@@ -282,6 +282,18 @@ export async function handleMessage(entry, message) {
     case 'pagepicker':
       window.dispatchEvent(new CustomEvent('edgepagepicker'));
       return;
+    case 'lift': {
+      // A mouse drag inside the view, in its coordinates. Map it to the dashboard's.
+      const points = [message.from, message.to];
+      if (!points.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) return;
+      const frame = entry.frame, rect = frame.getBoundingClientRect();
+      if (!rect.width || !rect.height || !frame.offsetWidth || !frame.offsetHeight) return;
+      const [[x0, y0], [x1, y1]] = points.map(([x, y]) => [
+        rect.left + (x + frame.clientLeft) * rect.width / frame.offsetWidth,
+        rect.top + (y + frame.clientTop) * rect.height / frame.offsetHeight]);
+      window.__edgeLift?.(x0, y0, x1, y1);
+      return;
+    }
     case 'focus-window':
       invoke('focus_window').catch(() => {});
       return;
