@@ -261,7 +261,7 @@ The Marketplace distributes reviewed plugins from the registry repository [dgruh
 - **Pulled.**
 
 **Updates and pulled versions.** `marketplace::check` runs a minute after launch, then every 24 hours, and from **Check for updates**.
-- **Pulled versions:** it writes `<packages>/.disabled.json` for installed versions the catalog revokes. `package_store::lookup` hides those, so their views, connectors, polls, images and streams stop; `lookup_any` still lists them with `disabled`. An entry names a version, so installing any other version lifts it.
+- **Pulled versions:** it writes `<packages>/.disabled.json` for installed versions the catalog revokes. A plugin with every version pulled is retired: the Marketplace tab lists it only on a Mac that has it installed (`marketplace::view`). The registry can't drop a published listing, so this is how a plugin leaves the Marketplace, for example when it moves to a new ID. `package_store::lookup` hides those, so their views, connectors, polls, images and streams stop; `lookup_any` still lists them with `disabled`. An entry names a version, so installing any other version lifts it.
 - **Updates:** for each Marketplace package with a newer version this app can run, it compares the catalog's grants with the installed manifest's. With nothing new and automatic updates on, it installs. Otherwise the Marketplace tab lists the update as needing approval.
 - **The layout:** `syncInstalled` in `ui/widget-catalog.js` brings `config.plugins` entries in line on the next load.
 

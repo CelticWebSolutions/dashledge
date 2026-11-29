@@ -323,15 +323,20 @@ fn newer(next: &str, current: &str) -> bool {
 }
 
 /// The catalog as the Marketplace tab shows it: each plugin with what this Mac has,
-/// the update it can take and the grants that update would add.
+/// the update it can take and the grants that update would add. A plugin whose every
+/// version is pulled is retired: it shows only on a Mac that still has it, to explain why.
 pub fn view(catalog: &Catalog, record: &Record, installed: impl Fn(&str) -> Option<Here>) -> Value {
     let expired = catalog.expired(now());
     let plugins: Vec<Value> = catalog
         .plugins
         .iter()
-        .map(|plugin| {
-            let available = newest_for_this_app(catalog, plugin);
+        .filter_map(|plugin| {
             let here = installed(&plugin.id);
+            let retired = plugin.versions.iter().all(|v| catalog.revoked(&plugin.id, &v.version).is_some());
+            if retired && here.is_none() {
+                return None;
+            }
+            let available = newest_for_this_app(catalog, plugin);
             let from_marketplace = here.as_ref().is_some_and(|h| {
                 h.origin == "installed" && record.installed.get(&plugin.id).is_some_and(|i| i.version == h.version)
             });
@@ -343,7 +348,7 @@ pub fn view(catalog: &Catalog, record: &Record, installed: impl Fn(&str) -> Opti
                 }
                 _ => (None, Vec::new()),
             };
-            json!({
+            Some(json!({
                 "id": plugin.id, "publisher": plugin.publisher, "title": plugin.title, "summary": plugin.summary,
                 "category": plugin.category, "homepage": plugin.homepage, "license": plugin.license,
                 "icon": plugin.icon.path, "screenshots": plugin.screenshots.iter().map(|s| &s.path).collect::<Vec<_>>(),
@@ -351,7 +356,7 @@ pub fn view(catalog: &Catalog, record: &Record, installed: impl Fn(&str) -> Opti
                 "installed": here.as_ref().map(|h| &h.version),
                 "origin": here.as_ref().map(|h| if from_marketplace { "marketplace" } else { h.origin.as_str() }),
                 "update": update, "updateAdds": adds, "pulled": pulled,
-            })
+            }))
         })
         .collect();
     json!({"sequence": catalog.sequence, "expired": expired, "autoUpdate": record.auto_update, "plugins": plugins})
@@ -725,6 +730,8 @@ pub mod tests {
         let shown = view(&catalog, &load(dir.path()), |_| Some(Here { origin: "installed".into(), version: "1.0.0".into(), grants: BTreeSet::new() }));
         assert_eq!(shown["plugins"][0]["pulled"], "Leaks keys.");
         assert!(shown["plugins"][0]["available"].is_null());
+        // Every version pulled: a Mac without it no longer sees the plugin at all.
+        assert_eq!(view(&catalog, &load(dir.path()), |_| None)["plugins"], json!([]));
 
         // An attacker replays the older, still validly signed catalog.
         let bytes = serde_json::to_vec(&first).unwrap();
