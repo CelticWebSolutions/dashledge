@@ -1,0 +1,18 @@
+#!/bin/sh
+# The full suite, JavaScript and Rust, before Rust changes leave this Mac. A push of
+# only JavaScript, docs or widgets already ran its tests at each commit.
+set -e
+zero=0000000000000000000000000000000000000000
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue
+  if [ "$remote_sha" = "$zero" ]; then
+    range="$(git merge-base origin/main "$local_sha" 2>/dev/null || echo "$local_sha~1")..$local_sha"
+  else
+    range="$remote_sha..$local_sha"
+  fi
+  if git diff --name-only "$range" 2>/dev/null | grep -q '^src-tauri/'; then
+    echo "pre-push: Rust changed in $range; running npm test." >&2
+    npm test
+    exit 0
+  fi
+done

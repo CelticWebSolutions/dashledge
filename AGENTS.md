@@ -75,6 +75,60 @@ Every plugin this project builds is **first-party**: Dashledge's own, built in [
 - Views name a server with `Dashledge.displayName()`: the connection name the user typed, else what the server reports at `displayName.serverField`, else the address’s host. Never hardcode a server or host name in a view or collector.
 - A new capability needs a `Permission` in the manifest, a line in the install sheet (`ui/package-manifest.js`), a gated command in the bridge, an SDK entry, declarations in `widgets/example/dashledge.d.ts`, and a section in `widgets/example/README.md`. `tests/package-dev-tools.test.mjs` checks that the declarations match the SDK.
 
+## Rules for widgets, plugins and the host
+
+These rules come from security reviews of Dashledge. A plugin is untrusted code: assume its author wants the user's credential, files or attention, and check each change against that. `scripts/check-rules.mjs` enforces the rules marked with a rule ID, on the lines a change adds or removes. The rest are for the author and the reviewer.
+
+### Credentials and requests
+
+- **Every byte a package gets back from a request that carries the credential is scrubbed.** That covers text, binary bodies, headers, WebSocket frames and image bytes. Use `scrub` for text and `Masker` for bytes. A new reply path adds masking and a test that an echo comes back masked.
+- **Rust owns the request's framing.** Package-set headers go through `forbidden_header`. Grow that list; don't shrink it. Content codings, ranges and connection headers stay Rust's, so a reply can't arrive compressed or split past the scrubber. Removing a guard needs a stated reason (`guard-removed`).
+- **Values that fill a path refuse path steps.** Route placeholders, image segments and stream params refuse `.`, `..`, `/`, `\` and `%` escapes of them. Use `fill` and `image_segment`; don't hand-roll a URL from view input.
+- **Redirects stay refused and TLS stays on** (`tls-off`). A self-signed server is trusted through its connection's saved CA, for that origin only. Errors are fixed text, never a URL that may carry a key.
+- **Everything a package can start has a limit:** bytes per reply, requests in flight, open sockets, queued work and time. A close that races an open must win, and stopping a package stops everything it started. Queues a package or server can feed are bounded (`unbounded-queue`).
+- **Native objects are released on every path.** Anything from an IOKit or Core Foundation `Create` or `Copy` call is released, including in loops that only count devices.
+
+### Package frames and the bridge
+
+- **Frames are `sandbox="allow-scripts"` only** (`same-origin-frame`), and the host never reaches into one.
+- **Every bridge message is checked twice:** `event.source` must be a registered frame, and the manifest must declare the permission.
+- **A view changes only its own page.** Anything that changes what the Edge or the Mac shows needs the frame on screen (`onScreen`): turning pages, opening the page selector or a sheet, focusing the window, speaking. Anything that interrupts the user also needs a user action in that frame (`touchedRecently` or `focused`). A view has at most one sheet open at a time.
+- **Every new message type or capability gets a test that it is refused when it should be** (`bridge-tests`).
+- **HTML goes in as text or built nodes** (`html-sink`). Markup from a server, a package or the user is parsed into an inert `<template>` and rebuilt from an allowlist, as `widgets/packages/ember/view/markdown.js` does.
+- **Views have no network** (`view-network`). They use `data`, `actions`, `images`, `stream` or a connector command, so Rust adds the credential.
+- **Package text never passes for Dashledge's own.** A sheet or prompt that shows a package's title or text also shows its tier: Dashledge, Marketplace or Unverified.
+
+### Package files and the Marketplace
+
+- **Package rules live in `package-core` only**, shared by the app and the registry's checker.
+- **An archive or folder is refused** if it has links (including in folders the reader skips), names that differ only in capitals, or paths outside the package. A view is served only the files that were checked.
+- **A manifest, archive, grant or SDK change updates the author docs** in the same change (`docs-with-rules`).
+- **No plugin is built in this repository** (`no-plugin-here`).
+
+### Native code and collectors
+
+- **Processes start from an argument list, never a shell** (`shell`). AppleScript is fixed text, with data passed as arguments (`osascript-data`).
+- **Credentials reach a collector on stdin only.** They never go in argv, the environment, logs (`secret-log`) or the repository (`secret`).
+- **A settings file that fails to parse falls back to defaults.** It never stops the app from launching.
+- **A collector's child processes stop with it.** A native call that can hang gets a timeout.
+- **Per-widget details come from `widget.json`** (`per-kind-case`).
+
+### Checks before a commit and a merge
+
+- **Hooks:** `npm ci` turns on the hooks in `.githooks/`.
+  - **`pre-commit`** runs the JavaScript tests, plus the `package-core` tests and checker build when those change.
+  - **`commit-msg`** runs the rules check on the staged change.
+  - **`pre-push`** runs `npm test` when Rust changed.
+  - Never skip them with `--no-verify`. Fix the finding, or opt out with a reason.
+- **Opting out:** `// rules-allow: <rule> <reason>` on the line, or the line above it, opts out of one line rule. A `Rules-Allow: <rule> <reason>` trailer in a commit message opts out of a whole-change rule. The reviewer judges the reason.
+- **CI:** every pull request runs **Tests and rules** (`.github/workflows/ci.yml`): the rules check and `npm test` on macOS. **PR title, summary and type** runs too. Both must pass before the maintainer merges.
+- **Reviewing a widget or plugin change:** try it as a hostile package would.
+  - Echo the credential back from the server.
+  - Send `..` in a route value.
+  - Post the bridge message from a hidden page, in a loop.
+  - Ship two files that differ only in case.
+  - Run it for a day and watch memory.
+
 ## Widget design principles
 
 - **Choose what gets noticed first.** On a music deck it is the current track and playback controls. On a CPU tile it is the reading and its unit. On a photo page it is the photographs. Give that content the strongest visual emphasis. Move settings, history, and occasional actions into a clearly reachable secondary view.
