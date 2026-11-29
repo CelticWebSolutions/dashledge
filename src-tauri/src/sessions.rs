@@ -152,6 +152,14 @@ mod tests {
     }
 
     #[test]
+    fn the_user_agent_is_a_name_and_a_version() {
+        let parts: Vec<&str> = crate::connections::USER_AGENT.split('/').collect();
+        assert_eq!(parts.len(), 2, "CrowdSec splits it on / and needs exactly two parts");
+        assert_eq!(parts[0], "Dashledge");
+        assert_eq!(parts[1], env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
     fn a_session_is_reused_renewed_and_a_failure_waits() {
         // A local server that accepts the first sign-in and refuses the second.
         use std::io::{Read, Write};
@@ -183,6 +191,9 @@ mod tests {
         assert!(run(false).unwrap_err().contains("a moment ago"), "and the form isn't posted again right away");
         let requests = server.join().unwrap();
         assert!(requests[0].starts_with("POST /api/v2/auth/login ") && requests[0].contains("username=admin") && requests[0].contains("password=s3cret"));
+        // CrowdSec's Local API refuses a machine sign-in without a `name/version` User-Agent.
+        let agent = format!("user-agent: {}\r\n", crate::connections::USER_AGENT).to_ascii_lowercase();
+        assert!(requests[0].to_ascii_lowercase().contains(&agent), "the sign-in names Dashledge and its version: {}", requests[0]);
         forget("plugin.qbit-test", &target.account);
         assert!(STORE.lock().unwrap().failed.get(&key("plugin.qbit-test", &target.account)).is_none());
     }

@@ -148,10 +148,17 @@ pub fn certificate_info(window: tauri::WebviewWindow, kind: String, address: Str
     Ok(crate::vault::get(&kind, &base)?.ca.as_deref().map(describe_certificate).unwrap_or(Value::Null))
 }
 
+/// Sent on every request to a connection: sign-ins, Test, plugin data, actions, images
+/// and streams. Some servers refuse a request without a `name/version` User-Agent, and
+/// reqwest sends none by default. CrowdSec's Local API refuses a machine sign-in unless
+/// the header splits on `/` into exactly two parts.
+pub(crate) const USER_AGENT: &str = concat!("Dashledge/", env!("CARGO_PKG_VERSION"));
+
 fn http() -> &'static Client {
     static CLIENT: OnceLock<Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         Client::builder()
+            .user_agent(USER_AGENT)
             .timeout(Duration::from_secs(5))
             .redirect(reqwest::redirect::Policy::none())
             .build()
@@ -171,6 +178,7 @@ pub(crate) fn service_client(kind: &str, base: &Url) -> Result<Client, String> {
     match crate::vault::get(kind, base)?.ca {
         Some(pem) => {
             let mut builder = Client::builder()
+                .user_agent(USER_AGENT)
                 .timeout(Duration::from_secs(5))
                 .redirect(reqwest::redirect::Policy::none());
             for cert in validate_ca(pem.as_bytes())? {
