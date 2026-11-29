@@ -7,6 +7,9 @@ const money=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFracti
 const stamp=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit'});
 export const marketPicker=(slot,save)=>select(watchlist(slot).map(t=>[t,t]),slot.marketSymbol||watchlist(slot)[0],save);
 
+// The shared Alpaca account. Rust says whether keys are saved, never what they are:
+// when they are, Connected and Disconnect come first and new keys wait behind
+// "Use different keys".
 export function marketConnection(){
   const wrap=el('div','fields'),key=el('input'),secret=el('input'),message=el('p','sub');
   for(const input of [key,secret]){input.type='password';input.autocomplete='off';input.spellcheck=false}
@@ -15,14 +18,24 @@ export function marketConnection(){
     try{
       if(!disconnect&&(!key.value.trim()||!secret.value.trim()))throw Error('Enter the key ID and secret.');
       await invoke('markets_connect',{key:disconnect?'':key.value,secret:disconnect?'':secret.value});
-      key.value=secret.value='';message.textContent=disconnect?'Disconnected.':'Connected to Alpaca IEX.';
+      key.value=secret.value='';
       localStorage.setItem('edge.market.connection',String(Date.now()));
+      draw(!disconnect,disconnect?'Disconnected.':'');
     }catch(e){message.textContent=String(e)}finally{connect.disabled=remove.disabled=false}
   }
   const connect=button('Test and connect',()=>submit(false)),remove=button('Disconnect',()=>submit(true));
   message.setAttribute('role','status');
-  wrap.append(el('p','sub','Use credentials from your Alpaca paper or live account. All Market Watch placements share this connection.'),
-    field('API key ID',key),field('API secret',secret),connect,remove,message);
+  const intro=el('p','sub','Use credentials from your Alpaca paper or live account. All Market Watch placements share this connection.');
+  function draw(connected,note=''){
+    message.textContent=note;
+    const setup=[intro,field('API key ID',key),field('API secret',secret),connect];
+    if(!connected){wrap.replaceChildren(...setup,message);return}
+    const actions=el('div','row'),other=el('details','account-more');
+    actions.append(remove);other.append(el('summary','','Use different keys'),...setup);
+    wrap.replaceChildren(el('p','account-status ok','Connected to Alpaca IEX'),actions,other,message);
+  }
+  wrap.append(el('p','sub','Checking…'));
+  invoke('markets_status').then(on=>draw(on===true),()=>draw(false));
   return wrap;
 }
 

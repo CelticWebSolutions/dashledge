@@ -37,7 +37,7 @@ The menu-bar icon reopens Settings. It opens on **Overview**, which lists anythi
 
 ### Connect a service
 
-**Settings → Widgets** and the layout picker group widgets by purpose. Widgets opens with the first available category expanded. Use **Jump to section** or select a category heading to switch sections.
+**Settings → Widgets** and the layout picker group widgets by purpose. Widgets opens with the first available category expanded. Select a category heading to switch sections.
 
 In **Widgets**, open the widget’s page, choose **Add connection**, enter the server details, and select **Test**. Pick that connection in the layout inspector. Saved credentials are protected by the macOS Keychain. Existing installations retain their layouts and the Keychain item named **Edge Workbench Connections**.
 

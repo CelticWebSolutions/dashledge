@@ -18,6 +18,13 @@ test('plugins group by category, search across text, and updates come first', ()
   assert.deepEqual(marketplaceGroups(view, 'nothing here').groups, []);
 });
 
+test('Marketplace sections follow the order of installed widgets, then other categories, then Other', () => {
+  const view = {plugins: ['Sports', 'Productivity', 'Servers & storage', 'Music & media', undefined, 'AI & development', 'Home']
+    .map((category, i) => plugin({id: 'plugin.alice.p' + i, title: 'P' + i, category}))};
+  assert.deepEqual(marketplaceGroups(view).groups.map(([name]) => name),
+    ['Music & media', 'Productivity', 'Servers & storage', 'AI & development', 'Home', 'Sports', 'Other']);
+});
+
 test('each plugin shows where it stands and offers the right action', () => {
   assert.equal(pluginStatus(plugin()), null);
   assert.deepEqual(pluginAction(plugin()), {label: 'Install', version: '1.1.0'});

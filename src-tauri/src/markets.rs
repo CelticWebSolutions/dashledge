@@ -13,6 +13,15 @@ pub fn credentials() -> Result<Value, String> {
     serde_json::from_str(&raw).map_err(|_| "Reconnect Alpaca in Settings › Connections.".into())
 }
 
+/// Whether Alpaca keys are saved, for Settings to show. The keys stay in the vault.
+#[tauri::command]
+pub fn markets_status(window: tauri::WebviewWindow) -> Result<bool, String> {
+    if window.label() != "settings" {
+        return Err("Open Settings.".into());
+    }
+    Ok(credentials().is_ok())
+}
+
 #[tauri::command]
 pub async fn markets_connect(
     window: tauri::WebviewWindow,

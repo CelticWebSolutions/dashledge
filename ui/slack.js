@@ -10,10 +10,14 @@ const accountKey='edge.slack.account';
 const views=new WeakMap(),feeds=new Map();
 let generation,directory;
 const messageKinds=new Set(['slackmentions','slackdm','slackchannel','slacksearch','slackthread','slackpins']);
-function account(){
+// The connected workspace, or null. Settings' Overview counts it.
+export function slackAccount(){
   try{return JSON.parse(localStorage.getItem(accountKey))}catch{return null}
 }
+const account=slackAccount;
 const scopes=['search:read','pins:read','bookmarks:read','channels:history','groups:history','im:history','mpim:history','users:read','users.profile:read','users.profile:write','dnd:read','dnd:write'];
+// The shared workspace: when it's connected, its name and Disconnect come first, and the
+// token form waits behind "Use a different token".
 export function slackSettings(){
   const group=el('div','fields'),token=el('input'),msg=el('p','sub');
   msg.setAttribute('role','status');token.type='password';token.autocomplete='off';token.placeholder='xoxp-…';
@@ -29,12 +33,21 @@ export function slackSettings(){
     try{
       const info=await invoke('slack_connect',{token:value});
       if(info)localStorage.setItem(accountKey,JSON.stringify({...info,revision:Date.now()}));else localStorage.removeItem(accountKey);
-      token.value='';msg.textContent=info?'Connected to '+info.team:'Disconnected.';
-    }catch(e){msg.textContent=String(e)}finally{connect.disabled=!token.value.trim();disconnect.disabled=!account()}
+      token.value='';draw(info?'':'Disconnected.');
+    }catch(e){msg.textContent=String(e);connect.disabled=!token.value.trim();disconnect.disabled=!account()}
   }
-  connect.disabled=true;disconnect.disabled=!account();token.oninput=()=>connect.disabled=!token.value.trim();
-  msg.textContent=account()?'Connected to '+account().team:'';
-  group.append(el('p','sub','Create the Slack app from the prefilled manifest, install it to your workspace, then paste the User OAuth Token from OAuth & Permissions. All Slack widgets share this connection.'),create,field('User OAuth Token',token),connect,disconnect,msg);
+  token.oninput=()=>connect.disabled=!token.value.trim();
+  const intro=el('p','sub','Create the Slack app from the prefilled manifest, install it to your workspace, then paste the User OAuth Token from OAuth & Permissions. All Slack widgets share this connection.');
+  function draw(note=''){
+    const info=account();
+    connect.disabled=true;disconnect.disabled=!info;msg.textContent=note;
+    const setup=[intro,create,field('User OAuth Token',token),connect];
+    if(!info){group.replaceChildren(...setup,msg);return}
+    const other=el('details','account-more');other.append(el('summary','','Use a different token'),...setup);
+    const actions=el('div','row');actions.append(disconnect);
+    group.replaceChildren(el('p','account-status ok','Connected to '+info.team),actions,other,msg);
+  }
+  draw();
   return group;
 }
 const stamp=ts=>ts?new Date(Number(ts)*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'';

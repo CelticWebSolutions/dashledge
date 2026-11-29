@@ -1,6 +1,6 @@
 .settings {
   --bg:#14181a; --panel:#1c2123; --border:#343a3b; --fg:#f1f3ef; --sub:#a7afac; --lime:#c4eb9e;
-  grid-template-columns:178px minmax(0,1fr);
+  grid-template-columns:196px minmax(0,1fr);
   font:14px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
   background:var(--bg); color:var(--fg);
 }
@@ -18,7 +18,7 @@
 .settings button.primary {background:var(--lime);color:#1d2a16;border-color:#c4eb9e;font-weight:650}
 .settings button.primary:hover {background:#d3f4b5;border-color:#d3f4b5}
 .settings button>.admin-icon:first-child {margin-right:6px}
-.settings nav button {display:flex;align-items:center;min-height:42px;gap:3px;padding:8px 10px;border:1px solid transparent;background:transparent;color:#b9c2be;text-align:left}
+.settings nav button {display:flex;align-items:center;min-height:42px;gap:3px;padding:8px 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid transparent;background:transparent;color:#b9c2be;text-align:left}
 .settings nav button.active {color:#d6f1bd;background:#263029;border-color:#35443a}
 .settings nav button:hover {background:#212725}
 
@@ -28,11 +28,14 @@
 .settings main {padding:clamp(18px,2.2vw,34px);scrollbar-gutter:stable}
 .admin-heading {display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 16px}
 .settings .admin-heading h1 {font-size:clamp(24px,2.4vw,34px);line-height:1.1;letter-spacing:-.045em;margin:0}
-.settings .row {margin:0;gap:7px}.settings .page-strip {align-items:center;gap:10px;padding:.2rem 0 1rem;border:0;margin-bottom:3px}
-.settings .page-tabs {gap:4px;scrollbar-width:thin}
+.settings .row {margin:0;gap:7px}.settings .page-strip {align-items:flex-start;flex-wrap:nowrap;gap:10px;padding:.2rem 0 1rem;border:0;margin-bottom:3px}
+/* Every page shows: the strip wraps instead of scrolling behind a hidden scrollbar. */
+.settings .page-tabs {gap:4px;flex:1;flex-wrap:wrap;overflow:visible}
 .settings .page-tabs button {border-color:transparent;background:transparent;color:#abb7ae;min-height:36px}
 .settings .page-tabs button.selected {border-color:#485348;background:#2a322c;color:#ddedd5}
 .settings .page-strip>.primary {min-height:36px;margin-left:auto}
+/* The page card and the panels under it keep apart, like every other stack of panels. */
+.settings .editor-stage {margin-bottom:14px}
 .layout-work {display:grid;grid-template-columns:minmax(0,1fr) clamp(205px,23vw,280px);gap:14px;align-items:start}
 .layout-stage {min-width:0;display:grid;gap:12px}
 .settings .panel {margin:0;padding:16px;border:1px solid var(--border);border-radius:12px;background:var(--panel)}
@@ -76,12 +79,18 @@
 .kind-icon[data-kind=cpu],.kind-icon[data-kind=unraid],.kind-icon[data-kind=ember] {color:#f2b78d;background:#3c322d}
 .kind-icon[data-kind=network],.kind-icon[data-kind=interfaces],.kind-icon[data-kind=proxmox] {color:#a3d7e0;background:#28383d}
 .kind-icon[data-kind=memory],.kind-icon[data-kind=omlx] {color:#c8bae7;background:#37333e}
-.settings .service-panel {padding:18px}.service-row {display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) minmax(60px,.35fr) auto;gap:14px;min-height:67px;border-top:1px solid #323937}
+.settings .service-panel {padding:18px}.service-row {display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;min-height:67px;border-top:1px solid #323937}
 .service-panel>p {margin-bottom:14px}.service-row>.kind-icon {width:36px;height:36px}
 .service-identity {min-width:0;display:grid;gap:2px;padding:9px 0}
 .endpoint,.studio-card code {color:var(--sub);font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
-.service-health {color:#c5d8b4}.service-health:empty {display:none}
-.service-actions {display:flex;align-items:center;gap:6px}
+.service-health {color:var(--sub)}.service-health.bad {color:#ff9f8f}.service-health:empty {display:none}
+.service-actions {display:flex;align-items:center;gap:6px}.service-actions button {white-space:nowrap}
+.settings .service-identity .service-name {justify-self:start;min-height:0;padding:0;border:0;background:none;color:var(--fg);font-weight:650;text-align:left}
+.settings .service-identity .service-name:hover,.settings .service-identity .service-name:focus-visible {color:var(--lime);text-decoration:underline}
+/* A shared account: its state first, then what changes it. */
+.account-status {margin:0;font-weight:600}.account-status.ok {color:var(--lime)}
+.account-more {display:grid;gap:8px}.account-more>summary {min-height:36px;display:flex;align-items:center;color:var(--sub)}
+.account-more[open]>summary {color:var(--fg)}
 #app-version {margin:10px 0 0 22px;color:#929c98;font-size:11px;font-variant-numeric:tabular-nums}
 .layout-cell {position:relative;min-width:0;min-height:0}
 .layout-cell>button:first-child {width:100%;height:100%}
@@ -106,7 +115,9 @@
 .market-search {width:min(100%,420px);min-height:44px;margin:4px 0 14px;padding:0 12px}
 .market-auto {display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--sub)}.market-auto input {width:20px;height:20px;accent-color:var(--lime)}
 .market-badge {display:inline-flex;align-items:center;min-height:26px;padding:0 9px;border-radius:999px;border:1px solid var(--border);color:var(--sub);font-size:12px;white-space:nowrap}
-.market-badge.first-party {border-color:var(--lime);background:color-mix(in srgb,var(--lime) 14%,transparent);color:var(--lime);font-weight:600}
+/* Who made it is not a status: a neutral badge with a check, apart from the coloured states. */
+.market-badge.first-party {border-color:#4b5450;background:transparent;color:var(--fg);font-weight:600;gap:4px}
+.market-badge.first-party::before {content:"✓";color:var(--lime);font-weight:700}
 .market-badge.ok,.market-status.ok {color:var(--lime)}.market-badge.accent {border-color:var(--lime);color:var(--lime)}.market-badge.warning,.market-status.warning {color:#ffc94d}.market-badge.danger,.market-status.danger {color:#ff9f8f}
 .market-empty,.market-note {color:var(--sub)}.market-note {padding:10px 12px;border:1px solid #5a4a1d;border-radius:8px}
 .market-detail {display:grid;gap:12px;max-width:820px}.market-detail h2 {margin:0}
@@ -153,16 +164,13 @@
 .setting-row input[type=checkbox]:checked::after{left:16px}
 .settings .setting-row input[type=color]{width:54px;height:29px;padding:2px;cursor:pointer}
 .setting-row input[type=number]{width:84px;padding:5px}.setting-row select{max-width:55%}
-.segments{display:flex}.segments button{border-radius:0}.segments button:first-child{border-radius:7px 0 0 7px}.segments button:last-child{border-radius:0 7px 7px 0}
+.segments{display:flex}.segments button{border-radius:0}.settings .segments button.selected{background:#2b352c;border-color:#63785f;color:#d5eac5;font-weight:600}.segments button:first-child{border-radius:7px 0 0 7px}.segments button:last-child{border-radius:0 7px 7px 0}
 .settings .canvas.portrait{aspect-ratio:9/32;width:min(100%,135px);margin-inline:auto}
 .settings #editor>.panel+.panel{margin-top:12px}
 
 .about-panel p { max-width:64ch; }
 .about-panel a { color:inherit; text-underline-offset:.2em; }
 
-.studio-navigation {position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#18201e;padding:8px 14px;border-radius:10px}
-.studio-navigation label {font-weight:600}
-.studio-navigation select {min-height:44px;max-width:100%}
 .studio-group {margin:10px 0}
 .studio-heading {margin:0}
 .studio-toggle {display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:10px 16px;text-align:left;font-size:16px;scroll-margin-top:108px}
@@ -180,6 +188,7 @@
 .general-grid .setting-row input {flex-shrink:0}
 .general-grid .output-screen select {max-width:100%;min-width:0;flex:1 1 15em}
 .general-grid .panel>.row {flex-wrap:wrap;margin-top:10px}
+.general-grid .panel>p+button {margin-top:12px}
 .general-grid .panel>.sub {display:block;margin-top:8px}
 
 /* Per-placement colours editor */
@@ -240,7 +249,8 @@
 .stage-label {position:absolute;left:7px;top:7px;display:flex;align-items:center;gap:6px;max-width:calc(100% - 44px);padding:3px 9px 3px 5px;border-radius:999px;background:#0b0e0ee6;color:#e6ece6;font-size:12px;font-weight:600;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .12s}
 .stage-label>span {overflow:hidden;text-overflow:ellipsis}
 .stage-label .kind-icon,.stage-label .admin-icon {width:16px;height:16px;flex:none}
-.stage-hit:hover .stage-label,.stage-hit.selected .stage-label,.stage-hit.empty .stage-label,.stage-select:focus-visible+.stage-label {opacity:1}
+/* The name shows on hover and focus, not over the selected widget's own header: its outline marks it. */
+.stage-hit:hover .stage-label,.stage-hit.empty .stage-label,.stage-select:focus-visible+.stage-label {opacity:1}
 .stage-hit.selected .stage-label {background:var(--lime);color:#1d2a16}
 .stage-hit.empty .stage-label {inset:0;margin:auto;width:max-content;height:max-content;background:transparent;color:#c8dfa9;font-size:13px}
 .settings .stage-hit .cell-remove {position:absolute;right:6px;top:6px;width:26px;height:26px;min-height:0;padding:0;border:1px solid #59655e;background:#1b211ee6;color:#d3ddd6;border-radius:50%;font:17px/1 -apple-system,BlinkMacSystemFont,sans-serif;opacity:0}
@@ -277,6 +287,9 @@
 .connection-more[open] {display:grid;gap:10px}
 /* Widget state on Studio cards and in the Pages & layouts library (widget-state.js). */
 .card-badges {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.card-byline {display:flex;flex-wrap:wrap;align-items:center;gap:8px}.card-byline .card-meta {margin:0}
+.market-card .card-actions>button:last-child {margin-left:auto}
+.settings .market-change {min-height:0;padding:0 2px;border:0;background:none;color:var(--lime);text-decoration:underline;text-underline-offset:3px}
 .card-badges .card-meta {margin:0}
 .studio-needs .studio-heading {font-size:15px;margin:0 0 10px}
 .library-state {margin-left:auto;font-size:11px;white-space:nowrap}.library-state.warning {color:#f0c46a}.library-state.danger {color:#ff8f84}

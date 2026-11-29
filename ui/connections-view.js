@@ -38,6 +38,7 @@ export function serverGroups(config, titleOf = kind => kind) {
 // A server's state from its connections' last Test: a failure wins, then untested.
 export function serverHealth(results) {
   if (results.some(result => result && result !== 'Connected' && result !== 'Testing…')) return 'attention';
+  if (results.some(result => result === 'Testing…')) return 'checking';
   if (results.length && results.every(result => result === 'Connected')) return 'connected';
   return 'untested';
 }
@@ -54,13 +55,17 @@ export const MAC_ACCESS = [
   {key: 'automation.spotify', pane: 'automation', title: 'Automation · Spotify', use: 'Spotify controls', kinds: ['spotify']},
 ];
 
+// The app each automation permission controls, for "Checked when Mail is open".
+const AUTOMATION_APPS = {'automation.mail': 'Mail', 'automation.music': 'Music', 'automation.spotify': 'Spotify'};
+
 // What a status from `mac_access` means to the user, and whether its pane needs opening.
 export function accessState(state, key = '') {
   switch (state) {
     case 'allowed': return {label: 'Allowed', tone: 'ok', fix: false};
     case 'denied': return {label: 'Off', tone: 'bad', fix: true};
     case 'notAsked': return {label: 'Asked on first use', tone: 'muted', fix: false};
-    case 'notRunning': return {label: 'Checked while the app is open', tone: 'muted', fix: false};
+    // macOS answers for another app's automation only while that app is running.
+    case 'notRunning': return {label: 'Checked when ' + (AUTOMATION_APPS[key] || 'the app') + ' is open', tone: 'muted', fix: false};
     case 'unsupported': return {label: 'Not on this Mac', tone: 'muted', fix: false};
     default: return {label: key === 'inputMonitoring' ? 'Checked while direct touch is on' : 'Unknown', tone: 'muted', fix: false};
   }
