@@ -275,3 +275,10 @@
 .field-hint {font-size:12px;line-height:1.4}
 .connection-more summary {cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--sub)}
 .connection-more[open] {display:grid;gap:10px}
+/* Widget state on Studio cards and in the Pages & layouts library (widget-state.js). */
+.card-badges {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.card-badges .card-meta {margin:0}
+.studio-needs .studio-heading {font-size:15px;margin:0 0 10px}
+.library-state {margin-left:auto;font-size:11px;white-space:nowrap}.library-state.warning {color:#f0c46a}.library-state.danger {color:#ff8f84}
+.library-state + .admin-icon {margin-left:6px !important}
+

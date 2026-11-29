@@ -40,3 +40,14 @@
 .guest-rows{display:grid;gap:.6em;margin:.4em 0}.guest-row{display:grid;grid-template-columns:6em minmax(0,1fr) auto;gap:.4em;align-items:center;padding-bottom:.6em;border-bottom:1px solid var(--border)}.guest-row input{min-width:0;width:100%}.guest-row input:nth-child(3){grid-column:2/-1;grid-row:2}.guest-row button{grid-column:3;grid-row:1}.guest-row input,.guest-row button{min-height:44px}.certificate-status{overflow-wrap:anywhere}.field textarea{font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical;min-height:6em}
 /* A field the form hides (an unused username, a widget without connection types) takes no space. */
 .field[hidden]{display:none!important}
+/* The widget picker: categories, icons and a state note (page-actions.js). */
+.widget-picker{width:min(880px,94vw)}.widget-picker.touch{width:94vw;max-width:none;max-height:92vh}.widget-picker .picker-head{position:sticky;top:-1.3em;z-index:1;background:inherit;padding:.3em 0 .6em}
+.picker-search{flex:1;min-height:44px;padding:0 .9em;max-width:22em}button.picker-search{text-align:left;color:var(--sub)}
+.picker-group{margin:.9em 0 .4em;font-size:.72em;letter-spacing:.1em;text-transform:uppercase;color:var(--sub)}
+.picker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(13.5em,1fr));gap:.45em}
+.picker-widget{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;align-items:center;column-gap:.6em;text-align:left;min-height:52px;padding:.5em .7em}
+.picker-widget img{grid-row:span 2;width:28px;height:28px;border-radius:7px;object-fit:contain}
+.picker-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picker-state{font-size:.75em}.picker-state.warning{color:#f0c46a}.picker-state.danger{color:#ff8f84}
+.sp-search-sheet .picker-group{color:var(--sub)}.sp-search-sheet .picker-grid{grid-template-columns:repeat(auto-fill,minmax(10em,1fr))}
+

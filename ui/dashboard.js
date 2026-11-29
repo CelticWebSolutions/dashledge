@@ -15,6 +15,7 @@ import {titles,layout,readPath,originalKinds} from './model.js';
 import {addBundledDmdPage,ensure,state,current,activate,save,invoke,el,button,num} from './common.js';
 import {loadPackages,nativeViewport,packageInfo,installedPackages} from './packages.js';
 import {syncInstalled} from './widget-catalog.js';
+import {widgetState} from './widget-state.js';
 import {blurFrames,deliverMetrics} from './package-bridge.js';
 import {editPackageSettings,settingValues} from './package-settings.js';
 import {applyTileColors,readPreview,PREVIEW_KEY} from './placement-colors.js';
@@ -154,14 +155,14 @@ function renderTile(t){
   else if(kind==='empty'){
     if(box.querySelector('.add-widget'))return;
     const pageId=t.pageId;
-    nodes=[button('+ Add widget',()=>pickWidget(state(),kind=>{
+    nodes=[button('+ Add widget',()=>{const latestConfig=state();pickWidget(latestConfig,kind=>{
       if(kind==='photos'){editPhotos(null,photoDisplay=>saveSection(t,'photos',{photoDisplay}),{touch:true});return}
       if(kind==='shortcuts'){editShortcuts([],items=>saveSection(t,'shortcuts',{shortcutPins:items}),{touch:true,title:'Choose shortcuts'});return}
       const latest=state(),target=latest.pages.find(p=>p.id===pageId);
       const i=target?.slots.findIndex(item=>item.id===s.id)??-1;
       if(i>=0){target.slots[i]=assignWidget(latest,kind,target.slots[i]);save(latest)}
       mount();
-    }),'add-widget')];
+    },{touch:true,stateOf:kind=>widgetState(latestConfig,kind,{bundled:packageInfo.get(kind)||null})})},'add-widget')];
   }
   else {const src=config.sources.find(x=>x.id===s.source);nodes=src?remote(t,src,custom):[sub('Add a connection in Widget Studio'),button('Settings',()=>invoke('open_settings'))]}
   if(instrumentKinds.includes(kind)){

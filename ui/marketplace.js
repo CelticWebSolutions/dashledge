@@ -94,7 +94,7 @@ export const pluginCanRemove = plugin => !!plugin.installed && plugin.origin !==
 export const publishedDate = seconds => new Date(seconds * 1000).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'});
 
 // Render the tab. `ui` carries the Settings page's helpers so this module has no
-// dependency on the editor: {main, invoke, el, button, row, heading, notice, installSheet, rerender, openTab}.
+// dependency on the editor: {main, invoke, el, button, row, heading, notice, installSheet, rerender, openTab, localState}.
 export function renderMarketplace(ui, state) {
   const {main, invoke, el, button, row, heading, notice} = ui;
   const images = state.images ??= new Map();
@@ -183,6 +183,14 @@ export function renderMarketplace(ui, state) {
   main.append(search, results);
   draw();
 
+  // An installed plugin's state on this Mac (widget-state.js): Needs connection, Not
+  // placed or On N pages. The Marketplace's own status covers updates and pulls.
+  function localBadge(plugin) {
+    if (!plugin.installed || plugin.origin === 'unpacked') return null;
+    const local = ui.localState?.(plugin.id);
+    return local && ['connect', 'place', 'ready'].includes(local.key) ? el('span', 'market-badge ' + local.tone, local.label) : null;
+  }
+
   function firstPartyBadge() {
     const badge = el('span', 'market-badge first-party', 'Dashledge');
     badge.title = 'Built and released by Dashledge.';
@@ -209,6 +217,8 @@ export function renderMarketplace(ui, state) {
       badge.title = status.text;
       actions.append(badge);
     }
+    const local = localBadge(plugin);
+    if (local) actions.append(local);
     if (action) actions.append(button(action.label, () => install(plugin, action.version), 'primary'));
     if (pluginCanRemove(plugin)) actions.append(removeButton(plugin));
     article.append(actions);
@@ -257,6 +267,8 @@ export function renderMarketplace(ui, state) {
     if (facts) section.append(el('p', 'package-facts', facts));
     const status = pluginStatus(plugin), action = pluginAction(plugin);
     if (status) section.append(el('p', 'market-status ' + status.tone, status.text));
+    const local = localBadge(plugin);
+    if (local) section.append(row(local));
     const buttons = row();
     if (action) buttons.append(button(action.label, () => install(plugin, action.version), 'primary'));
     if (pluginCanRemove(plugin)) buttons.append(removeButton(plugin));

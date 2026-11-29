@@ -14,7 +14,8 @@ import {connectionLabel} from './display-name.js';
 import {guestRows,parseGuests} from './proxmox-guests.js';
 import {general,loadGeneral,updateGeneral,dimensions,onGeneral} from './general.js';
 import {icon} from './admin-icons.js';
-import {renderMarketplace,submissionFields,isFirstParty} from './marketplace.js';
+import {renderMarketplace,submissionFields} from './marketplace.js';
+import {widgetState,widgetTrust,NEEDS_YOU,ATTENTION} from './widget-state.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
 import {presets,titles,id,resize,split,removeSection,layout,plugin} from './model.js';
 import {addBundledDmdPage,ensure,state,current,activate,save,invoke,el,button,field,select} from './common.js';
@@ -47,6 +48,56 @@ function go(next){tab=next;detail=null;render()}
 function widgetSettings(kind){studioCategory=widgetInfo(config,kind)?.category;tab='Widget Studio';detail=kind;render()}
 // A package's Marketplace page, where its updates and pulled versions are handled.
 function openInMarketplace(kind){marketState.detail=kind;go('Marketplace')}
+// A widget's trust and state, the same on every list (widget-state.js). Updates are known
+// once the Marketplace catalog has loaded, which Widget Studio asks for quietly.
+const marketEntry=kind=>marketState.view?.plugins?.find(p=>p.id===kind)||null;
+const stateOf=kind=>widgetState(config,kind,{bundled:packageInfo.get(kind)||null,market:marketEntry(kind)});
+const trustOf=kind=>widgetTrust(config,kind,{marketIds});
+const badge=({label,tone})=>el('span','market-badge '+tone,label);
+function loadCatalogQuietly(){
+  if(marketState.view||marketState.loading)return;
+  marketState.loading=true;
+  invoke('marketplace_catalog',{refresh:false}).then(view=>{marketState.view=view;if(['Widget Studio','Marketplace'].includes(tab))render()})
+    .catch(()=>{}).finally(()=>{marketState.loading=false});
+}
+// The one action that fixes a widget's state.
+function fixState(kind,state){
+  if(['pulled','approve','update'].includes(state.key))return openInMarketplace(kind);
+  if(state.key==='connect')return sourceForm(kind);
+  if(state.key==='place')return placeDialog(kind);
+  widgetSettings(kind);
+}
+// Add a widget to a page: an empty section, or a new full-screen page. Photos and
+// Shortcuts open their editors first, as they do in Pages & layouts.
+function placeDialog(kind){
+  const title=widgetInfo(config,kind)?.title||titles[kind];
+  const spaces=config.pages.flatMap(p=>p.slots.flatMap((s,i)=>s.kind==='empty'?[[s.id,p.name+' · Section '+(i+1)]]:[]));
+  const where=select([['new','A new full-screen page'],...spaces],spaces[0]?.[0]||'new',()=>{});
+  formDialog('Add '+title+' to a page',[field('Where',where),el('p','sub','Choose an empty section, or give it a page of its own.')],()=>{
+    const destination=where.value;setTimeout(()=>placeAt(kind,title,destination));
+  },'Add');
+}
+function placeAt(kind,title,destination){
+  const custom=['photos','shortcuts'].includes(kind);
+  if(destination!=='new'){
+    const target=config.pages.find(p=>p.slots.some(s=>s.id===destination)),i=target?.slots.findIndex(s=>s.id===destination)??-1;
+    if(i<0||target.slots[i].kind!=='empty')return notice('That section changed. Choose again.');
+    if(custom)return configureSection(target,i,kind);
+    change(()=>{target.slots[i]=assignWidget(config,kind,target.slots[i]);chosen=target.id;index=i;tab='Layouts';detail=null});
+    return;
+  }
+  const make=properties=>{
+    config=state();
+    change(()=>{
+      const names=new Set(config.pages.map(p=>p.name));
+      const next=appendPage(config);next.name=title;
+      for(let n=2;names.has(next.name);n++)next.name=title+' '+n;
+      next.slots[0]={...assignWidget(config,kind,next.slots[0]),...properties};
+      chosen=next.id;index=0;activate(next);tab='Layouts';detail=null;
+    });
+  };
+  if(custom)configureWidget(kind,{},make,'New '+title+' page');else make({});
+}
 
 const sourceNames={json:'JSON endpoint'};
 function notice(text){const n=document.querySelector('#notice');n.textContent=text;clearTimeout(statusTimer);statusTimer=setTimeout(()=>n.textContent='',6000)}
@@ -112,7 +163,7 @@ function placementPanel(p,i,s,assign,vertical){
   const box=el('section','panel placement-panel');box.setAttribute('aria-label','Placement: '+name);
   const head=el('header','placement-head'),label=el('div','placement-name');
   label.append(el('strong','',name),el('small','sub',p.name+' · Section '+(i+1)));
-  head.append(tag(s.kind),label,button(s.kind==='empty'?'Add widget':'Change',()=>pickWidget(config,kind=>assign(i,kind))));
+  head.append(tag(s.kind),label,button(s.kind==='empty'?'Add widget':'Change',()=>pickWidget(config,kind=>assign(i,kind),{stateOf})));
   box.append(head);
   const group=(title,...children)=>{const g=el('section','placement-group');g.setAttribute('aria-label',title);g.append(el('h3','',title),...children);return g};
 
@@ -305,7 +356,7 @@ function layouts(){
     const empty=s.kind==='empty';
     const name=empty?'Empty section':titles[s.kind]||config.plugins.find(x=>x.id===s.kind)?.title||'Missing plugin';
     const hit=el('div','stage-hit'+(i===index?' selected':'')+(empty?' empty':''));hit.dataset.index=i;hit.hidden=true;
-    const b=button('',()=>{index=i;render();if(empty)pickWidget(config,kind=>assign(i,kind))},'stage-select');
+    const b=button('',()=>{index=i;render();if(empty)pickWidget(config,kind=>assign(i,kind),{stateOf})},'stage-select');
     b.setAttribute('aria-pressed',String(i===index));b.setAttribute('aria-label',(empty?'Add a widget to':name+',')+' section '+(i+1));
     b.ondragover=e=>e.preventDefault();
     b.ondrop=e=>{e.preventDefault();const k=e.dataTransfer.getData('text/plain');if(installed(config,k))assign(i,k)};
@@ -345,7 +396,9 @@ function layouts(){
         const label=widgetInfo(config,k)?.title;
         if(!label||!(label.toLowerCase().includes(query)||k.toLowerCase().includes(query)))continue;
         const b=button('',()=>assign(index,k),s.kind===k?'selected':'');
-        b.append(tag(k),el('span','',label),icon(s.kind===k?'check':'plus'));
+        b.append(tag(k),el('span','',label));
+        const st=stateOf(k);if(ATTENTION.has(st.key))b.append(el('span','library-state '+st.tone,st.label));
+        b.append(icon(s.kind===k?'check':'plus'));
         b.setAttribute('aria-label','Place '+label+' in section '+(index+1));b.draggable=true;b.ondragstart=e=>e.dataTransfer.setData('text/plain',k);rows.push(b);
       }
       if(rows.length)lib.append(el('h3','group-title',group),...rows);
@@ -604,26 +657,6 @@ function widgetDetail(kind){
   }
   if(kind==='markets')main.append(panel('Alpaca market data',marketConnection()));
   if(slackWidgets[kind])main.append(panel('Slack workspace',slackSettings()));
-  if(['photos','shortcuts'].includes(kind)){
-    const spaces=config.pages.flatMap(p=>p.slots.flatMap((s,i)=>s.kind==='empty'?[[s.id,p.name+' · Section '+(i+1)]]:[]));
-    const dest=select([['new','New full-screen page'],...spaces],'new',()=>{});
-    main.append(panel('Add to a layout',field('Destination',dest),button(kind==='photos'?'Configure photos…':'Choose shortcuts…',()=>{
-      if(dest.value!=='new'){
-        const target=config.pages.find(p=>p.slots.some(s=>s.id===dest.value));
-        if(target)configureSection(target,target.slots.findIndex(s=>s.id===dest.value),kind);
-        return;
-      }
-      configureWidget(kind,{},properties=>{
-        config=state();change(()=>{
-          const names=new Set(config.pages.map(p=>p.name));
-          const next=appendPage(config);next.name=titles[kind];
-          for(let n=2;names.has(next.name);n++)next.name=titles[kind]+' '+n;
-          next.slots[0]={...assignWidget(config,kind,next.slots[0]),...properties};
-          chosen=next.id;index=0;activate(next);tab='Layouts';detail=null;
-        });
-      },'New '+titles[kind]+' page');
-    })));
-  }
   if(kind==='googledesk')main.append(panel('Mail and calendar accounts',googleSettings()));
   if(info.apiVersion===2&&info.unpacked)main.append(panel('Unpacked package',el('p','sub',info.path||''),
     el('p','sub','Views and the connector reload when files in this folder change. Reload after editing widget.json.'),
@@ -655,7 +688,8 @@ function widgetDetail(kind){
     const link=button(page.name+' · Section '+(i+1)+'  ›',()=>{chosen=page.id;index=i;go('Layouts')},'placement-link');
     locations.append(link);
   }
-  if(!uses.length)locations.append(el('p','sub','This widget hasn’t been placed on a page.'),button('Open layouts',()=>go('Layouts')));
+  if(!uses.length)locations.append(el('p','sub','This widget hasn’t been placed on a page.'));
+  locations.append(button(uses.length?'Add to another page…':'Add to page…',()=>placeDialog(kind),uses.length?'':'primary'));
   main.append(locations);
 }
 // Remove a widget after confirming. `done` runs after it's gone, for example to redraw
@@ -721,6 +755,25 @@ function connectorLog(kind,title){
   dialog.onclose=()=>{clearTimeout(timer);dialog.remove()};
   document.body.append(dialog);dialog.showModal();draw();
 }
+// A widget's card in Widget Studio: who it's from, what it needs, and the action that fixes it.
+function studioCard(kind){
+  const info=widgetInfo(config,kind),card=el('article','panel studio-card'),state=stateOf(kind),trust=trustOf(kind);
+  // The title opens the widget page, as a Marketplace card's title opens its listing.
+  const open=button(info.title,()=>widgetSettings(kind),'market-open');open.setAttribute('aria-label',info.title+' settings');
+  const name=el('h3');name.append(open);
+  const title=el('div','card-title');title.append(tag(kind),name);
+  const badges=el('div','card-badges');badges.append(badge(trust));
+  if(info.version)badges.append(el('small','card-meta','v'+info.version));
+  badges.append(badge(state));
+  const description=info.description||(info.apiVersion===2?'':info.feed==='json'?'Reads '+info.field+' from a JSON connection.':'Reads '+info.field+' from this Mac.');
+  card.append(title,el('p','card-description',description),badges);
+  const primary=button(state.action,()=>fixState(kind,state),state.key==='ready'?'':'primary');
+  primary.setAttribute('aria-label',state.action+': '+info.title);
+  const actions=row(primary);
+  const remove=button('Remove',()=>removePackage(info),'quiet');remove.setAttribute('aria-label','Remove '+info.title);
+  actions.append(remove);card.append(actions);
+  return card;
+}
 function plugins(){
   const upload=input('','file');upload.accept='.zip,.json';upload.hidden=true;
   upload.onchange=async()=>{
@@ -769,6 +822,14 @@ function plugins(){
   }
   const groups=catalogGroups(config);
   if(!groups.length)return;
+  loadCatalogQuietly();
+  // Widgets that need you come first, open, whichever section is chosen below.
+  const needs=groups.flatMap(([,kinds])=>kinds).filter(kind=>NEEDS_YOU.has(stateOf(kind).key));
+  if(needs.length){
+    const section=el('section','studio-group studio-needs'),grid=el('div','studio-grid');
+    grid.append(...needs.map(studioCard));
+    section.append(el('h2','studio-heading','Needs you · '+needs.length),grid);main.append(section);
+  }
   if(studioCategory!==null&&!groups.some(([name])=>name===studioCategory))studioCategory=groups[0][0];
   const sections=new Map();
   const jump=select([['','Choose a section'],...groups.map(([name])=>[name,name])],studioCategory||'',name=>{
@@ -799,20 +860,7 @@ function plugins(){
     grid.hidden=studioCategory!==name;
     toggle.setAttribute('aria-expanded',String(!grid.hidden));toggle.setAttribute('aria-controls',grid.id);
     sections.set(name,{toggle,grid});heading.append(toggle);section.append(heading);
-    for(const kind of available){
-      const info=widgetInfo(config,kind),card=el('article','panel studio-card');
-      const title=el('div','card-title');title.append(tag(kind),el('h3','',info.title));
-      const count=new Set(placements(config,kind).map(u=>u.page.id)).size;
-      // Where an installed package came from: Dashledge itself, the Marketplace, a folder, or a file nobody reviewed.
-      const origin=info.apiVersion!==2?null:info.disabled?'Pulled':info.unpacked?'Unpacked':marketIds.has(kind)?(isFirstParty(kind)?'Dashledge':'Marketplace'):'Unverified';
-      const meta=[origin,info.version?'v'+info.version:null,count?count+' '+(count===1?'page':'pages'):'Unplaced'].filter(Boolean).join(' · ');
-      card.append(title,el('p','card-description',info.description||(info.feed==='json'?'Reads '+info.field+' from a JSON connection.':'Reads '+info.field+' from this Mac.')),el('small','card-meta',meta));
-      const settings=button('Settings',()=>widgetSettings(kind)),remove=button('Remove',()=>removePackage(info),'quiet');
-      settings.setAttribute('aria-label',info.title+' settings');remove.setAttribute('aria-label','Remove '+info.title);
-      const actions=row(settings,remove);
-      if(info.disabled){const update=button('Update in Marketplace',()=>openInMarketplace(kind),'primary');update.setAttribute('aria-label','Update '+info.title+' in the Marketplace');actions.prepend(update)}
-      card.append(actions);grid.append(card);
-    }
+    for(const kind of available)grid.append(studioCard(kind));
     section.append(grid);main.append(section);
   }
 }
@@ -995,7 +1043,7 @@ function render(){
   if(tab==='Layouts'){const h=heading('Pages & layouts',previewButton());if(keep)main.insertBefore(h,keep);else main.append(h);layouts()}else discardDraft();
   if(tab==='Widget Studio'){if(detail&&installed(config,detail))widgetDetail(detail);else plugins()}
   if(tab==='General')generalTab();
-  if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading,notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()},openTab:go},marketState);
+  if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading,notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()},localState:stateOf,openTab:go},marketState);
   if(tab==='Voice')voiceTab();
 }
 function syncEditor(){
