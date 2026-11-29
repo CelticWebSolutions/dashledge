@@ -10,7 +10,7 @@ test('HID hits the iframe control in widget coordinates and drags its scroll pan
   class Event {constructor(type, options){this.type=type;Object.assign(this,options)}}
   const widgetWindow={MouseEvent:Event,PointerEvent:Event,getComputedStyle:()=>({overflowY:'auto',overflowX:'hidden'})};
   const button={tagName:'BUTTON',classList:{add(){},remove(){}},isConnected:true,
-    scrollHeight:400,clientHeight:120,scrollBy:(_,y)=>{scrolled+=y},
+    scrollHeight:400,clientHeight:120,scrollBy:o=>{assert.equal(o.behavior,'instant');scrolled+=o.top??0},
     closest:selector=>selector.startsWith('input')?null:button,
     dispatchEvent:event=>events.push(event),click:()=>clicked++};
   const widget={defaultView:widgetWindow,elementFromPoint:(x,y)=>x>=0&&y>=0?button:null};
@@ -33,7 +33,7 @@ test('physical report sequences page in both directions inside widgets while pre
   const pages=[],pointers=[];let clicks=0,pickers=0,modal=false;
   const button={tagName:'BUTTON',isConnected:true,classList:{add(){},remove(){}},closest:q=>q.startsWith('input')?null:button,
     dispatchEvent:e=>pointers.push(e.type),click:()=>clicks++,scrollWidth:100,clientWidth:100,scrollLeft:0,
-    scrollBy(dx){this.scrollLeft+=dx}};
+    scrollBy(o){assert.equal(o.behavior,'instant');this.scrollLeft+=o.left??0}};
   const widget={elementFromPoint:()=>button,querySelector:()=>modal,defaultView:{PointerEvent:Event,MouseEvent:Event,getComputedStyle:()=>({overflowX:'auto',overflowY:'auto'})}};
   button.ownerDocument=widget;
   const frame={tagName:'IFRAME',contentDocument:widget,offsetWidth:2560,offsetHeight:720,clientLeft:0,clientTop:0,
@@ -53,4 +53,23 @@ test('physical report sequences page in both directions inside widgets while pre
   // A mapped widget button at the bezel takes its own tap, even at the picker location.
   drag(5,360,7,362);assert.equal(clicks,2);assert.equal(pickers,0);
   drag(4,360,240,360);assert.equal(clicks,2);assert.equal(pages.at(-1),-1);assert.equal(pickers,0);
+});
+
+test('a package view scrolls with the finger by touch, even when its CSS asks for smooth scrolling',async()=>{
+  const script=await readFile(new URL('../ui/package-sdk.js',import.meta.url),'utf8');
+  class Event{constructor(type,options){this.type=type;Object.assign(this,options)}}
+  const listeners=new Map(),calls=[];
+  const host={postMessage(){}};
+  // A guide list styled scroll-behavior:smooth, as a plugin might have it.
+  const list={tagName:'DIV',scrollTop:0,scrollHeight:4000,clientHeight:600,scrollWidth:800,clientWidth:800,
+    closest:()=>null,dispatchEvent(){},parentElement:null,
+    scrollBy(o){calls.push(o);if(o.behavior!=='instant')return;this.scrollTop+=o.top??0}};
+  const window={parent:host,addEventListener:(name,cb)=>listeners.set(name,cb),dispatchEvent(){}};
+  const document={documentElement:{dataset:{},style:{setProperty(){}}},addEventListener(){},querySelector:()=>null,elementFromPoint:()=>list};
+  vm.runInNewContext(script,{window,document,Event,PointerEvent:Event,MouseEvent:Event,setTimeout,
+    getComputedStyle:()=>({overflowY:'auto',overflowX:'hidden',scrollBehavior:'smooth'})});
+  const touch=(kind,x,y)=>listeners.get('message')({source:host,data:{dashledge:1,type:'touch',kind,x,y}});
+  touch('down',400,500);for(let y=480;y>=200;y-=20)touch('move',400,y);touch('up',400,200);
+  assert.equal(list.scrollTop,300,'the list moved exactly as far as the finger');
+  assert.ok(calls.length>=10&&calls.every(o=>o.behavior==='instant'&&o.left===undefined));
 });

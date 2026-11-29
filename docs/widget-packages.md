@@ -89,7 +89,7 @@ The validator refuses a collector in an installed or unpacked package. A view on
   - `stream.open`, `stream.send` and `stream.close` (with `stream`): `openStream` opens a Tauri `Channel`, queues events until the frame knows its stream ID, and relays binary frames with transfer lists. Unregistering the frame closes its streams.
   - `settings.open`, `settings.offer`, `keyboard.open`, `mac.metrics`, `mac.subscribe` and `reminders.*` (`read`, `changes`, `complete`, `add`, `privacy`, `voice`, `voice.set`, `voice.test`, `voice.settings`) and `speech.*` (`say`, `stop`) when the matching permission is present. `reminders` is bundled-only, and asking macOS for access, changing a reminder or changing the voice needs the widget on screen. `speech` is open to installed packages, works only on screen and needs the natural voices installed. Spoken reminders run in the host (`src-tauri/src/voice.rs`), not the view: they work on any page.
   - Anything else gets `Unknown widget command`. The bridge is the enforcement point; SDK-side checks are convenience only.
-- Touch from the Edge is forwarded into frames. The SDK replays it as pointer events, scrolling and taps, then reports whether a horizontal drag belongs to the page, so page swipes still work.
+- Touch from the Edge is forwarded into frames. The SDK replays it as pointer events, scrolling and taps, then reports whether a horizontal drag belongs to the page, so page swipes still work. Its scrolls are `scrollBy` with `behavior: 'instant'`, so a view's `scroll-behavior: smooth` can't make the content trail the finger.
 - The view CSP names `tauri://localhost` explicitly. `'self'` blocks every script in an opaque-origin frame.
 
 ## Per-placement state
