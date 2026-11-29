@@ -142,6 +142,21 @@
       () => { if (images.get(key) === next) { images.delete(key); kept.delete(key); } });
     return next;
   };
+  // media: a video or audio clip the manifest's `media` patterns allow, from the connection
+  // or a declared host. Dashledge downloads it once (MP4, MOV, M4A, WebM, MP3, Ogg, WAV,
+  // FLAC or AAC, up to 256 MiB) and resolves with {url, type, size, close()}: set the url
+  // as a <video> or <audio> src, which plays and seeks in byte ranges. `{keepUntil}` (a
+  // Date or epoch milliseconds, at most 8 days ahead) keeps the file on this Mac until
+  // then; without it Dashledge keeps it for an hour. close() releases the url.
+  api.media = {
+    async open(path, options = {}) {
+      const asked = options.keepUntil instanceof Date ? options.keepUntil.getTime() : Number(options.keepUntil);
+      const keepUntil = Number.isFinite(asked) && asked > 0 ? asked : 0;
+      const opened = await api.command('media.open', {path: String(path), connection: options.connection, ...(keepUntil ? {keepUntil} : {})});
+      const url = new URL(opened.url, location.href).href;
+      return {url, type: opened.type, size: opened.size, close: () => api.command('media.close', {url: opened.url}).catch(() => false)};
+    },
+  };
   // stream: a route the manifest's `streams` declare, opened by Dashledge on the
   // connection: a WebSocket, or an HTTP body of live audio or video. The handle works like
   // a WebSocket: onopen, onmessage (data is a string or an ArrayBuffer), onerror, onclose,

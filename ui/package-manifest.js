@@ -30,6 +30,7 @@ const capabilityLines = {
   'mac.metrics': 'Reads this Mac’s CPU, GPU, memory and network activity.',
   reminders: 'Reads, checks off and adds your Apple Reminders, and can say them aloud when they’re due. Bundled widgets only.',
   images: 'Shows images from that connection, such as posters and camera snapshots.',
+  media: 'Plays video and audio clips from that connection, such as game highlights, and keeps them on this Mac for a while.',
   stream: 'Plays live streams from that connection, such as camera video or TV channels.',
   speech: 'Speak aloud: can say things in your Dashledge voice while it’s on screen.',
 };
@@ -69,6 +70,7 @@ export function permissionSummary(manifest, previous = null) {
     push(line, isNew);
   }
   if (addedOf('image').length && !addedOf('permission').includes('images') && permissions.includes('images')) push('Loads more kinds of images from that connection.', true);
+  if (addedOf('media').length && !addedOf('permission').includes('media') && permissions.includes('media')) push('Plays more kinds of clips from that connection.', true);
   if (addedOf('stream').length && !addedOf('permission').includes('stream') && permissions.includes('stream')) push('Opens more kinds of live streams from that connection.', true);
   if (!lines.length) lines.push('Shows its own view only. It can’t reach the network.');
   return lines;

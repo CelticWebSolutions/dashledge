@@ -173,6 +173,10 @@ Dashledge.mac.onMetrics(({cpu, gpu, memory, network, chip}) => { /* … */ });
 poster.src = await Dashledge.image('api/v3/mediacover/12/poster-250.jpg');
 snapshot.src = await Dashledge.image('api/front_door/latest.jpg?h=360', {fresh: true});
 
+// media: a video or audio clip your manifest's `media` patterns allow.
+const clip = await Dashledge.media.open('https://cdn.example.com/clips/12/goal.mp4', {keepUntil: endOfToday});
+video.src = clip.url;      // plays and seeks from this Mac; clip.close() when done
+
 // stream: a WebSocket your manifest's `streams` declare, opened on the connection.
 const live = await Dashledge.stream.open('live', {camera: 'front_door'});
 live.onmessage = ({data}) => typeof data === 'string' ? handshake(data) : append(data);
@@ -186,6 +190,7 @@ live.onmessage = ({data}) => typeof data === 'string' ? handshake(data) : append
 - **speech** says one line (up to 500 characters) in the natural voice the user chose in **Settings › Voice**. You don't choose the voice or volume. Numbers, times, symbols and unfamiliar words are handled for you. Nothing is said until the user has downloaded the natural voices, while Dashledge's voice is muted, during their quiet hours, or within a second of another widget's line; `say` then resolves with `{spoken: false, reason: 'unavailable' | 'muted' | 'quiet' | 'busy'}`. Only views on screen may speak, so keep anything important visible as well.
 - **mac.metrics** reports CPU, per-core load, GPU, memory, network throughput, uptime and the chip name. It never includes the Mac's name, volumes or network interfaces.
 - **images** needs `"images"` in the manifest: up to 16 patterns, each a path under the connection's address or a full URL on a connector host, where `*` matches within one path segment. For example `["api/v3/mediacover/*/*.jpg", "https://image.tmdb.org/t/p/*/*"]`. Dashledge fetches the image (with the connection's credential only on the connection), accepts only JPEG, PNG, GIF and WebP, caches it for 10 minutes, and resolves with a `blob:` URL. A query such as `?h=360` may follow the path. A path segment may carry percent-escapes for names like `TA%26M` (`encodeURIComponent`), but not escapes of `/`, `\`, `.`, `%` or control characters. Pass `{fresh: true}` for images that change, like camera snapshots. Pass `{keepUntil}`, a `Date` or epoch milliseconds up to 8 days ahead, for an image that stays right until a known time, such as tonight's matchup art: Dashledge keeps it on disk until then and asks the server once, even across restarts. Asking again with a later time extends the keep without a fetch. Each widget keeps up to 64 MiB; images due to expire soonest make room first. Paths are relative to the address, so strip a leading `/` and any URL base the server includes.
+- **media** needs `"media"` in the manifest: up to 16 patterns, written like `images` patterns, such as `["api/recordings/*/*.mp4", "https://cdn.example.com/clips/*/*.mp4"]`. `Dashledge.media.open(path)` downloads the clip once, with the connection's credential only on the connection, and resolves with `{url, type, size, close()}`. Set `url` as a `<video>` or `<audio>` `src`; it plays and seeks in byte ranges from this Mac, so the server is asked once however often the user scrubs. Dashledge accepts MP4, MOV, M4A, WebM, MP3, Ogg, WAV, FLAC and AAC files up to 256 MiB that answer with an audio, video or `application/octet-stream` type, checks the file's signature, and doesn't follow redirects. HLS playlists (`.m3u8`) and web pages are refused: ask the server for the MP4 rendition. Files are kept for an hour, or until `{keepUntil}` (a `Date` or epoch milliseconds, at most 8 days ahead); opening the same clip in that time plays the kept file, and a later `keepUntil` extends it. Each widget keeps up to 1 GiB, and clips due to expire soonest make room first. A placement may have 8 clips open; past that `open()` rejects with an `Error` whose message starts with `Media limit:`. Closing the widget releases its clips. `samples/clip-player.js` plays one with 44-pixel controls, a seek bar that works on the Edge, and a "Tap for sound" offer when WebKit refuses to start with sound, which touch from the Edge can't always unlock.
 - **stream** needs `"streams"` in the manifest: up to 8 `{"id", "path"}` routes on the connection, with `{placeholders}` in the path or query, such as `{"id": "live", "path": "live/mse/api/ws?src={camera}"}` for Frigate. Dashledge opens them as `ws`/`wss` with the connection's credential and saved certificate, and each placement may keep 4 open (16 across a widget's placements). Past a limit, `open()` rejects with an `Error` whose message starts with `Stream limit:`; fall back on it, for example to snapshots. Text frames arrive as strings, binary frames as ArrayBuffers; `send()` takes text up to 64 KiB. Streams close when the widget leaves the screen. To play fMP4 video, attach a `MediaSource` with `video.srcObject = mediaSource`: a `blob:` media URL doesn't play in the widget's sandboxed frame. `samples/mse-player.js` does this for go2rtc. Show the `<video>` itself rather than drawing it on a canvas, which plays unevenly in a widget's frame. Create the element with `document.createElement` or `document.importNode`: a `<video>` cloned from a `<template>` with `cloneNode` plays but shows black.
 - **An HTTP stream** is a route with `"transport": "http"`, such as `{"id": "tv", "path": "proxy/ts/stream/{channel}?output_format=fmp4", "transport": "http"}`: a GET whose body is live audio or video, like an IPTV channel. Dashledge sends it with the connection's credential and relays the body as ArrayBuffers of about 64 KiB. `onopen` gets `{status, contentType}`, so a view can tell fragmented MP4 (`video/mp4`, ready for a `MediaSource`) from MPEG-TS (`video/mp2t`, which needs converting first). Only `video/*`, `audio/*` and `application/octet-stream` replies are relayed; anything else, a redirect or an error status ends with `onerror` carrying `status`, then `onclose`. Dashledge doesn't follow redirects, so ask the server to proxy the stream itself. It takes no `send()`, closes when nothing arrives for 20 seconds, and counts toward the same stream limits.
 
@@ -206,6 +211,24 @@ const player = playLive(document.querySelector('video'), 'live', {camera: 'front
 ```
 
 `playLive` offers go2rtc the codecs this Mac decodes, attaches the stream with `video.srcObject`, keeps about 10 seconds buffered near the live edge, reconnects with backoff, and pauses while the page is hidden. Cameras send a keyframe only every few seconds, and WebKit won't evict the group of pictures being played, so a trim can remove nothing. The player therefore trims only behind the playhead and at most every 5 seconds. It starts afresh when the buffer passes 90 seconds anyway, or when no data arrives or the picture stops moving for 12 seconds. Keep those guards if you write your own player: trimming on every append loops on `remove()` and freezes the picture after a few seconds. For a grid, show `Dashledge.image('api/<camera>/latest.jpg?h=360', {fresh: true})` snapshots and play live video only for the camera the user opens. Each placement keeps at most 4 streams, and a widget 16 across its placements. When `open()` rejects with a message starting `Stream limit:`, show refreshing snapshots instead. go2rtc on its own port uses `api/ws?src={camera}`.
+
+### Video clips
+
+Declare the clip routes, and the clip's host among the connector's hosts if it isn't the connection, then copy `samples/clip-player.js` into your view:
+
+```json
+"permissions": ["media", "images"],
+"connector": {"entry": "connector.js", "hosts": ["https://cdn.example.com"]},
+"media": ["https://cdn.example.com/clips/*/*.mp4"]
+```
+
+```js
+const player = playClip(stage, clip.mp4, {title: clip.title, keepUntil: endOfToday,
+  onState: state => badge.textContent = state,   // loading, playing, paused, ended, error
+  onClose: () => player.stop()});
+```
+
+`playClip` creates the `<video>` itself, starts with sound and falls back to muted with a "Tap for sound" button, and `stop()` releases the clip. Show a thumbnail with `Dashledge.image` and start the clip only when the user taps it: each open downloads the whole file.
 
 ### Commands to your connector
 

@@ -185,7 +185,7 @@ export function registerFrame(frame, {viewer, feed, kind = '', title = '', comma
   const entry = {frame, viewer, feed, kind, title: clean(title, 64) || 'Widget', commands, actions, permissions, schema, source, connectionType,
     connectorCommands,
     settings: settingValues(schema, saved), openSettings, colors, displayName, host, serverField, native,
-    serverName: '', window: null, data: null, ready: false, metrics: false, keyboard: null, streams: new Set()};
+    serverName: '', window: null, data: null, ready: false, metrics: false, keyboard: null, streams: new Set(), media: new Set()};
   entries.add(entry);
   // Readiness comes from the view's `ready`, which each new document sends; load fires
   // after it, so it only maps the window.
@@ -196,6 +196,8 @@ export function registerFrame(frame, {viewer, feed, kind = '', title = '', comma
     entry.keyboard?.dialog.close();
     for (const stream of entry.streams) invoke('package_stream_close', {id: entry.feed, viewer: entry.viewer, stream}).catch(() => {});
     entry.streams.clear();
+    for (const url of entry.media) invoke('package_media_close', {id: entry.feed, viewer: entry.viewer, url}).catch(() => {});
+    entry.media.clear();
   };
   unregister.colors = next => {
     entry.colors = next || null;
@@ -264,6 +266,9 @@ export async function handleMessage(entry, message) {
     case 'ready':
       entry.ready = true;
       entry.metrics = false;
+      // A new document can't reach the clips the last one opened: release them.
+      for (const url of entry.media) invoke('package_media_close', {id: entry.feed, viewer: entry.viewer, url}).catch(() => {});
+      entry.media.clear();
       post(entry, {type: 'state', state: packageState(entry)});
       if (entry.data) post(entry, {type: 'data', ...entry.data});
       return;
@@ -321,6 +326,26 @@ export async function handleMessage(entry, message) {
             ...connectionIndex(message.args?.connection), ...(Number.isFinite(keepUntil) && keepUntil > 0 ? {keepUntil} : {})});
           const buffer = bytes instanceof ArrayBuffer ? bytes : new Uint8Array(bytes).buffer;
           return post(entry, {type: 'reply', id: message.id, value: {type: imageType(buffer), bytes: buffer}}, [buffer]);
+        }
+        // media: a clip the manifest's `media` patterns allow. Rust downloads it once into
+        // its cache and answers with a /widget-media/ URL the frame's <video> plays in byte
+        // ranges; the bytes never cross the bridge.
+        if (message.name === 'media.open' && granted(entry, 'media')) {
+          if (entry.media.size >= 8) return reply(undefined, 'Media limit: this placement may keep at most 8 clips open.');
+          const path = typeof message.args?.path === 'string' ? message.args.path.slice(0, 2048) : '';
+          const keepUntil = Number(message.args?.keepUntil);
+          const opened = await invoke('package_media_open', {id: entry.feed, viewer: entry.viewer, path,
+            ...connectionIndex(message.args?.connection), ...(Number.isFinite(keepUntil) && keepUntil > 0 ? {keepUntil} : {})});
+          const url = typeof opened?.url === 'string' && opened.url.startsWith('/widget-media/') ? opened.url : '';
+          if (!url) return reply(undefined, 'Dashledge couldn’t open that clip');
+          entry.media.add(url);
+          return reply({url, type: String(opened.type || ''), size: Number(opened.size) || 0});
+        }
+        if (message.name === 'media.close' && granted(entry, 'media')) {
+          const url = message.args?.url;
+          if (!entry.media.delete(url)) return reply(false);
+          await invoke('package_media_close', {id: entry.feed, viewer: entry.viewer, url});
+          return reply(true);
         }
         // stream: a WebSocket the manifest declares, opened by Rust on the connection.
         if (message.name === 'stream.open' && granted(entry, 'stream')) return reply(await openStream(entry, message.args));

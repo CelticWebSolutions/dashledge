@@ -77,6 +77,7 @@ fn example() -> Result<Vec<u8>, String> {
         ("dashledge.d.ts", include_bytes!("../../widgets/example/dashledge.d.ts").as_slice()),
         ("samples/declarative.widget.json", include_bytes!("../../widgets/example/samples/declarative.widget.json").as_slice()),
         ("samples/mse-player.js", include_bytes!("../../widgets/example/samples/mse-player.js").as_slice()),
+        ("samples/clip-player.js", include_bytes!("../../widgets/example/samples/clip-player.js").as_slice()),
     ] {
         zip.start_file(name, FileOptions::default())
             .map_err(|e| e.to_string())?;

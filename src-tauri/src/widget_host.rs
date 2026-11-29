@@ -415,6 +415,17 @@ pub fn serve(req: Request<Vec<u8>>, res: &mut Response<Cow<'static, [u8]>>) {
         };
         return;
     }
+    // A view's audio or video file (the `media` capability), from disk in byte ranges.
+    if let Some(token) = req.uri().path().strip_prefix("/widget-media/") {
+        let range = req.headers().get("range").and_then(|v| v.to_str().ok());
+        let (status, headers, body) = crate::package_playback::serve(token, range);
+        let mut builder = Response::builder().status(status).header("X-Content-Type-Options", "nosniff");
+        for (name, value) in headers {
+            builder = builder.header(name, value);
+        }
+        *res = builder.body(Cow::Owned(body)).unwrap();
+        return;
+    }
     let Some(route) = req.uri().path().strip_prefix("/widget-view/") else {
         return;
     };

@@ -319,3 +319,83 @@ test('the SDK reuses an image and extends its keep without fetching it again', a
   assert.deepEqual({...images().at(-1), connection: undefined}, {path: 'nfl/a/b/thumb.png', connection: undefined, keepUntil: 2000, fresh: false}, 'only extends the keep');
   assert.equal(await D.image('nfl/a/b/thumb.png', {fresh: true}), 'blob:2', 'fresh fetches again');
 });
+
+test('clips open only with the permission, stay within the frame and close with it', async () => {
+  const refused = frameFor({permissions: []});
+  assert.equal((await command(refused.entry, refused.posted, 'media.open', {path: 'clips/a.mp4'})).error, 'Unknown widget command');
+
+  const calls = [];
+  const previous = window.__TAURI__.core.invoke;
+  let token = 0;
+  window.__TAURI__.core.invoke = async (cmd, args) => {
+    calls.push([cmd, args]);
+    return cmd === 'package_media_open' ? {url: `/widget-media/t${++token}`, type: 'video/mp4', size: 1234, extra: 'dropped'} : null;
+  };
+  try {
+    const {entry, posted, unregister} = frameFor({permissions: ['media']});
+    const opened = await command(entry, posted, 'media.open', {path: 'clips/a.mp4', keepUntil: 1_900_000_000_000, connection: 1});
+    assert.deepEqual(opened.value, {url: '/widget-media/t1', type: 'video/mp4', size: 1234}, 'only the documented fields cross');
+    assert.deepEqual(calls.at(-1), ['package_media_open', {id: 'pkg-1', viewer: 'v', path: 'clips/a.mp4', connection: 1, keepUntil: 1_900_000_000_000}]);
+    await command(entry, posted, 'media.open', {path: 'clips/b.mp4', keepUntil: 'later'});
+    assert.equal('keepUntil' in calls.at(-1)[1], false, 'a keep time must be a number');
+
+    assert.equal((await command(entry, posted, 'media.close', {url: '/widget-media/other'})).value, false, 'only its own clips');
+    assert.equal(calls.at(-1)[0], 'package_media_open', 'an unknown url never reaches Rust');
+    assert.equal((await command(entry, posted, 'media.close', {url: '/widget-media/t1'})).value, true);
+    assert.deepEqual(calls.at(-1), ['package_media_close', {id: 'pkg-1', viewer: 'v', url: '/widget-media/t1'}]);
+
+    for (let i = 0; i < 7; i++) await command(entry, posted, 'media.open', {path: `clips/${i}.mp4`});
+    assert.match((await command(entry, posted, 'media.open', {path: 'clips/9.mp4'})).error, /^Media limit:/, 'at most 8 open');
+
+    window.__TAURI__.core.invoke = async (cmd, args) => { calls.push([cmd, args]); return cmd === 'package_media_open' ? {url: 'https://evil.example/x'} : null; };
+    await command(entry, posted, 'media.close', {url: '/widget-media/t2'});
+    assert.equal((await command(entry, posted, 'media.open', {path: 'clips/c.mp4'})).error, 'Dashledge couldn’t open that clip');
+
+    calls.length = 0;
+    unregister();
+    assert.equal(calls.filter(([cmd]) => cmd === 'package_media_close').length, 7, 'closing the frame releases every clip');
+  } finally {
+    window.__TAURI__.core.invoke = previous;
+  }
+});
+
+test('a new document releases the clips the last one opened', async () => {
+  const calls = [];
+  const previous = window.__TAURI__.core.invoke;
+  window.__TAURI__.core.invoke = async (cmd, args) => { calls.push([cmd, args]); return {url: '/widget-media/r1', type: 'video/mp4', size: 1}; };
+  try {
+    const {entry, posted} = frameFor({permissions: ['media']});
+    await command(entry, posted, 'media.open', {path: 'clips/a.mp4'});
+    await handleMessage(entry, {dashledge: 1, type: 'ready'});
+    assert.deepEqual(calls.at(-1), ['package_media_close', {id: 'pkg-1', viewer: 'v', url: '/widget-media/r1'}]);
+    assert.equal(entry.media.size, 0);
+  } finally {
+    window.__TAURI__.core.invoke = previous;
+  }
+});
+
+test('the install sheet names the media capability and new clip routes', () => {
+  assert.ok(permissionSummary({permissions: ['media'], media: ['clips/*.mp4']}).some(line => line.includes('video and audio clips')));
+  const lines = permissionSummary({permissions: ['media'], media: ['clips/*.mp4', 'trailers/*.mp4'],
+    added: [{kind: 'media', value: 'trailers/*.mp4'}]});
+  assert.ok(lines.includes('New: Plays more kinds of clips from that connection.'));
+});
+
+test('the SDK opens a clip as an absolute url and closes it', async () => {
+  const script = await readFile(new globalThis.URL('../ui/package-sdk.js', import.meta.url), 'utf8');
+  const listeners = new Map(), sent = [];
+  const host = {postMessage: message => {
+    sent.push(message);
+    if (message.type === 'command') queueMicrotask(() => listeners.get('message')({source: host, data: {dashledge: 1, type: 'reply', id: message.id,
+      value: message.name === 'media.open' ? {url: '/widget-media/abc', type: 'video/mp4', size: 99} : true}}));
+  }};
+  const window = {parent: host, addEventListener: (name, cb) => listeners.set(name, cb)};
+  const document = {documentElement: {dataset: {}, style: {setProperty() {}}}, addEventListener() {}, querySelector() { return null; }};
+  vm.runInNewContext(script, {window, document, Event, setTimeout, queueMicrotask, Blob, URL, location: {href: 'tauri://localhost/widget-view/f/index.html'}});
+  const clip = await window.Dashledge.media.open('https://cdn.example/a.mp4', {keepUntil: new Date(5000), connection: 1});
+  assert.equal(clip.url, 'tauri://localhost/widget-media/abc');
+  assert.deepEqual([clip.type, clip.size], ['video/mp4', 99]);
+  assert.deepEqual({...sent.at(-1).args}, {path: 'https://cdn.example/a.mp4', connection: 1, keepUntil: 5000}, 'the frame realm’s object, copied');
+  assert.equal(await clip.close(), true);
+  assert.deepEqual([sent.at(-1).name, {...sent.at(-1).args}], ['media.close', {url: '/widget-media/abc'}]);
+});

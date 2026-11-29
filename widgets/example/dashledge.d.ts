@@ -12,7 +12,7 @@
 // ---------------------------------------------------------------- views ----
 
 declare namespace DashledgeView {
-  type Permission = 'settings' | 'settings.choices' | 'keyboard' | 'ui' | 'mac.metrics' | 'reminders' | 'images' | 'stream' | 'speech';
+  type Permission = 'settings' | 'settings.choices' | 'keyboard' | 'ui' | 'mac.metrics' | 'reminders' | 'images' | 'media' | 'stream' | 'speech';
   /** `multi` settings hold a list (`["*"]` is every option, including later ones); `names` settings map option values to names. */
   type SettingValue = string | number | boolean | string[] | Record<string, string>;
 
@@ -148,6 +148,18 @@ declare namespace DashledgeView {
     connection?: number;
   }
 
+  /** A clip Dashledge downloaded for the view. */
+  interface Clip {
+    /** A `tauri://localhost/widget-media/…` URL for a `<video>` or `<audio>` `src`. It plays and seeks in byte ranges until `close()`. */
+    url: string;
+    /** The clip's type as its server sent it, such as `video/mp4`. */
+    type: string;
+    /** Its size in bytes. */
+    size: number;
+    /** Release the URL. Closing the widget releases every clip it opened. */
+    close(): Promise<boolean>;
+  }
+
   /** An open stream. Set the handlers right after `open()` resolves; events that arrived earlier follow. */
   interface Stream {
     readonly id: number;
@@ -190,6 +202,11 @@ declare namespace DashledgeView {
     };
     /** Requires the `images` permission. Load an image the manifest's `images` patterns allow: a path under the connection's address (`api/v3/mediacover/12/poster-250.jpg`) or a full URL on a connector host. Resolves with a `blob:` URL for `<img src>` or CSS. The same path reuses its URL; `{fresh: true}` fetches again, as for a camera snapshot, and revokes the previous URL. `{keepUntil}` (a `Date` or epoch milliseconds, at most 8 days ahead) keeps the image on disk until then, so the server is asked once across reloads and restarts; asking again with a later time extends the keep without a fetch. A path segment may carry percent-escapes (`TA%26M`), but not ones for `/`, `\`, `.`, `%` or control characters. Only JPEG, PNG, GIF and WebP load. */
     image(path: string, options?: {fresh?: boolean; keepUntil?: Date | number} & ConnectionOption): Promise<string>;
+    /** Requires the `media` permission. */
+    media: {
+      /** Download a clip the manifest's `media` patterns allow (a path under the connection's address, or a full URL on a connector host) and play it from this Mac. MP4, MOV, M4A, WebM, MP3, Ogg, WAV, FLAC and AAC files up to 256 MiB play; HLS playlists and web pages don't. Dashledge keeps the file for an hour, or until `keepUntil` (a `Date` or epoch milliseconds, at most 8 days ahead); opening it again in that time plays the kept copy without asking the server. At most 8 clips per placement are open at once; past that it rejects with an Error whose message starts with `Media limit:`. Create the `<video>` with `document.createElement`, not by cloning a `<template>`. */
+      open(path: string, options?: {keepUntil?: Date | number} & ConnectionOption): Promise<Clip>;
+    };
     /** Requires the `stream` permission. */
     stream: {
       /** Open a route the manifest's `streams` declare (a WebSocket, or with `"transport": "http"` a live audio or video body), on the placement's connection, filling its {placeholders} from `params`. Dashledge adds the credential. At most 4 per placement and 16 across a widget's placements; past either, it rejects with an Error whose message starts with `Stream limit:`. */

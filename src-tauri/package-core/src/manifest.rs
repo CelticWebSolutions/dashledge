@@ -54,6 +54,10 @@ pub struct Manifest {
     /// characters within one path segment.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<String>,
+    /// Video and audio files a view may play with the `media` permission, matched like
+    /// `images`: paths under the connection's address, or full URLs on a connector host.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub media: Vec<String>,
     /// WebSocket routes on the connection a view may open with the `stream` permission.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub streams: Vec<StreamRoute>,
@@ -112,6 +116,11 @@ pub enum Permission {
     /// Mute, quiet hours and a once-a-second limit apply; only while on screen.
     #[serde(rename = "speech")]
     Speech,
+    /// Video and audio files the manifest's `media` patterns allow, downloaded by
+    /// Dashledge and served to the view's own `<video>` or `<audio>` from Dashledge's origin
+    /// by `Dashledge.media.open()`: highlight clips, recordings.
+    #[serde(rename = "media")]
+    Media,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -1011,23 +1020,26 @@ pub fn validate(raw: &Value, origin: Origin) -> Result<Manifest, String> {
             return fail(format!("Stream route “{}” has an invalid query.", stream.path));
         }
     }
-    if granted.contains(&Permission::Images) != !manifest.images.is_empty() {
-        return fail("Declare the images permission together with at least one image route.");
-    }
-    if manifest.images.len() > 16 {
-        return fail("Declare at most 16 image routes.");
-    }
     let hosts = manifest.connector.as_ref().map(|c| c.hosts.clone()).unwrap_or_default();
-    for pattern in &manifest.images {
-        match split_origin(pattern) {
-            Some((origin, path)) => {
-                if !hosts.iter().any(|h| h == origin) {
-                    return fail(format!("Image route “{pattern}” must be on a host the connector declares."));
+    for (permission, list, what) in [(Permission::Images, &manifest.images, "image"), (Permission::Media, &manifest.media, "media")] {
+        if granted.contains(&permission) != !list.is_empty() {
+            return fail(format!("Declare the {} permission together with at least one {what} route.", if what == "image" { "images" } else { "media" }));
+        }
+        if list.len() > 16 {
+            return fail(format!("Declare at most 16 {what} routes."));
+        }
+        let title = if what == "image" { "Image" } else { "Media" };
+        for pattern in list {
+            match split_origin(pattern) {
+                Some((origin, path)) => {
+                    if !hosts.iter().any(|h| h == origin) {
+                        return fail(format!("{title} route “{pattern}” must be on a host the connector declares."));
+                    }
+                    image_path(path, true)?;
                 }
-                image_path(path, true)?;
+                None if manifest.sources.is_none() => return fail(format!("{title} routes under the connection need sources.")),
+                None => image_path(pattern, true)?,
             }
-            None if manifest.sources.is_none() => return fail("Image routes under the connection need sources."),
-            None => image_path(pattern, true)?,
         }
     }
     if granted.contains(&Permission::Settings) != !manifest.settings.is_empty() {
@@ -1358,6 +1370,38 @@ mod tests {
         assert!(validate(&escaped, Origin::Installed).is_err(), "patterns stay unescaped; * matches escapes");
         assert_eq!(split_origin("https://api.example.com/t/p/*"), Some(("https://api.example.com", "t/p/*")));
         assert!(image_query("h=360&bbox=1") && !image_query("x=<script>"));
+    }
+
+    #[test]
+    fn media_routes_need_the_permission_and_stay_on_declared_hosts() {
+        let mut p = installed();
+        p["permissions"] = json!(["media"]);
+        p["media"] = json!(["api/clips/*.mp4", "https://api.example.com/v/*/*.mp4"]);
+        let m = validate(&p, Origin::Installed).unwrap();
+        assert_eq!(m.media.len(), 2);
+        assert!(m.images.is_empty(), "media and images are separate lists");
+        let mut missing = p.clone();
+        missing["permissions"] = json!([]);
+        assert!(validate(&missing, Origin::Installed).unwrap_err().contains("media permission"));
+        let mut empty = p.clone();
+        empty["media"] = json!([]);
+        assert!(validate(&empty, Origin::Installed).is_err(), "the permission needs a route");
+        for bad in ["../clip.mp4", "/api/x.mp4", "https://elsewhere.example/x.mp4", "api/{id}.mp4", "api/%26/*.mp4"] {
+            let mut q = p.clone();
+            q["media"] = json!([bad]);
+            assert!(validate(&q, Origin::Installed).is_err(), "{bad}");
+        }
+        let keyless = json!({"apiVersion": 2, "id": "plugin.clips", "title": "Clips", "icon": "i.png", "view": {"entry": "index.html"},
+            "permissions": ["media"], "connector": {"entry": "c.js", "hosts": ["https://cdn.example.com"]}});
+        let mut ok = keyless.clone();
+        ok["media"] = json!(["https://cdn.example.com/*/*.mp4"]);
+        assert!(validate(&ok, Origin::Installed).is_ok(), "a plugin without a connection plays from its hosts");
+        let mut no_sources = keyless.clone();
+        no_sources["media"] = json!(["api/clips/*.mp4"]);
+        assert!(validate(&no_sources, Origin::Installed).unwrap_err().contains("need sources"));
+        let mut too_many = p.clone();
+        too_many["media"] = json!((0..17).map(|i| format!("api/{i}/*.mp4")).collect::<Vec<_>>());
+        assert!(validate(&too_many, Origin::Installed).is_err());
     }
 
     #[test]
