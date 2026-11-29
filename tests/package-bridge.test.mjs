@@ -100,7 +100,17 @@ test('a mouse swipe-up inside a view reaches the host in dashboard coordinates',
   const lifts = [];
   window.__edgeLift = (...points) => lifts.push(points);
   const entry = {frame, viewer: 'v9', feed: 'f9', commands: []};
+  // A lift the user didn't make (no recent touch, no focus) opens nothing.
   await handleMessage(entry, {type: 'lift', from: [640, 530], to: [640, 330]});
+  assert.deepEqual(lifts, []);
+  // In the preview, the clicked frame holds keyboard focus.
+  globalThis.document = {hidden: false, activeElement: frame};
+  try {
+    await handleMessage(entry, {type: 'lift', from: [640, 530], to: [640, 330]});
+  } finally {
+    delete globalThis.document;
+  }
+  frame.__lastTouch = Date.now();
   await handleMessage(entry, {type: 'lift', from: ['640', 530], to: [640, 330]});
   await handleMessage(entry, {type: 'lift', from: [640, 530]});
   assert.deepEqual(lifts, [[960, 535, 960, 435]]);

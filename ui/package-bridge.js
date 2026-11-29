@@ -369,6 +369,8 @@ export async function handleMessage(entry, message) {
     case 'lift': {
       // A mouse drag inside the view, in its coordinates. Map it to the dashboard's.
       const points = [message.from, message.to];
+      // Only a drag the user made: in the preview the clicked frame holds keyboard focus.
+      if (!onScreen(entry) || !(touchedRecently(entry) || focused(entry))) return;
       if (!points.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) return;
       const frame = entry.frame, rect = frame.getBoundingClientRect();
       if (!rect.width || !rect.height || !frame.offsetWidth || !frame.offsetHeight) return;
