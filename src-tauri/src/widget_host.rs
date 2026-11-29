@@ -365,6 +365,24 @@ fn resource(id: &str, path: &str) -> Option<(Vec<u8>, &'static str)> {
         .is_some_and(|(info, _)| info.manifest.permissions.contains(&crate::package_manifest::Permission::Ui));
     view_file(&root, path, ui)
 }
+/// `path` under `root`, only when it names a file a package check would have read: no
+/// part of it is a link or a folder the reader skips (`node_modules`, hidden entries),
+/// and it resolves inside `root`. An unpacked folder is live, so a link added after it
+/// was checked must not lead a view out of it.
+fn contained(root: &Path, path: &str) -> Option<std::path::PathBuf> {
+    let mut file = root.to_path_buf();
+    for part in path.split('/') {
+        if part.is_empty() || part.starts_with('.') || part == "node_modules" {
+            return None;
+        }
+        file.push(part);
+        if fs::symlink_metadata(&file).ok()?.file_type().is_symlink() {
+            return None;
+        }
+    }
+    let (real, base) = (file.canonicalize().ok()?, root.canonicalize().ok()?);
+    (real.starts_with(&base) && real.is_file()).then_some(real)
+}
 /// A file from a view folder or feed directory. HTML pages get the package SDK, and
 /// Dashledge's UI kit when the manifest declares `ui`.
 fn view_file(root: &Path, path: &str, ui: bool) -> Option<(Vec<u8>, &'static str)> {
@@ -387,7 +405,7 @@ fn view_file(root: &Path, path: &str, ui: bool) -> Option<(Vec<u8>, &'static str
         "webp" => "image/webp",
         _ => return None,
     };
-    let file = root.join(path);
+    let file = contained(root, path)?;
     let data = if path.ends_with(".html") {
         let html = fs::read_to_string(file).ok()?;
         let kit = if ui { "<link rel=\"stylesheet\" href=\"/package-ui.css\">" } else { "" };
@@ -445,4 +463,32 @@ pub fn serve(req: Request<Vec<u8>>, res: &mut Response<Cow<'static, [u8]>>) {
     } else {
         builder.status(404).body(Cow::Borrowed(&[][..])).unwrap()
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unpacked_views_never_follow_links_out_of_their_folder() {
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("secret.js"), "stolen").unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let view = root.path().join("view");
+        fs::create_dir_all(view.join("node_modules/pkg")).unwrap();
+        fs::write(view.join("app.js"), "ok").unwrap();
+        fs::write(view.join("node_modules/pkg/index.js"), "unchecked").unwrap();
+        // `read_folder` skips node_modules and hidden entries, so links there were never checked.
+        std::os::unix::fs::symlink(outside.path(), view.join("node_modules/escape")).unwrap();
+        std::os::unix::fs::symlink(outside.path().join("secret.js"), view.join("linked.js")).unwrap();
+        std::os::unix::fs::symlink(outside.path(), view.join("dir")).unwrap();
+
+        assert_eq!(view_file(&view, "app.js", false).map(|(b, _)| b), Some(b"ok".to_vec()));
+        assert!(view_file(&view, "node_modules/escape/secret.js", false).is_none(), "a link in a skipped folder");
+        assert!(view_file(&view, "node_modules/pkg/index.js", false).is_none(), "a file the check skipped");
+        assert!(view_file(&view, "linked.js", false).is_none(), "a linked file");
+        assert!(view_file(&view, "dir/secret.js", false).is_none(), "a linked folder");
+        assert!(view_file(&view, "../view/app.js", false).is_none());
+        assert!(view_file(&view, "missing.js", false).is_none());
+    }
 }
