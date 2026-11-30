@@ -27,8 +27,9 @@ pub const PORT: u16 = 8081;
 const LINE_LIMIT: usize = 1 << 20;
 /// Requests a session may have waiting for an answer.
 const IN_FLIGHT: usize = 32;
-/// Subscriptions a session may hold.
-const SUBSCRIPTIONS: usize = 64;
+/// Subscriptions a session may hold. Caseta follows each remote button on its own tag, and
+/// a bridge holds up to 75 devices of up to 5 buttons each.
+const SUBSCRIPTIONS: usize = 512;
 /// The largest request body a connector may send.
 const BODY_LIMIT: usize = 64 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
