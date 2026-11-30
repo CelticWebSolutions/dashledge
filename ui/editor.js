@@ -27,6 +27,7 @@ import {TOUCH_TEST_KEY,TOUCH_RESULT_KEY,requestTest,describe as describeTap} fro
 import {ROUTE_KEY,takeSettingsRoute,settingsTarget} from './settings-route.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
 import {presets,titles,id,resize,resizePlan,resizeMoving,freeSections,split,removeSection,layout,plugin,movePage,duplicatePage} from './model.js';
+import {dismissMenus} from './menus.js';
 import {addBundledDmdPage,ensure,state,current,activate,save,invoke,el,button,field,select} from './common.js';
 import {loadPackages,packageInfo,installedPackages} from './packages.js';
 await loadPackages();
@@ -151,7 +152,7 @@ function formDialog(title,fields,apply,submitLabel='Save',cancelLabel='Cancel'){
 function nameDialog(title,value,cb){const n=input(value);n.required=true;n.maxLength=60;formDialog(title,[field('Name',n)],()=>{if(!n.value.trim())throw Error('Enter a name');cb(n.value.trim())})}
 function pageControls(p){
   const move=delta=>change(()=>{let i=config.pages.indexOf(p),j=i+delta;if(j>=0&&j<config.pages.length)[config.pages[i],config.pages[j]]=[config.pages[j],config.pages[i]]});
-  const options=el('details','page-options');
+  const options=el('details','page-options');options.dataset.menu='';
   options.append(el('summary','','Page options'));
   options.append(row(
     button('Rename',()=>nameDialog('Rename page',p.name,name=>change(()=>p.name=name))),
@@ -875,6 +876,7 @@ function connections(widget){
       catch(e){health.textContent=String(e)}finally{sourcesStatus.set(endpointKey,health.textContent);test.disabled=false}
     });
     const menu=el('details','service-menu'),summary=el('summary','','•••');
+    menu.dataset.menu='';
     summary.setAttribute('aria-label','Options for '+connectionLabel(s));
     const recover=button('Recover previous credential',async()=>{
       try{await invoke('recover_credential',{kind:s.kind,address:s.address});notice('Previous credential recovered')}catch(e){notice(String(e))}
@@ -1686,6 +1688,7 @@ function syncEditor(){
 }
 window.addEventListener('storage',e=>{if(e.key==='edge-workbench.layout.v1')syncEditor()});
 window.addEventListener('pagehide',clearPreview);
+dismissMenus(document);
 // A tile on the Edge asked for the screen that fixes it (see settings-route.js).
 function followRoute(){
   const route=takeSettingsRoute();if(!route)return false;
