@@ -400,3 +400,5 @@
 .bridge-list:empty {display:none}
 .bridge-choice {min-height:44px}
 .bridge-choice[aria-pressed=true] {border-color:var(--accent);color:var(--accent)}
+
+.look-field{display:grid;gap:6px}.look-picker button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 16px;min-height:64px}.look-picker svg{width:56px;height:32px;display:block}.look-picker button span{font-size:.92em}
