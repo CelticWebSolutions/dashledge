@@ -876,6 +876,13 @@ function connections(widget){
     });
     const menu=el('details','service-menu'),summary=el('summary','','•••');
     summary.setAttribute('aria-label','Options for '+connectionLabel(s));
+    // The menu sizes to its longest item and opens leftward from its button, unless that
+    // would cross the panel's left edge, as it does when a narrow window wraps the row.
+    menu.addEventListener('toggle',()=>{
+      const list=menu.lastElementChild,box=menu.closest('.panel');if(!menu.open||!list||!box)return;
+      list.classList.remove('open-right');
+      if(list.getBoundingClientRect().left<box.getBoundingClientRect().left)list.classList.add('open-right');
+    });
     const recover=button('Recover previous credential',async()=>{
       try{await invoke('recover_credential',{kind:s.kind,address:s.address});notice('Previous credential recovered')}catch(e){notice(String(e))}
       menu.open=false;
