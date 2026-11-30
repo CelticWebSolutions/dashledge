@@ -1227,6 +1227,41 @@ pub(crate) fn feed_connection(id: &str, viewer: &str, index: Option<usize>) -> R
     Ok((feed.kind.clone(), connection))
 }
 
+/// When each package last opened a link, so a view can't open a stream of pages.
+static LAST_LINK: LazyLock<Mutex<HashMap<String, std::time::Instant>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Open a page a package view asked for in the user's browser (`links` permission). The
+/// bridge lets it through only on screen and after a tap in the view; here the URL must
+/// match the manifest's `links` (`link_allowed`), and a package opens at most one page a
+/// second.
+#[tauri::command]
+pub fn package_open_link(id: String, viewer: String, url: String) -> Result<(), String> {
+    let (kind, connections) = {
+        let feeds = FEEDS.lock().unwrap();
+        let feed = feeds.get(&id).filter(|f| f.viewers.contains_key(&viewer)).ok_or("Widget disconnected")?;
+        (feed.kind.clone(), feed.connections.clone())
+    };
+    let manifest = installed_manifest(&kind)?;
+    if !manifest.permissions.contains(&package_manifest::Permission::Links) {
+        return Err("This widget didn’t declare the links permission.".into());
+    }
+    let origins: Vec<String> = connections.iter()
+        .filter_map(|c| Url::parse(&c.address).ok()).map(|u| u.origin().ascii_serialization()).collect();
+    if !package_manifest::link_allowed(&manifest.links, &origins, &url) {
+        return Err("This widget may not open that page.".into());
+    }
+    {
+        let mut last = LAST_LINK.lock().unwrap();
+        let now = std::time::Instant::now();
+        if last.get(&kind).is_some_and(|at| now.duration_since(*at) < Duration::from_secs(1)) {
+            return Err("Wait a moment before opening another page.".into());
+        }
+        last.insert(kind, now);
+    }
+    // `link_allowed` parsed it as an http(s) URL, so `open` can't take it for a flag or a file.
+    std::process::Command::new("/usr/bin/open").arg(&url).spawn().map(|_| ()).map_err(|_| "Dashledge couldn’t open the browser.".to_string())
+}
+
 /// The manifest of an installed package, never a bundled one.
 pub(crate) fn installed_manifest(kind: &str) -> Result<Manifest, String> {
     Ok(installed_package(kind)?.0)

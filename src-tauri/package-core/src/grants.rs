@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 /// One thing a package may do. `kind` is one of `connections`, `auth`, `connectionType`,
 /// `data`, `action`, `connector`, `host`, `command`, `collector`, `image`, `media`,
-/// `stream`, `snmp` (an OID subtree) or `permission`.
+/// `stream`, `snmp` (an OID subtree), `link` or `permission`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Grant {
     pub kind: String,
@@ -72,6 +72,9 @@ pub fn grants(manifest: &Manifest) -> BTreeSet<Grant> {
     for subtree in manifest.snmp.iter().flat_map(|s| &s.oids) {
         out.insert(grant("snmp", subtree.clone()));
     }
+    for link in &manifest.links {
+        out.insert(grant("link", link.clone()));
+    }
     for permission in &manifest.permissions {
         out.insert(grant("permission", json(permission)));
     }
@@ -119,13 +122,15 @@ mod tests {
             "images": ["api/cover/*.jpg"],
             "media": ["api/clips/*.mp4"],
             "streams": [{"id": "live", "path": "api/ws"}, {"id": "tv", "path": "proxy/{channel}", "transport": "http"}],
-            "permissions": ["images", "media", "stream", "keyboard"]
+            "links": ["https://github.com", "connection"],
+            "permissions": ["images", "media", "stream", "keyboard", "links"]
         }));
         let added: Vec<_> = added_grants(&old, &new).into_iter().map(|g| format!("{}={}", g.kind, g.value)).collect();
         for expected in [
             "connections=2", "auth=bearer", "connectionType=nzbget", "auth=nzbget: basic", "action=POST api/pause",
             "connector=", "host=https://api.example.com", "command=search", "image=api/cover/*.jpg", "media=api/clips/*.mp4",
             "stream=live api/ws", "stream=tv proxy/{channel} (http)", "permission=images", "permission=media", "permission=stream", "permission=keyboard",
+            "link=https://github.com", "link=connection", "permission=links",
         ] {
             assert!(added.contains(&expected.to_string()), "{expected} missing from {added:?}");
         }

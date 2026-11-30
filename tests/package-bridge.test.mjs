@@ -118,6 +118,61 @@ test('a touch command reaches the collector only on screen, right after a touch'
   assert.equal(calls.length, count);
 });
 
+test('a link opens only with the permission, on screen, once per tap', async () => {
+  const {frame, posted} = fakeFrame();
+  const entry = {frame, viewer: 'v-link', feed: 'f-link', commands: [], permissions: ['links'], linkTouch: null, linkFocusSpent: false};
+  const open = (id, url = 'https://github.com/o/r/pull/1') => handleMessage(entry, {type: 'command', id, name: 'link.open', args: {url}});
+  const before = calls.length;
+
+  // No touch: refused before the host hears of it.
+  await open(1);
+  assert.equal(posted.at(-1)[0].error, 'Error: Links open only after a tap in the widget');
+  frame.__lastTouch = Date.now() - 5000;
+  await open(2);
+  assert.equal(posted.at(-1)[0].error, 'Error: Links open only after a tap in the widget');
+  assert.equal(calls.length, before);
+
+  // A fresh touch opens one page; the same touch can't open a second.
+  frame.__lastTouch = Date.now();
+  await open(3);
+  assert.deepEqual(calls.at(-1), ['package_open_link', {id: 'f-link', viewer: 'v-link', url: 'https://github.com/o/r/pull/1'}]);
+  assert.equal(posted.at(-1)[0].value, true);
+  await open(4, 'https://github.com/o/r/pull/2');
+  assert.equal(posted.at(-1)[0].error, 'Error: Links open only after a tap in the widget');
+  assert.equal(calls.length, before + 1);
+
+  // Hidden page: refused even right after a touch, in a loop.
+  frame.closest = selector => selector === '[hidden]' ? {} : null;
+  globalThis.document = {hidden: false};
+  try {
+    for (let id = 10; id < 20; id++) {
+      frame.__lastTouch = Date.now() + id;
+      await open(id);
+    }
+  } finally {
+    delete globalThis.document;
+    frame.closest = () => null;
+  }
+  assert.equal(calls.length, before + 1);
+  assert.equal(posted.at(-1)[0].error, 'Error: Links open only while the widget is on screen');
+
+  // No URL, or one too long, never reaches the host (Rust checks the origin itself).
+  frame.__lastTouch = Date.now() + 100;
+  await open(30, '');
+  assert.match(posted.at(-1)[0].error, /full https URL/);
+  await open(31, 'https://github.com/' + 'a'.repeat(2048));
+  assert.match(posted.at(-1)[0].error, /full https URL/);
+  assert.equal(calls.length, before + 1);
+
+  // Without the permission it's an unknown command.
+  const bare = fakeFrame();
+  bare.frame.__lastTouch = Date.now();
+  await handleMessage({frame: bare.frame, viewer: 'v-bare', feed: 'f-bare', commands: [], permissions: []},
+    {type: 'command', id: 40, name: 'link.open', args: {url: 'https://github.com/'}});
+  assert.equal(bare.posted.at(-1)[0].error, 'Unknown widget command');
+  assert.equal(calls.length, before + 1);
+});
+
 test('swipes, the page picker and gesture verdicts are forwarded safely', async () => {
   const {frame} = fakeFrame();
   const entry = {frame, viewer: 'v4', feed: 'f4', commands: []};

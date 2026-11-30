@@ -65,6 +65,11 @@ pub struct Manifest {
     /// whose `sources.protocol` is `snmp`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snmp: Option<Snmp>,
+    /// Pages a view may open in the browser with the `links` permission: https origins
+    /// (`https://github.com`), every subdomain of a domain (`https://*.atlassian.net`), or
+    /// `connection` for the origins of the placement's own connections.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connector: Option<Connector>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -130,6 +135,10 @@ pub enum Permission {
     /// sends a SET.
     #[serde(rename = "snmp")]
     Snmp,
+    /// Open a page the manifest's `links` allow in the user's browser, with
+    /// `Dashledge.openLink()`: only on screen, and once per tap in the view.
+    #[serde(rename = "links")]
+    Links,
 }
 
 /// What a package may read over SNMP. Dashledge makes every request, adds the community
@@ -898,6 +907,78 @@ pub fn host_origin(host: &str) -> Result<String, String> {
     Ok(url.origin().ascii_serialization())
 }
 
+/// The `links` entry for the origins of the placement's own connections.
+pub const LINK_CONNECTION: &str = "connection";
+/// The longest URL a view may ask Dashledge to open.
+pub const LINK_MAX: usize = 2048;
+
+/// Check one `links` entry and return it normalized: `connection`, an https origin, or
+/// `https://*.` and a domain of at least two labels, which allows its subdomains only.
+pub fn link_pattern(pattern: &str) -> Result<String, String> {
+    if pattern == LINK_CONNECTION {
+        return Ok(pattern.into());
+    }
+    let invalid = || format!("Link “{pattern}” must be an https origin such as https://github.com, https://*.example.com or “connection”.");
+    if let Some(domain) = pattern.strip_prefix("https://*.") {
+        let domain = domain.trim_end_matches('/').to_ascii_lowercase();
+        let labels: Vec<&str> = domain.split('.').collect();
+        let label_ok = |l: &&str| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-')
+            && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        // A whole top-level domain (`*.com`) or a bare IP-like run of digits is refused.
+        if labels.len() < 2 || !labels.iter().all(label_ok) || labels.last().is_some_and(|l| l.bytes().all(|b| b.is_ascii_digit())) {
+            return Err(invalid());
+        }
+        return Ok(format!("https://*.{domain}"));
+    }
+    if !pattern.starts_with("https://") {
+        return Err(invalid());
+    }
+    let origin = host_origin(pattern).map_err(|_| invalid())?;
+    let host = origin.trim_start_matches("https://").rsplit_once(':').map_or(&origin["https://".len()..], |(h, _)| h);
+    if !host.bytes().all(|b| b.is_ascii_alphanumeric() || b"-.[]:".contains(&b)) {
+        return Err(invalid());
+    }
+    Ok(origin)
+}
+
+/// Whether a view may open `url`: https (or a connection's own `http://` origin), no
+/// user name or password, at most `LINK_MAX` long, and on an origin `patterns` allow.
+/// `connections` are the origins of the placement's connections.
+pub fn link_allowed(patterns: &[String], connections: &[String], url: &str) -> bool {
+    if url.len() > LINK_MAX || url.bytes().any(|b| b.is_ascii_control() || b == b' ') {
+        return false;
+    }
+    let Ok(parsed) = url::Url::parse(url) else { return false };
+    if !matches!(parsed.scheme(), "https" | "http") || !parsed.username().is_empty() || parsed.password().is_some() {
+        return false;
+    }
+    let Some(host) = parsed.host_str() else { return false };
+    let origin = parsed.origin().ascii_serialization();
+    patterns.iter().any(|pattern| {
+        if pattern == LINK_CONNECTION {
+            return connections.iter().any(|c| *c == origin);
+        }
+        if parsed.scheme() != "https" {
+            return false;
+        }
+        match pattern.strip_prefix("https://*.") {
+            Some(domain) => parsed.port().is_none() && host.len() > domain.len() + 1
+                && host.ends_with(domain) && host.as_bytes()[host.len() - domain.len() - 1] == b'.',
+            None => *pattern == origin,
+        }
+    })
+}
+
+fn unique_text(items: &[String], field: &str) -> Result<(), String> {
+    let mut seen = HashSet::new();
+    for item in items {
+        if !seen.insert(item) {
+            return fail(format!("{field} “{item}” is declared twice."));
+        }
+    }
+    Ok(())
+}
+
 fn unique<'a>(ids: impl Iterator<Item = &'a str>, field: &str) -> Result<(), String> {
     let mut seen = HashSet::new();
     for id in ids {
@@ -1136,6 +1217,17 @@ pub fn validate(raw: &Value, origin: Origin) -> Result<Manifest, String> {
                 None => image_path(pattern, true)?,
             }
         }
+    }
+    if granted.contains(&Permission::Links) != !manifest.links.is_empty() {
+        return fail("Declare the links permission together with at least one link.");
+    }
+    if manifest.links.len() > 8 {
+        return fail("Declare at most 8 links.");
+    }
+    manifest.links = manifest.links.iter().map(|l| link_pattern(l)).collect::<Result<_, _>>()?;
+    unique_text(&manifest.links, "Link")?;
+    if manifest.links.iter().any(|l| l == LINK_CONNECTION) && manifest.sources.is_none() {
+        return fail("The connection link opens the placement's own server, so it needs sources.");
     }
     if granted.contains(&Permission::Settings) != !manifest.settings.is_empty() {
         return fail("Declare the settings permission together with at least one setting.");
@@ -1431,6 +1523,59 @@ mod tests {
         // Serialized back the way widget.json spells it, for the settings window.
         assert_eq!(serde_json::to_value(Auth::Query { name: "apikey".into() }).unwrap(), json!({"query": "apikey"}));
         assert_eq!(serde_json::to_value(Auth::EmbyToken).unwrap(), json!("emby-token"));
+    }
+
+    #[test]
+    fn links_need_the_permission_and_are_https_origins() {
+        let mut p = installed();
+        p["permissions"] = json!(["links"]);
+        p["links"] = json!(["https://GitHub.com/", "https://*.Atlassian.net", "connection"]);
+        let m = validate(&p, Origin::Installed).unwrap();
+        assert_eq!(m.links, ["https://github.com", "https://*.atlassian.net", "connection"]);
+        let mut missing = p.clone();
+        missing["permissions"] = json!([]);
+        assert!(validate(&missing, Origin::Installed).is_err(), "links without the permission");
+        let mut empty = p.clone();
+        empty["links"] = json!([]);
+        assert!(validate(&empty, Origin::Installed).is_err(), "the permission without links");
+        for bad in ["http://github.com", "javascript:alert(1)", "https://github.com/login", "https://u:p@github.com", "https://*.com",
+                    "https://*.", "https://*.-x.com", "https://gi*thub.com", "https://*.10.0.0.1", "github.com", "file:///etc", "connections"] {
+            let mut q = p.clone();
+            q["links"] = json!([bad]);
+            assert!(validate(&q, Origin::Installed).is_err(), "{bad}");
+        }
+        let mut twice = p.clone();
+        twice["links"] = json!(["https://github.com", "https://github.com/"]);
+        assert!(validate(&twice, Origin::Installed).is_err(), "a link declared twice");
+        let mut many = p.clone();
+        many["links"] = json!((0..9).map(|i| format!("https://h{i}.example.com")).collect::<Vec<_>>());
+        assert!(validate(&many, Origin::Installed).is_err(), "more than 8 links");
+        let mut sourceless = p.clone();
+        sourceless.as_object_mut().unwrap().remove("sources");
+        sourceless.as_object_mut().unwrap().remove("data");
+        sourceless.as_object_mut().unwrap().remove("actions");
+        sourceless["links"] = json!(["connection"]);
+        assert!(validate(&sourceless, Origin::Installed).is_err(), "connection links need sources");
+    }
+
+    #[test]
+    fn a_link_opens_only_on_an_allowed_origin() {
+        let patterns = ["https://github.com".to_string(), "https://*.atlassian.net".into(), "connection".into()];
+        let connections = ["http://192.168.1.7".to_string()];
+        let ok = |url: &str| link_allowed(&patterns, &connections, url);
+        assert!(ok("https://github.com/dgruhin-hrizn/dashledge/pull/1"));
+        assert!(ok("https://GITHUB.com/a?b=c#d"));
+        assert!(ok("https://team.atlassian.net/browse/ABC-1"));
+        assert!(ok("https://a.b.atlassian.net/"));
+        assert!(ok("http://192.168.1.7/admin/"), "a connection's own origin, even http");
+        for bad in ["http://github.com/", "https://github.com.evil.com/", "https://evilgithub.com/", "https://atlassian.net/",
+                    "https://evilatlassian.net/", "https://team.atlassian.net:8443/", "https://user:pw@github.com/", "https://github.com:444/",
+                    "javascript:alert(1)", "file:///etc/passwd", "data:text/html,hi", "https://192.168.1.7/", "http://192.168.1.7:81/",
+                    "https://github.com/a b", "https://github.com/\n", "github.com/x", ""] {
+            assert!(!ok(bad), "{bad}");
+        }
+        assert!(!ok(&format!("https://github.com/{}", "a".repeat(LINK_MAX))), "too long");
+        assert!(!link_allowed(&patterns[..2], &connections, "http://192.168.1.7/"), "no connection entry, no server link");
     }
 
     #[test]

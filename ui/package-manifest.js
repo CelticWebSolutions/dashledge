@@ -52,6 +52,11 @@ const SNMP_NAMES = {
   '1.3.6.1.4.1.2021': 'Net-SNMP system stats (UCD-SNMP)',
 };
 export const snmpSubtreeName = oid => SNMP_NAMES[oid] ? SNMP_NAMES[oid] + ' (' + oid + ')' : oid;
+// The sites a `links` entry lets a view open, in words: “github.com”, “any atlassian.net
+// site”, “its server”.
+const linkName = link => link === 'connection' ? 'its server'
+  : link.startsWith('https://*.') ? 'any ' + link.slice('https://*.'.length) + ' site' : link.replace(/^https:\/\//, '');
+const listed = names => names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
 
 // Plain-language permissions for the install sheet. When the package replaces an
 // installed version, Rust lists what it adds in `manifest.added` ({kind, value} grants)
@@ -94,6 +99,11 @@ export function permissionSummary(manifest, previous = null) {
     const isNew = added ? addedOf('permission').includes(permission) : previous && !(previous.permissions || []).includes(permission);
     push(line, isNew);
   }
+  const links = manifest.links || [];
+  if (permissions.includes('links') && links.length) {
+    const newLinks = addedOf('link');
+    push('Opens pages in your browser when you tap: ' + listed(links.map(linkName)) + '.', newLinks.length > 0 || (added ? addedOf('permission').includes('links') : previous && !(previous.permissions || []).includes('links')));
+  }
   if (addedOf('image').length && !addedOf('permission').includes('images') && permissions.includes('images')) push('Loads more kinds of images from that connection.', true);
   if (addedOf('media').length && !addedOf('permission').includes('media') && permissions.includes('media')) push('Plays more kinds of clips from that connection.', true);
   if (addedOf('stream').length && !addedOf('permission').includes('stream') && permissions.includes('stream')) push('Opens more kinds of live streams from that connection.', true);
@@ -114,6 +124,7 @@ export function grantSummary(grants = []) {
     collector: of('collector').length > 0,
     permissions: of('permission').map(unquote),
     snmp: {oids: of('snmp')},
+    links: of('link'),
   };
   if (!manifest.sources?.types?.length && manifest.sources) delete manifest.sources.types;
   return permissionSummary(manifest);
