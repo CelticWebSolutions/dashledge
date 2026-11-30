@@ -18,7 +18,7 @@ The signing script signs the app and its bundled runtime, verifies them, creates
 
 Run `node scripts/release-version.mjs 0.6.0` with the intended version, then merge the version changes and release content into main. From Mac Terminal run `./scripts/release-mac.sh`. The command checks out main, runs the JavaScript and Rust tests on the same Apple Silicon Mac that builds the app, signs with the HORIZN INC Developer ID, and notarizes using the `ember-notary` Keychain profile. It publishes the Apple Silicon ZIP and SHA-256 checksum under the matching version tag and verifies GitHub marks it Latest.
 
-The authenticated GitHub CLI account needs permission to publish releases. Set `DASHLEDGE_NOTARY_PROFILE` to use a different notary profile. Public builds omit personal Run-DMD artwork. After a release, rebuild [dashledge.com](https://github.com/dgruhin-hrizn/dashledge-site) so its demo shows the new version.
+The authenticated GitHub CLI account needs permission to publish releases. Set `DASHLEDGE_NOTARY_PROFILE` to use a different notary profile. Public builds omit personal Run-DMD artwork. Publishing the release rebuilds [dashledge.com](https://github.com/dgruhin-hrizn/dashledge-site) on its own: `.github/workflows/site-rebuild.yml` calls the site's Vercel deploy hook, stored in the `VERCEL_SITE_DEPLOY_HOOK` secret, so the site's metadata and demo pick up the new version. To rebuild the site by hand, run **Rebuild dashledge.com** from the Actions tab.
 
 ## Refresh the README screenshots
 

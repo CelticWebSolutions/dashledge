@@ -1,0 +1,32 @@
+name: Rebuild dashledge.com
+
+# dashledge.com (dgruhin-hrizn/dashledge-site) builds the version in its metadata and
+# the app it demos from this repository's latest release, so publishing a release
+# rebuilds it. VERCEL_SITE_DEPLOY_HOOK is that Vercel project's deploy hook for `main`.
+# The hook only starts a build of the site's own `main`; it takes no input from here.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: site-rebuild
+  cancel-in-progress: true
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger the Vercel deploy hook
+        env:
+          HOOK: ${{ secrets.VERCEL_SITE_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::error::VERCEL_SITE_DEPLOY_HOOK is not set"
+            exit 1
+          fi
+          curl --fail --silent --show-error --max-time 30 --retry 3 -X POST "$HOOK" -o /dev/null
+          echo "Started a dashledge.com production build."
