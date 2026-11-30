@@ -563,3 +563,16 @@ test('detail: going back, deleting and force stop run only after the in-view con
   assert.deepEqual(sent.at(-1), ['power', 'restart'], 'a restart needs no confirmation');
   assert.ok(renders > 0);
 });
+
+test('settings: the VM list is offered when it changes, prefs come from the placement, Check now refreshes', async () => {
+  const js = await viewFile('widget.js');
+  assert.match(js, /host\.settings\.offer\('vms', options\)/);
+  assert.match(js, /if \(key === offered\) return;/, 'offered only when the list changes');
+  assert.match(js, /saved\.screenshots !== false/);
+  assert.match(js, /Array\.isArray\(saved\.vms\) && saved\.vms\.length \? saved\.vms : \['\*'\]/);
+  assert.match(js, /host\?\.settings\?\.onRefresh\?\.\(\(\) => send\('refresh'\)\)/);
+  assert.match(js, /host\.settings\.open\(\)/, 'the gear opens this placement’s settings');
+  // A saved choice for a VM that's gone stays saved: the view filters, it never rewrites settings.
+  assert.doesNotMatch(js, /settings\.(set|save|write)\(/);
+  assert.deepEqual(model.vmOptions([{uuid: WIN, name: 'Windows 11', os: 'Windows 11', status: 'running'}]).map(o => o.value), [WIN]);
+});

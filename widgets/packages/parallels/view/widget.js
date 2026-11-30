@@ -29,7 +29,7 @@
     suspend: 'M9 6v12M15 6v12', pause: 'M9 6v12M15 6v12', resume: 'M8 5l11 7-11 7z', start: 'M8 5l11 7-11 7z',
     shutdown: 'M12 3v8M6.5 6.5a8 8 0 1 0 11 0', 'force-stop': 'M12 3v8M6.5 6.5a8 8 0 1 0 11 0',
     restart: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7', snapshot: 'M4 8h3l2-3h6l2 3h3v12H4zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
-    more: 'M9 6l6 6-6 6', back: 'M15 6l-6 6 6 6', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+    more: 'M9 6l6 6-6 6', gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z', back: 'M15 6l-6 6 6 6', trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
   };
   const icon = name => svg('svg', {viewBox: '0 0 24 24', 'aria-hidden': 'true', class: 'pl-icon'}, svg('path', {d: ICONS[name] || ICONS.more}));
   // The Parallels logo mark: two upright red bars.
@@ -108,6 +108,9 @@
     const status = h('div', 'pl-live');
     status.append(h('span', live() ? 'pl-chip pl-run' : 'pl-chip pl-sus', live() ? 'Live' : data ? 'Stale' : 'Waiting'));
     if (layout === 'full') status.append(h('span', 'pl-clock', new Date().toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})));
+    // The gear edits this placement's settings: which VMs it shows, and screenshots.
+    if (host?.settings) status.append(button('Settings', {kind: 'square', glyph: 'gear', aria: 'Settings for this placement', className: 'pl-gear',
+      onTap: () => host.settings.open().catch(error => showNote(String(error?.message || error).replace(/^Error:\s*/, '')))}));
     bar.append(status);
     return bar;
   }
@@ -392,7 +395,25 @@
     data = sample;
     readAt = Date.now();
     render();
+    offer();
   };
+  // Tell Dashledge which VMs this Mac has, for the placement's VM setting. Only when the
+  // list changes, so an open settings sheet isn't redrawn every read. A saved choice for a
+  // VM that's gone stays saved; the editor shows it as not available.
+  let offered = '';
+  function offer() {
+    if (!host?.settings || !data) return;
+    const options = M.vmOptions(data.vms);
+    const key = JSON.stringify(options);
+    if (key === offered) return;
+    offered = key;
+    host.settings.offer('vms', options).catch(() => { offered = ''; });
+  }
+  // The placement's own settings, live.
+  function readPrefs(state) {
+    const saved = state?.settings || {};
+    return {vms: Array.isArray(saved.vms) && saved.vms.length ? saved.vms : ['*'], screenshots: saved.screenshots !== false};
+  }
   let loading = false;
   function load() {
     if (loading) return;
@@ -408,7 +429,9 @@
     setPrefs(next) { prefs = {...prefs, ...next}; render(); },
     render,
   };
-  host?.subscribe?.(() => render());
+  host?.subscribe?.(state => { prefs = readPrefs(state); render(); });
+  // Check now in the placement's settings: read Parallels again.
+  host?.settings?.onRefresh?.(() => send('refresh'));
   addEventListener('resize', () => render());
   load();
   setInterval(load, 2000);
