@@ -66,3 +66,7 @@ If a change does two of these, split it into two pull requests.
 The maintainer reviews every pull request and is the only person who merges. Expect questions or requested changes. Push new commits to the same branch. Approval has to come after your last push, so a new push asks for a fresh review.
 
 Workflows don't run on a fork's pull request until the maintainer allows them.
+
+## Maintaining
+
+Signing, notarizing, publishing a release and refreshing the README screenshots are in [`docs/maintaining.md`](docs/maintaining.md). They need the maintainer's signing identity and GitHub permissions.
