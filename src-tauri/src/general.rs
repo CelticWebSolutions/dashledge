@@ -199,9 +199,16 @@ pub async fn check_release() -> Result<Value, String> {
         .map_err(|_| "Unrecognized release version.")?;
     let current = semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
     Ok(if latest > current {
-        serde_json::json!({"message":format!("Version {latest} is available."),"available":true,"tag":tag})
+        // The archive's size lets the updater show how much of the download is done.
+        let asset = format!("Dashledge-{tag}-macOS-arm64.zip");
+        let size = release["assets"]
+            .as_array()
+            .and_then(|assets| assets.iter().find(|a| a["name"] == asset.as_str()))
+            .and_then(|a| a["size"].as_u64())
+            .unwrap_or(0);
+        serde_json::json!({"message":format!("Version {latest} is available."),"available":true,"tag":tag,"size":size})
     } else {
-        serde_json::json!({"message":format!("Version {current} is up to date.")})
+        serde_json::json!({"message":format!("You’re up to date. Dashledge {current} is the latest version."),"current":true})
     })
 }
 #[cfg(test)]

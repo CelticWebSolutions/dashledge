@@ -252,7 +252,7 @@ Click the menu-bar icon to open Settings.
 | Appearance | Dashledge’s highlight and text colors, from swatches or your own. |
 | Voice | Spoken reminders and widget speech with Kokoro, a natural voice that runs entirely on this Mac. Download the voices, pick one, set the volume and quiet hours. Nothing is spoken until you install the voices, and nothing said is sent anywhere. |
 | **Dashledge** | |
-| Updates & about | Automatic updates, **Check and install update**, version and project links. |
+| Updates & about | Automatic updates, **Check for updates** with a progress bar, version and project links. |
 | Studio | Tools for widget authors: the example package, **Load unpacked package** and **Install package…**. |
 
 ## Add your own widget
@@ -296,7 +296,7 @@ For widget authors, **Settings → Studio** has the example package, **Load unpa
 
 ## Updates
 
-**Updates & about → Install Dashledge updates automatically** checks GitHub at launch and every 24 hours while Dashledge is running. A newer release downloads, verifies its checksum and HORIZN INC signature, replaces the app, and reopens it. Use **Check and install update** to run the same process manually. Install version 0.6.1 once to receive future updates this way.
+**Updates & about → Install Dashledge updates automatically** checks GitHub at launch and every 24 hours while Dashledge is running. A newer release downloads, verifies its checksum and HORIZN INC signature, replaces the app, and reopens it. Use **Check for updates** to run the same process manually: a progress bar follows the check, download and verification, and Settings tells you when you’re already up to date. Install version 0.6.1 once to receive future updates this way.
 
 ## FAQ
 

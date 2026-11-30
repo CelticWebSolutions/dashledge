@@ -21,6 +21,12 @@ func run(_ command: String, _ arguments: [String]) throws {
     }
 }
 
+// Progress lines for the app: "download <bytes>", "verify", "install". The app may already
+// have quit when one is written, so a closed pipe is ignored rather than fatal.
+func report(_ line: String) {
+    try? FileHandle.standardOutput.write(contentsOf: Data((line + "\n").utf8))
+}
+
 func install(_ source: URL, updateVersion: String? = nil) throws {
     let files = FileManager.default
     let identifier = "dev.edgeworkbench.desktop"
@@ -68,6 +74,7 @@ func install(_ source: URL, updateVersion: String? = nil) throws {
         }
     }
 
+    if updateVersion != nil { report("install") }
     // Command-line AppKit can keep reporting a running app after its process exits.
     func isRunning(_ app: NSRunningApplication) -> Bool {
         let pid = app.processIdentifier
@@ -122,15 +129,28 @@ func update(_ version: String) throws {
     let tag = "v\(version)"
     let asset = "Dashledge-\(tag)-macOS-arm64.zip"
     let base = "https://github.com/dgruhin-hrizn/dashledge/releases/download/\(tag)/"
-    func download(_ name: String) throws -> URL {
+    func download(_ name: String, reporting: Bool = false) throws -> URL {
         let dest = work.appendingPathComponent(name)
-        try run("/usr/bin/curl", ["--disable", "--fail", "--silent", "--show-error", "--location",
-                                  "--proto", "=https", "--proto-redir", "=https", "--retry", "2",
-                                  "--connect-timeout", "20", "--max-time", "900", "--output", dest.path, base + name])
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+        task.arguments = ["--disable", "--fail", "--silent", "--show-error", "--location",
+                          "--proto", "=https", "--proto-redir", "=https", "--retry", "2",
+                          "--connect-timeout", "20", "--max-time", "900", "--output", dest.path, base + name]
+        try task.run()
+        var sent: UInt64 = 0
+        while task.isRunning {
+            Thread.sleep(forTimeInterval: 0.25)
+            let bytes = (try? files.attributesOfItem(atPath: dest.path)[.size] as? UInt64) ?? nil
+            if reporting, let bytes, bytes != sent { sent = bytes; report("download \(bytes)") }
+        }
+        guard task.terminationStatus == 0 else {
+            throw InstallError("/usr/bin/curl exited with status \(task.terminationStatus).")
+        }
         return dest
     }
     let checksum = try String(contentsOf: download(asset + ".sha256"), encoding: .utf8)
-    let archive = try download(asset)
+    let archive = try download(asset, reporting: true)
+    report("verify")
     let bytes = try Data(contentsOf: archive, options: .mappedIfSafe)
     let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
     guard checksum.trimmingCharacters(in: .whitespacesAndNewlines) == "\(digest)  \(asset)" else {
@@ -141,6 +161,7 @@ func update(_ version: String) throws {
     try install(extracted.appendingPathComponent("Dashledge.app"), updateVersion: version)
 }
 
+signal(SIGPIPE, SIG_IGN)
 do {
     let args = CommandLine.arguments
     if args.count == 3 && args[1] == "--update" {
