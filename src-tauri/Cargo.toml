@@ -33,6 +33,13 @@ sysinfo = "0.29"
 base64 = "0.22"
 bytes = "1"
 tokio = { version = "1", features = ["time"] }
+aes = "0.8"
+cfb-mode = "0.8"
+md-5 = "0.10"
+zeroize = "1"
+hmac = "0.12"
+sha1 = "0.10"
+sha2 = "0.10"
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.25"
 core-foundation = "0.10"

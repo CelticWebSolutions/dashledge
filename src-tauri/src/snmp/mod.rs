@@ -3,3 +3,4 @@
 //! It only reads: there is no way to encode a SET.
 pub mod ber;
 pub mod pdu;
+pub mod usm;
