@@ -1,3 +1,4 @@
+import {leapAddress,leapShown,pairingText} from './leap-pairing.js';
 import {slackSettings,slackAccount} from './slack.js';
 import {slackWidgets,slackTarget} from './slack-catalog.js';
 import {googleSettings} from './google-desk.js';
@@ -668,6 +669,14 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
   // A CA certificate, for a package whose requests Dashledge makes itself (no collector,
   // so data, actions, connector, streams and images all trust it) or whose collector says
   // it trusts one. Offered for an https:// address on a form that signs in.
+  // A Lutron bridge pairs instead of taking a key: Rust waits for the bridge's button
+  // and keeps the certificate it signs.
+  const pairing=pairingField(kind,existing,()=>address.value,()=>form().pairing);
+  if(pairing){
+    extra.push(pairing.node);
+    const offer=()=>{const leap=!!form().pairing;pairing.node.hidden=!leap;if(leap)address.type='text';if(leap&&/^leap:/i.test(address.value))address.value=leapShown(address.value)};
+    address.addEventListener('input',()=>pairing.moved());typePicker.addEventListener('change',offer);offer();
+  }
   const certificate=live&&(!live.collector||live.collector.certificate)?certificateField(kind,existing):null;
   if(certificate){
     extra.push(certificate.node);
@@ -678,7 +687,8 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
   const dialog=formDialog(title,[...(step?[step]:[]),typeField,guide,addressRow.field,usernameRow.field,levelRow,authRow,secretRow.field,privRow,privacyRow.field,nameRow.field,...extra],async()=>{
     const f=form();
     let saved;
-    if(f.snmp)saved=snmpAddress(address.value);
+    if(f.pairing){saved=leapAddress(address.value);if(!pairing.paired(saved))throw Error('Pair with the bridge first.')}
+    else if(f.snmp)saved=snmpAddress(address.value);
     else{const u=new URL(address.value);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash)throw Error('Use an HTTP(S) URL without embedded credentials or query');saved=u.href}
     const obj={id:existing?.id||id(),name:f.name?name.value.trim():existing?.name||'',kind,address:saved};
     if(typed)obj.type=typePicker.value;
@@ -707,6 +717,8 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
   },existing?'Save':'Connect',step?'Skip for now':'Cancel');
   dialog.classList.add('connection-dialog');
   if(proxmox)dialog.classList.add('wide-dialog');
+  // Closing the form stops a pairing that is still waiting for the button.
+  if(pairing)dialog.addEventListener('close',()=>pairing.stop());
 }
 // Proxmox connection extras: the GPU guests Dashledge reads over SSH. They apply only
 // when the form is saved.
@@ -729,6 +741,34 @@ function proxmoxFields(existing){
   guests.append(el('span','','GPU guests'),el('small','sub','For each VM with a GPU, the SSH destination Dashledge uses to read nvidia-smi. ComfyUI workers on the same host pick these up too.'),list,button('Add GPU guest',()=>addRow()));
 
   return {nodes:[guests],guests:()=>parseGuests(rows)};
+}
+// Pairing with a Lutron bridge: Pair waits for the bridge's button (up to 3 minutes),
+// Cancel stops the wait, and a failure keeps the rest of the form as typed. A saved
+// connection counts as paired until its address changes.
+function pairingField(kind,existing,typed,uses){
+  if(!uses()&&!connectionForms(kind).some(f=>f.pairing))return null;
+  const status=el('small','sub pairing-status');status.setAttribute('role','status');
+  let pairedAt=existing&&/^leap:/i.test(existing.address)?existing.address:null,waiting=false;
+  const paint=(text,state='')=>{status.textContent=text;status.dataset.state=state};
+  paint(pairedAt?pairingText.saved:pairingText.unpaired,pairedAt?'paired':'');
+  const pair=button(pairedAt?'Pair again':'Pair with bridge',async()=>{
+    let href;try{href=leapAddress(typed())}catch(e){paint(e.message,'error');return}
+    waiting=true;pair.disabled=true;cancel.hidden=false;paint(pairingText.waiting,'waiting');
+    try{const result=await invoke('leap_pair',{kind,address:href});pairedAt=href;paint(pairingText.paired(result?.leapVersion),'paired');pair.textContent='Pair again'}
+    catch(e){paint(e.message||String(e),'error');pair.textContent='Try again'}
+    finally{waiting=false;pair.disabled=false;cancel.hidden=true}
+  },'primary');
+  const cancel=button('Cancel pairing',()=>{let href;try{href=leapAddress(typed())}catch{return}invoke('leap_pair_cancel',{kind,address:href}).catch(()=>{})});
+  cancel.hidden=true;
+  const node=el('div','field pairing-field');
+  node.append(el('span','','Pairing'),status,row(pair,cancel));
+  return {
+    node,
+    paired:href=>!waiting&&pairedAt===href,
+    stop(){if(waiting)cancel.click()},
+    moved(){if(waiting)return;let href=null;try{href=leapAddress(typed())}catch{}
+      if(pairedAt&&href!==pairedAt)paint(pairingText.moved,'');else if(pairedAt)paint(pairingText.saved,'paired')},
+  };
 }
 // A connection's CA certificate, for a server whose certificate this Mac doesn't trust
 // (self-signed, or from a private CA): paste PEM text or choose a file. It is kept with

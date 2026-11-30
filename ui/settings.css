@@ -390,3 +390,9 @@
 .dock-about>summary {min-height:36px;display:flex;align-items:center;color:var(--sub)}
 .dock-about[open]>summary {color:var(--fg)}
 .dock-limits {margin:4px 0 0;padding-left:18px;display:grid;gap:6px;color:var(--sub);font-size:13px;line-height:1.45}
+/* Pairing a Lutron bridge (lutron-leap): the status line follows each step. */
+.pairing-status {overflow-wrap:anywhere}
+.pairing-status[data-state=waiting] {color:var(--accent)}
+.pairing-status[data-state=paired] {color:#9fd8a8}
+.pairing-status[data-state=error] {color:#f2b28d}
+.pairing-field button {min-height:44px}

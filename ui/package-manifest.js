@@ -73,7 +73,8 @@ export function permissionSummary(manifest, previous = null) {
     const names = sources.types.map(type => type.label);
     push('Connects to ' + (names.length > 1 ? names.slice(0, -1).join(', ') + ' or ' + names.at(-1) : names[0]) + '.', addedOf('connectionType').length);
   }
-  if (addedOf('auth').length) push('Changes how it sends your saved key or sign-in to that connection.', true);
+  if (sources?.auth === 'lutron-leap') push('Pairs with a Lutron bridge on your network. Dashledge keeps the certificate the bridge signs; the widget never sees it.', addedOf('auth').length);
+  else if (addedOf('auth').length) push('Changes how it sends your saved key or sign-in to that connection.', true);
   if (manifest.data?.length) push('Reads ' + manifest.data.length + (manifest.data.length === 1 ? ' route' : ' routes') + ' from that connection.', addedOf('data').length);
   if (manifest.actions?.length) push('Can send ' + manifest.actions.length + (manifest.actions.length === 1 ? ' action' : ' actions') + ' to that connection when you tap.', addedOf('action').length);
   if (manifest.connector) {
