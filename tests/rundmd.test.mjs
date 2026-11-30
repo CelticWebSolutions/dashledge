@@ -32,14 +32,24 @@ test('scheduled standby crosses midnight and manual wake lasts to the next bound
   assert.equal(timeText(at(25,0),'12ap'),'12:00 AM');assert.equal(timeText(at(25,12),'12ap'),'12:00 PM');
 });
 
-test('each animation cell occupies one LED across the full widget',async()=>{
+test('the dot matrix keeps square LEDs and a centered 4:1 box in any section',async()=>{
   const {matrixGeometry}=await import('../ui/rundmd/display.js');
-  for(const [width,height] of [[2560,720],[1024,256],[301,163]]){
-    const {pitchX,pitchY,radius}=matrixGeometry(width,height);
-    assert.equal(128*pitchX,width);
-    assert.equal(32*pitchY,height);
-    assert.equal(radius,Math.min(pitchX,pitchY)*.38);
+  const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,a+' != '+b);
+  // 4:1 fills; One (3.6:1) and Two (1.8:1) pillar- or letterbox; Four (0.87:1) letterboxes.
+  for(const [width,height] of [[1024,256],[2560,720],[953,540],[470,540],[301,163]]){
+    const g=matrixGeometry(width,height);
+    near(g.pitch,Math.min(width/128,height/32));
+    near(g.width,128*g.pitch);near(g.height,32*g.pitch);
+    near(g.width/g.height,4);
+    assert.ok(g.width<=width+1e-9&&g.height<=height+1e-9);
+    assert.ok(Math.abs(g.width-width)<1e-9||Math.abs(g.height-height)<1e-9,'touches one pair of edges');
+    near(g.x,(width-g.width)/2);near(g.y,(height-g.height)/2);
+    near(g.radius,g.pitch*.38);
   }
+  const fill=matrixGeometry(1024,256);near(fill.x,0);near(fill.y,0);near(fill.pitch,8);
+  const one=matrixGeometry(2560,720);near(one.pitch,20);near(one.x,0);near(one.y,40);
+  const two=matrixGeometry(953,540);near(two.y,(540-953/4)/2);near(two.x,0);
+  const four=matrixGeometry(470,540);near(four.pitch,470/128);near(four.height,117.5);near(four.y,211.25);
 });
 
 test('PINBALL time uses native dot masks, stable separator positions and a baseline-aligned period',async()=>{
