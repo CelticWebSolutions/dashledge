@@ -77,6 +77,10 @@ body:has(#release[open]) #layout button{visibility:hidden}
 }
 footer #additions{display:flex;align-items:center;gap:.65em;overflow:hidden;flex:1;min-width:0}
 footer #viewers,footer #library{max-width:30%;flex:none}
+/* Names and counts end in an ellipsis instead of stopping mid-word. Without the ticker (tall) they
+   share the whole row and shrink only when both don't fit. */
+footer #viewers,footer #library{overflow:hidden;text-overflow:ellipsis}
+[data-layout=tall] footer #viewers,[data-layout=tall] footer #library{max-width:none;flex:0 1 auto;min-width:0}
 .ticker-label{flex:none;color:#b3c0b6;font-weight:600}.ticker-window{min-width:0;overflow:hidden;mask-image:linear-gradient(90deg,transparent,#000 .5em,#000 calc(100% - .7em),transparent)}
 .ticker-track,.ticker-group{display:inline-flex;align-items:center;width:max-content;white-space:nowrap}.ticker-group span{padding-inline:.5em}.ticker-group span:after{content:"·";margin-left:1em;color:#719769}
 @media(prefers-reduced-motion:no-preference){
