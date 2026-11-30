@@ -576,3 +576,9 @@ test('settings: the VM list is offered when it changes, prefs come from the plac
   assert.doesNotMatch(js, /settings\.(set|save|write)\(/);
   assert.deepEqual(model.vmOptions([{uuid: WIN, name: 'Windows 11', os: 'Windows 11', status: 'running'}]).map(o => o.value), [WIN]);
 });
+
+test('memory bars measure a VM against the Mac’s memory, since it can pass its own size', async () => {
+  const js = await viewFile('widget.js');
+  assert.match(js, /const memoryFill = vm => macShare\(vm\) \?\? 0;/);
+  assert.doesNotMatch(js, /memoryBytes \/ \(vm\.memoryMB/);
+});

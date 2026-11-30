@@ -65,7 +65,9 @@
 
   // ---- data helpers ----
   const vmsShown = () => M.visible(data?.vms, prefs.vms);
-  const memoryFill = vm => Number.isFinite(vm.memoryBytes) && vm.memoryMB ? vm.memoryBytes / (vm.memoryMB * 2 ** 20) * 100 : 0;
+  // A VM's memory on the Mac counts video memory and overhead, so it can pass its own
+  // configured size: bars measure it against the Mac's memory, as the ring does.
+  const memoryFill = vm => macShare(vm) ?? 0;
   const macShare = vm => Number.isFinite(vm.memoryBytes) && data?.macMemoryBytes ? vm.memoryBytes / data.macMemoryBytes * 100 : null;
   const live = () => !!data && Date.now() - readAt < STALE_MS;
   const isRunning = vm => vm.status === 'running' || vm.status === 'paused';
