@@ -28,8 +28,9 @@ static NSString *events(EKEntityType type) {
 }
 
 // Apple Events to another app. macOS answers only while that app is running, so a
-// closed app reads "notRunning".
-static NSString *automation(NSString *bundle) {
+// closed app reads "notRunning". This call can block indefinitely (seen with
+// Spotify), so only `automation` below calls it, with a deadline.
+static NSString *automation_now(NSString *bundle) {
     const char *id = bundle.UTF8String;
     AEAddressDesc target = {typeNull, NULL};
     if (AECreateDesc(typeApplicationBundleID, id, strlen(id), &target) != noErr) return @"unknown";
@@ -42,6 +43,36 @@ static NSString *automation(NSString *bundle) {
         case procNotFound: return @"notRunning";
         default: return @"unknown";
     }
+}
+
+// How long Settings waits for one app's answer before reading "unknown".
+static const int64_t AUTOMATION_DEADLINE_NS = 2 * NSEC_PER_SEC;
+
+// `automation_now` with a deadline. A check that runs past it reads "unknown"
+// and keeps running in the background. Until it ends, later calls for that app
+// read "unknown" at once, so a stuck app holds at most one thread and never
+// stalls Settings, which asks every few seconds.
+static NSString *automation(NSString *bundle) {
+    static NSMutableSet<NSString *> *pending;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ pending = [NSMutableSet set]; });
+    NSString *key = [bundle copy];
+    @synchronized (pending) {
+        if ([pending containsObject:key]) return @"unknown";
+        [pending addObject:key];
+    }
+    __block NSString *answer = @"unknown";
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSString *status = automation_now(key);
+        @synchronized (pending) {
+            answer = status;
+            [pending removeObject:key];
+        }
+        dispatch_semaphore_signal(done);
+    });
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, AUTOMATION_DEADLINE_NS)) != 0) return @"unknown";
+    @synchronized (pending) { return answer; }
 }
 
 char *ew_mac_access(void) {
