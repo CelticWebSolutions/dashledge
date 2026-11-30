@@ -182,6 +182,9 @@ impl Credential {
         match auth {
             // A sign-in session comes from `sessions`, not straight from the vault.
             Auth::None | Auth::Login(_) => None,
+            // An SNMP community or SNMPv3 key goes only into SNMP messages Rust builds,
+            // never onto an HTTP request, even one to the same host.
+            Auth::SnmpCommunity | Auth::SnmpUsm => None,
             Auth::Basic if user.is_empty() && key.is_empty() => None,
             Auth::Basic => header("Authorization", format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{user}:{key}")))),
             _ if key.is_empty() => None,
@@ -1309,6 +1312,9 @@ mod tests {
         assert_eq!(header(&Auth::Bearer, &key("k")).unwrap(), ("Authorization".into(), "Bearer k".into()));
         assert_eq!(header(&Auth::EmbyToken, &key("k")).unwrap().0, "X-Emby-Token");
         assert!(Credential::for_auth(&Auth::Bearer, &key("")).is_none() && Credential::for_auth(&Auth::None, &key("k")).is_none());
+        let usm = Secret { user: "monitor".into(), key: "auth-passphrase".into() };
+        assert!(Credential::for_auth(&Auth::SnmpCommunity, &key("public-community")).is_none(), "a community never rides an HTTP request");
+        assert!(Credential::for_auth(&Auth::SnmpUsm, &usm).is_none(), "nor an SNMPv3 key");
         for name in ["Authorization", "cookie", "X-Emby-Token", "Host", "Content-Length", "Accept-Encoding", "TE", "Connection", "Transfer-Encoding"] {
             assert!(forbidden_header(name, &Auth::Bearer), "{name}");
         }

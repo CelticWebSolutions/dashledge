@@ -242,6 +242,23 @@ Set `sources.auth` to how the server expects its credential:
 | A sign-in form, then a cookie | `{"login": {"path": "api/v2/auth/login", "fields": {"username": "{user}", "password": "{key}"}, "session": "cookie"}}` | qBittorrent, Frigate on port 8971 |
 | A sign-in form, then a token | `{"login": {…, "body": "json", "session": {"token": "/access", "format": "Bearer {token}"}}}` | Dispatcharr |
 | Nothing | `"none"` | A server on your LAN without auth, public APIs |
+| An SNMP community (v1/v2c) | `"snmp-community"`, with `"protocol": "snmp"` | Switches, routers, UPSes, printers |
+| An SNMPv3 user | `"snmp-usm"`, with `"protocol": "snmp"` | The same devices with SNMPv3 on |
+
+**SNMP devices.** Network gear speaks SNMP over UDP, not HTTP. Set `"protocol": "snmp"` in `sources` and use one of the two SNMP auths, typically as two `types` so the user picks the version:
+
+```json
+"sources": {"min": 1, "max": 4, "protocol": "snmp", "auth": "snmp-community",
+  "types": [{"id": "v2c", "label": "SNMP v2c"}, {"id": "v3", "label": "SNMP v3", "auth": "snmp-usm"}]},
+"snmp": {"oids": ["1.3.6.1.2.1.1", "1.3.6.1.2.1.31.1.1"]},
+"connector": {"entry": "connector.js"},
+"permissions": ["snmp"]
+```
+
+- The address is `host` or `host:port` (port 161 by default). The form asks for the community for `snmp-community`. For `snmp-usm` it asks for the username, security level, authentication and privacy protocols, and both passphrases. `setup.privacy` sets the privacy field's texts.
+- `snmp.oids` lists the dotted OID subtrees your connector may read, each at least six arcs long (`1.3.6.1.2.1` is the broadest). Dashledge refuses any other OID and never sends a SET. The install sheet lists the subtrees, and an update that adds one asks the user again.
+- Your connector reads the device; Dashledge adds the community or the SNMPv3 keys and hands back only the values. `data`, `actions`, `streams`, and `images` or `media` under the connection are HTTP, so an SNMP widget doesn't declare them.
+- Test reads the device's system group. Leave out `test` routes, and set `displayName.serverField` to the field your connector emits sysName in.
 
 Every request Dashledge makes to a connection names it as `User-Agent: Dashledge/<version>`, such as `Dashledge/0.12.1`. Some servers refuse requests without one: CrowdSec's Local API refuses a machine's sign-in. A connector may send its own `User-Agent` instead.
 

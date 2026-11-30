@@ -61,6 +61,10 @@ pub struct Manifest {
     /// WebSocket routes on the connection a view may open with the `stream` permission.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub streams: Vec<StreamRoute>,
+    /// The SNMP subtrees a connector may read with the `snmp` permission, on connections
+    /// whose `sources.protocol` is `snmp`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snmp: Option<Snmp>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connector: Option<Connector>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -121,6 +125,21 @@ pub enum Permission {
     /// by `Dashledge.media.open()`: highlight clips, recordings.
     #[serde(rename = "media")]
     Media,
+    /// Read the OID subtrees the manifest's `snmp.oids` declare from the placement's SNMP
+    /// connections, with `dashledge.snmp` in the connector. Read-only: Dashledge never
+    /// sends a SET.
+    #[serde(rename = "snmp")]
+    Snmp,
+}
+
+/// What a package may read over SNMP. Dashledge makes every request, adds the community
+/// or the SNMPv3 user's keys, and hands the connector only the values.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Snmp {
+    /// Dotted OID subtrees, such as `1.3.6.1.2.1.1` (system) or `1.3.6.1.2.1.31.1.1`
+    /// (ifXTable). Requests for any other OID are refused.
+    pub oids: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -213,6 +232,9 @@ pub struct View {
 /// `"basic"` (the saved username and key), `"none"`, `{"header": "X-Api-Key"}` with an
 /// optional `"format": "MediaBrowser Token=\"{key}\""`, `{"query": "apikey"}`, or
 /// `{"login": {…}}` to sign in with the saved username and key and keep the session.
+/// SNMP connections use `"snmp-community"` (SNMPv1/v2c, the key is the community) or
+/// `"snmp-usm"` (SNMPv3: the username is the security name, the key the authentication
+/// passphrase; the level, protocols and privacy passphrase are saved beside them).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Auth {
     Bearer,
@@ -223,6 +245,15 @@ pub enum Auth {
     Header { name: String, format: Option<String> },
     Query { name: String },
     Login(Login),
+    SnmpCommunity,
+    SnmpUsm,
+}
+
+impl Auth {
+    /// Whether this auth belongs to an SNMP connection rather than an HTTP one.
+    pub fn is_snmp(&self) -> bool {
+        matches!(self, Auth::SnmpCommunity | Auth::SnmpUsm)
+    }
 }
 
 /// A sign-in form Dashledge posts with the saved username and key. The session it
@@ -329,6 +360,8 @@ impl Serialize for Auth {
             Auth::PveToken => named("pve-token"),
             Auth::Basic => named("basic"),
             Auth::None => named("none"),
+            Auth::SnmpCommunity => named("snmp-community"),
+            Auth::SnmpUsm => named("snmp-usm"),
             Auth::Header { name, format } => AuthForm::Header(HeaderAuth { header: name.clone(), format: format.clone() }),
             Auth::Query { name } => AuthForm::Query(QueryAuth { query: name.clone() }),
             Auth::Login(login) => AuthForm::Login(LoginAuth { login: login.clone() }),
@@ -341,7 +374,7 @@ impl<'de> Deserialize<'de> for Auth {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         use serde::de::Error;
         let form = AuthForm::deserialize(deserializer)
-            .map_err(|_| D::Error::custom("auth must be bearer, emby-token, pve-token, basic, none, {\"header\": …}, {\"query\": …} or {\"login\": …}"))?;
+            .map_err(|_| D::Error::custom("auth must be bearer, emby-token, pve-token, basic, none, snmp-community, snmp-usm, {\"header\": …}, {\"query\": …} or {\"login\": …}"))?;
         Ok(match form {
             AuthForm::Named(name) => match name.as_str() {
                 "bearer" => Auth::Bearer,
@@ -349,6 +382,8 @@ impl<'de> Deserialize<'de> for Auth {
                 "pve-token" => Auth::PveToken,
                 "basic" => Auth::Basic,
                 "none" => Auth::None,
+                "snmp-community" => Auth::SnmpCommunity,
+                "snmp-usm" => Auth::SnmpUsm,
                 other => return Err(D::Error::custom(format!("unknown auth “{other}”"))),
             },
             AuthForm::Header(h) => Auth::Header { name: h.header, format: h.format },
@@ -495,12 +530,33 @@ pub enum AddressMode {
     Origin,
 }
 
+/// What a connection speaks.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Protocol {
+    /// An `http(s)://` server.
+    #[default]
+    Http,
+    /// An SNMP agent at `host[:port]` (UDP, port 161 by default). Only a connector with
+    /// the `snmp` permission reaches it; declarative data, actions, images, media and
+    /// streams are HTTP and need an HTTP connection.
+    Snmp,
+}
+
+impl Protocol {
+    fn is_http(&self) -> bool {
+        *self == Protocol::Http
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Sources {
     pub min: u8,
     pub max: u8,
     pub auth: Auth,
+    #[serde(default, skip_serializing_if = "Protocol::is_http")]
+    pub protocol: Protocol,
     #[serde(default)]
     pub address: AddressMode,
     /// Routes the Test button requests, relative to the address.
@@ -936,6 +992,18 @@ pub fn validate(raw: &Value, origin: Origin) -> Result<Manifest, String> {
             optional_text(&kind.username_label, "Username label", 40)?;
         }
         crate::setup::check(sources)?;
+        let auths: Vec<Auth> = std::iter::once(sources.auth.clone()).chain(sources.types.iter().filter_map(|t| t.auth.clone())).collect();
+        let snmp = sources.protocol == Protocol::Snmp;
+        if auths.iter().any(|a| a.is_snmp() != snmp) {
+            return fail(if snmp {
+                "SNMP connections use the snmp-community or snmp-usm auth."
+            } else {
+                "snmp-community and snmp-usm need \"protocol\": \"snmp\" in sources."
+            });
+        }
+        if snmp && (!sources.test.is_empty() || sources.types.iter().any(|t| !t.test.is_empty())) {
+            return fail("SNMP connections are tested by reading the device's system group; leave out test routes.");
+        }
     }
     if let Some(display) = &manifest.display_name {
         let parts: Vec<_> = display.server_field.split('.').collect();
@@ -1018,6 +1086,28 @@ pub fn validate(raw: &Value, origin: Origin) -> Result<Manifest, String> {
         route(path, "Stream route", true, false)?;
         if !query.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.=&,:%{}".contains(&b)) || placeholder_names(query).is_none() {
             return fail(format!("Stream route “{}” has an invalid query.", stream.path));
+        }
+    }
+    let snmp_sources = manifest.sources.as_ref().is_some_and(|s| s.protocol == Protocol::Snmp);
+    if granted.contains(&Permission::Snmp) != manifest.snmp.is_some() {
+        return fail("Declare the snmp permission together with snmp.oids.");
+    }
+    if let Some(snmp) = &manifest.snmp {
+        if !snmp_sources {
+            return fail("snmp.oids are read from SNMP connections: declare sources with \"protocol\": \"snmp\".");
+        }
+        if manifest.connector.is_none() {
+            return fail("SNMP is read by a connector: declare one.");
+        }
+        crate::snmp::check_subtrees(&snmp.oids)?;
+    }
+    if snmp_sources {
+        if !granted.contains(&Permission::Snmp) {
+            return fail("SNMP connections need the snmp permission and snmp.oids.");
+        }
+        let under_connection = manifest.images.iter().chain(&manifest.media).any(|p| split_origin(p).is_none());
+        if needs_connection || under_connection || !manifest.streams.is_empty() {
+            return fail("Data, actions, streams and images or media under the connection are HTTP; an SNMP connection's values reach the view through the connector.");
         }
     }
     let hosts = manifest.connector.as_ref().map(|c| c.hosts.clone()).unwrap_or_default();
@@ -1736,5 +1826,79 @@ mod tests {
         let commands = |list: Value| { let mut p = bundled(); p["collector"]["commands"] = list; validate(&p, Origin::Bundled) };
         assert!(commands(json!(["action"])).is_err());
         assert!(commands(json!(["refresh"])).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod snmp_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn snmp_plugin() -> Value {
+        json!({
+            "apiVersion": 2, "id": "plugin.snmp-test", "title": "SNMP", "icon": "icon.svg", "view": {"entry": "index.html"},
+            "sources": {"min": 1, "max": 4, "protocol": "snmp", "auth": "snmp-community",
+                        "types": [{"id": "v2c", "label": "SNMP v2c"}, {"id": "v3", "label": "SNMP v3", "auth": "snmp-usm"}]},
+            "snmp": {"oids": ["1.3.6.1.2.1.1", "1.3.6.1.2.1.31.1.1"]},
+            "connector": {"entry": "connector.js"},
+            "permissions": ["snmp"]
+        })
+    }
+    fn refused(change: impl FnOnce(&mut Value)) -> String {
+        let mut raw = snmp_plugin();
+        change(&mut raw);
+        validate(&raw, Origin::Installed).unwrap_err()
+    }
+
+    #[test]
+    fn an_snmp_plugin_declares_its_protocol_auth_and_subtrees() {
+        let m = validate(&snmp_plugin(), Origin::Installed).unwrap();
+        let sources = m.sources.as_ref().unwrap();
+        assert_eq!(sources.protocol, Protocol::Snmp);
+        assert_eq!(sources.auth_for(Some("v3")), Auth::SnmpUsm);
+        assert_eq!(sources.auth_for(Some("v2c")), Auth::SnmpCommunity);
+        assert_eq!(m.snmp.as_ref().unwrap().oids, ["1.3.6.1.2.1.1", "1.3.6.1.2.1.31.1.1"]);
+        let round = serde_json::to_value(&m).unwrap();
+        assert_eq!(round["sources"]["protocol"], "snmp");
+        assert_eq!(round["sources"]["types"][1]["auth"], "snmp-usm");
+        assert_eq!(validate(&round, Origin::Installed).unwrap(), m, "the normalized manifest validates again");
+        let http = validate(&json!({"apiVersion": 2, "id": "plugin.h", "title": "H", "icon": "i.svg", "view": {"entry": "index.html"},
+            "sources": {"min": 1, "max": 1, "auth": "bearer"}}), Origin::Installed).unwrap();
+        assert!(serde_json::to_value(&http).unwrap()["sources"].get("protocol").is_none(), "http stays implicit");
+    }
+
+    #[test]
+    fn snmp_auth_and_the_snmp_protocol_come_together() {
+        assert!(refused(|m| m["sources"]["protocol"] = json!("http")).contains("protocol"));
+        assert!(refused(|m| m["sources"]["types"][1]["auth"] = json!("bearer")).contains("snmp-community or snmp-usm"));
+        assert!(refused(|m| m["sources"]["auth"] = json!("basic")).contains("snmp-community or snmp-usm"));
+        assert!(refused(|m| m["sources"]["test"] = json!(["status"])).contains("test routes"));
+        assert!(refused(|m| m["sources"]["protocol"] = json!("udp")).contains("Invalid widget.json"));
+    }
+
+    #[test]
+    fn the_snmp_permission_needs_subtrees_sources_and_a_connector() {
+        assert!(refused(|m| m["permissions"] = json!([])).contains("snmp permission"));
+        assert!(refused(|m| { m.as_object_mut().unwrap().remove("snmp"); }).contains("snmp permission"));
+        assert!(refused(|m| { m.as_object_mut().unwrap().remove("connector"); }).contains("connector"));
+        assert!(refused(|m| m["snmp"]["oids"] = json!([])).contains("1–32"));
+        assert!(refused(|m| m["snmp"]["oids"] = json!(["1.3.6.1"])).contains("too broad"));
+        assert!(refused(|m| m["snmp"]["extra"] = json!(true)).contains("Invalid widget.json"));
+        let mut http = snmp_plugin();
+        http["sources"] = json!({"min": 1, "max": 1, "auth": "bearer"});
+        assert!(validate(&http, Origin::Installed).unwrap_err().contains("protocol"), "SNMP needs SNMP connections");
+    }
+
+    #[test]
+    fn http_capabilities_never_point_at_an_snmp_connection() {
+        assert!(refused(|m| m["data"] = json!([{"id": "s", "path": "status", "every": 10}])).contains("HTTP"));
+        assert!(refused(|m| m["actions"] = json!([{"id": "a", "method": "POST", "path": "x"}])).contains("HTTP"));
+        assert!(refused(|m| { m["streams"] = json!([{"id": "s", "path": "ws"}]); m["permissions"] = json!(["snmp", "stream"]); }).contains("HTTP"));
+        assert!(refused(|m| { m["images"] = json!(["logo/*.png"]); m["permissions"] = json!(["snmp", "images"]); }).contains("HTTP"));
+        let mut logos = snmp_plugin();
+        logos["connector"]["hosts"] = json!(["https://logos.example.com"]);
+        logos["images"] = json!(["https://logos.example.com/vendor/*.png"]);
+        logos["permissions"] = json!(["snmp", "images"]);
+        assert!(validate(&logos, Origin::Installed).is_ok(), "images on a connector host are fine");
     }
 }

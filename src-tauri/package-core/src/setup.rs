@@ -46,6 +46,9 @@ pub struct Setup {
     /// Not for `"auth": "none"`, which sends no credential.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential: Option<CredentialText>,
+    /// Only for `"auth": "snmp-usm"`: the SNMPv3 privacy (encryption) passphrase.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privacy: Option<FieldText>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -122,7 +125,7 @@ impl Auth {
     /// Whether requests carry the saved username too.
     pub fn uses_username(&self) -> bool {
         match self {
-            Auth::Basic => true,
+            Auth::Basic | Auth::SnmpUsm => true,
             Auth::Header { format, .. } => format.as_deref().is_some_and(|f| f.contains("{user}")),
             Auth::Login(login) => login.fields.values().any(|v| v.contains("{user}")),
             _ => false,
@@ -133,6 +136,8 @@ impl Auth {
             Auth::Basic | Auth::Login(_) => "Password",
             Auth::Bearer => "Access token",
             Auth::PveToken => "API token",
+            Auth::SnmpCommunity => "Community",
+            Auth::SnmpUsm => "Authentication passphrase",
             _ => "API key",
         }
     }
@@ -157,6 +162,20 @@ pub struct Form {
     pub address: FieldText,
     pub username: Option<FieldText>,
     pub credential: Option<CredentialText>,
+    /// An SNMP connection's version and, for SNMPv3, the privacy field's texts. The form
+    /// then asks for a `host[:port]` address, and for SNMPv3 also the security level and
+    /// the authentication and privacy protocols.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snmp: Option<SnmpForm>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SnmpForm {
+    /// `v2c` (a community, which also serves SNMPv1 agents) or `v3`.
+    pub version: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub privacy: Option<FieldText>,
 }
 
 /// The link as the form shows it: its label and the host it opens, never a URL the page
@@ -244,8 +263,21 @@ impl Sources {
         let name = top.as_ref().and_then(|t| t.setup.and_then(|s| s.name.clone())).or_else(|| base.setup.and_then(|s| s.name.clone()));
 
         let mut address = over(top.as_ref().map(Scope::address).unwrap_or_default(), base.address());
+        if auth.is_snmp() {
+            address.label.get_or_insert_with(|| "Device address".into());
+            address.placeholder.get_or_insert_with(|| "switch.local or 192.168.1.2:161".into());
+        }
         address.label.get_or_insert_with(|| "Server URL".into());
         address.placeholder.get_or_insert_with(|| "http://server.local".into());
+        let snmp = auth.is_snmp().then(|| SnmpForm {
+            version: if auth == Auth::SnmpUsm { "v3" } else { "v2c" },
+            privacy: (auth == Auth::SnmpUsm).then(|| {
+                let field = |s: Option<&Setup>| s.and_then(|s| s.privacy.clone()).unwrap_or_default();
+                let mut text = over(field(top.as_ref().and_then(|t| t.setup)), field(base.setup));
+                text.label.get_or_insert_with(|| "Privacy passphrase".into());
+                text
+            }),
+        });
 
         let username = auth.uses_username().then(|| {
             let mut text = over(top.as_ref().map(Scope::username).unwrap_or_default(), base.username());
@@ -276,6 +308,7 @@ impl Sources {
             address,
             username,
             credential,
+            snmp,
         }
     }
 
@@ -316,7 +349,7 @@ fn both(flat: &Option<String>, setup: Option<&String>, flat_name: &str, setup_na
 
 /// Checks one scope's setup. `uses_key` and `uses_username` say whether any connection
 /// this setup describes sends a credential or a username.
-fn check_scope(scope: &Scope, uses_key: bool, uses_username: bool) -> Result<(), String> {
+fn check_scope(scope: &Scope, uses_key: bool, uses_username: bool, uses_privacy: bool) -> Result<(), String> {
     let Some(setup) = scope.setup else { return Ok(()) };
     optional(&setup.intro, "setup.intro", 300)?;
     if setup.steps.len() > 6 {
@@ -355,6 +388,12 @@ fn check_scope(scope: &Scope, uses_key: bool, uses_username: bool) -> Result<(),
         field_text(&FieldText { label: t.label.clone(), placeholder: t.placeholder.clone(), hint: t.hint.clone() }, "credential")?;
         both(scope.credential_label, t.label.as_ref(), "credentialLabel", "setup.credential.label")?;
     }
+    if let Some(t) = &setup.privacy {
+        if !uses_privacy {
+            return fail("setup.privacy is only for \"auth\": \"snmp-usm\".");
+        }
+        field_text(t, "privacy")?;
+    }
     Ok(())
 }
 
@@ -365,7 +404,8 @@ pub fn check(sources: &Sources) -> Result<(), String> {
     } else {
         sources.types.iter().map(|t| sources.auth_for(Some(&t.id))).collect()
     };
-    check_scope(&sources.widget_scope(), auths.iter().any(Auth::uses_key), auths.iter().any(Auth::uses_username))?;
+    let usm = |a: &Auth| *a == Auth::SnmpUsm;
+    check_scope(&sources.widget_scope(), auths.iter().any(Auth::uses_key), auths.iter().any(Auth::uses_username), auths.iter().any(usm))?;
     for t in &sources.types {
         let auth = sources.auth_for(Some(&t.id));
         let scope = Scope {
@@ -375,7 +415,7 @@ pub fn check(sources: &Sources) -> Result<(), String> {
             credential_label: &t.credential_label,
             username_label: &t.username_label,
         };
-        check_scope(&scope, auth.uses_key(), auth.uses_username())?;
+        check_scope(&scope, auth.uses_key(), auth.uses_username(), usm(&auth))?;
     }
     Ok(())
 }
@@ -512,5 +552,52 @@ mod tests {
         assert!(forms(typed.clone()).is_ok());
         typed["setup"] = json!({"username": {"placeholder": "admin"}});
         assert!(forms(typed).is_ok(), "the widget's username text is a default for the types that send one");
+    }
+}
+
+#[cfg(test)]
+mod snmp_form_tests {
+    use crate::manifest::{validate, Origin};
+    use serde_json::{json, Value};
+
+    fn forms(sources: Value) -> Result<Vec<Value>, String> {
+        let raw = json!({"apiVersion": 2, "id": "plugin.snmp-test", "title": "SNMP", "icon": "i.svg", "view": {"entry": "index.html"},
+            "sources": sources, "snmp": {"oids": ["1.3.6.1.2.1.1"]}, "connector": {"entry": "connector.js"}, "permissions": ["snmp"]});
+        let m = validate(&raw, Origin::Installed)?;
+        Ok(m.sources.unwrap().forms().into_iter().map(|f| serde_json::to_value(f).unwrap()).collect())
+    }
+
+    #[test]
+    fn snmp_forms_ask_for_a_device_and_the_version_s_fields() {
+        let f = forms(json!({"min": 1, "max": 1, "protocol": "snmp", "auth": "snmp-community",
+            "types": [{"id": "v2c", "label": "SNMP v2c"},
+                      {"id": "v3", "label": "SNMP v3", "auth": "snmp-usm", "setup": {"privacy": {"hint": "Leave empty for authNoPriv."}}}]})).unwrap();
+        assert_eq!(f[0]["address"]["label"], "Device address");
+        assert_eq!(f[0]["snmp"], json!({"version": "v2c"}));
+        assert_eq!(f[0]["credential"]["label"], "Community");
+        assert!(f[0]["username"].is_null(), "a community has no username");
+        assert_eq!(f[1]["snmp"]["version"], "v3");
+        assert_eq!(f[1]["snmp"]["privacy"], json!({"label": "Privacy passphrase", "hint": "Leave empty for authNoPriv."}));
+        assert_eq!(f[1]["username"]["label"], "Username");
+        assert_eq!(f[1]["credential"]["label"], "Authentication passphrase");
+        let http = super::tests_support::http_form();
+        assert!(http.get("snmp").is_none(), "an HTTP form has no snmp block");
+    }
+
+    #[test]
+    fn privacy_texts_are_only_for_snmpv3() {
+        let err = forms(json!({"min": 1, "max": 1, "protocol": "snmp", "auth": "snmp-community", "setup": {"privacy": {"label": "Key"}}})).unwrap_err();
+        assert!(err.contains("setup.privacy"), "{err}");
+        assert!(forms(json!({"min": 1, "max": 1, "protocol": "snmp", "auth": "snmp-usm", "setup": {"privacy": {"label": "Encryption key"}}})).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod tests_support {
+    pub fn http_form() -> serde_json::Value {
+        let raw = serde_json::json!({"apiVersion": 2, "id": "plugin.h", "title": "H", "icon": "i.svg", "view": {"entry": "index.html"},
+            "sources": {"min": 1, "max": 1, "auth": "bearer"}});
+        let m = crate::manifest::validate(&raw, crate::manifest::Origin::Installed).unwrap();
+        serde_json::to_value(m.sources.unwrap().form(None)).unwrap()
     }
 }
