@@ -107,3 +107,99 @@ test('prlctl runs from an argument list with a timeout and a clean environment',
   assert.equal(call.options.shell, undefined);
   assert.deepEqual(Object.keys(call.options.env), ['PATH', 'LANG']);
 });
+
+const host = await import('../widgets/packages/parallels/collector/host.mjs');
+const shots = await import('../widgets/packages/parallels/collector/shots.mjs');
+
+test('ps times and rows parse, including days and fractions', async () => {
+  assert.equal(host.seconds('00:36'), 36);
+  assert.equal(host.seconds('4:16.83'), 256.83);
+  assert.equal(host.seconds('01-02:03:04'), 93784);
+  assert.equal(host.seconds('junk'), null);
+  const rows = host.parsePs(await fixture('ps.txt'));
+  assert.equal(rows.length, 6);
+  assert.deepEqual(rows[2].pid, 64882);
+  assert.equal(rows[2].rssKB, 10125728);
+  assert.equal(host.macvmBundle('p65320\nn/System/Library/x\nn/Users/user/Parallels/Ember CI Mac.macvm/aux.bin\n'), '/Users/user/Parallels/Ember CI Mac.macvm/');
+  assert.equal(host.macvmBundle('n/tmp/x'), null);
+});
+
+test('host readings: each VM’s process, CPU from time deltas over its vCPUs, and a bounded history', async () => {
+  const ps = await fixture('ps.txt');
+  let clock = 1_000_000, sample = ps;
+  const calls = [];
+  const exec = async (bin, args) => {
+    calls.push([bin, ...args].join(' '));
+    if (bin === '/bin/ps') return sample;
+    if (bin === '/usr/sbin/lsof') return args[1] === '65320' ? 'p65320\nn/Users/user/Parallels/Ember CI Mac.macvm/harddisk.hdd\n' : '';
+    if (bin === '/usr/bin/du') return '54525952\t/Users/user/Parallels/Ember CI Mac.macvm/\n';
+    throw new Error(bin);
+  };
+  const h = host.createHost({exec, now: () => clock, cores: 16, totalMem: 64 * 2 ** 30});
+  const vms = [
+    {uuid: WIN, status: 'running', cpus: 4, kind: 'pvm', home: '/Users/user/Parallels/Windows 11.pvm/'},
+    {uuid: MAC, status: 'running', cpus: 4, kind: 'macvm', home: '/Users/user/Parallels/Ember CI Mac.macvm/'},
+  ];
+  const first = await h.sample(vms);
+  assert.equal(first.get(WIN).cpu, null, 'CPU needs two samples');
+  assert.equal(first.get(WIN).memoryBytes, 10125728 * 1024);
+  assert.equal(first.get(WIN).upSeconds, 36);
+  assert.equal(first.get(MAC).memoryBytes, 7221392 * 1024, 'the Apple VM process, not prl_macvm_app');
+
+  // 5 s later Windows used 15.81 s of CPU: 3.16 cores of 4 → 79%.
+  clock += 5000;
+  sample = ps.replace('4:16.83', '4:32.64');
+  const second = await h.sample(vms);
+  assert.equal(Math.round(second.get(WIN).cpu), 79);
+  assert.equal(second.get(MAC).cpu, 0);
+  assert.equal(calls.filter(c => c.startsWith('/usr/sbin/lsof')).length, 1, 'lsof once per process');
+  const point = h.history.at(-1);
+  assert.equal(Math.round(point.cpu), 20, '3.16 of 16 cores');
+  assert.ok(point.memory > 20 && point.memory < 30);
+
+  // Nothing running: no ps call, and history keeps only the last 10 minutes.
+  const before = calls.length;
+  clock += host.HISTORY_MS + 1;
+  await h.sample(vms.map(vm => ({...vm, status: 'suspended'})));
+  assert.equal(calls.length, before);
+  assert.equal(h.history.length, 1);
+  assert.equal(h.history[0].cpu, 0);
+
+  assert.equal(await h.diskUsed(vms[1]), 54525952 * 1024);
+  await h.diskUsed(vms[1]);
+  assert.equal(calls.filter(c => c.startsWith('/usr/bin/du')).length, 1, 'disk usage is cached');
+});
+
+test('screenshots: capture, shrink, rename, replace the old one, and pause after failures', async () => {
+  let clock = 0, failCapture = false;
+  const calls = [], removed = [], moved = [];
+  const exec = async (bin, args) => { calls.push([bin, ...args]); if (failCapture && args[0] === 'capture') throw new Error('no'); return ''; };
+  const s = shots.createShots({directory: '/feed', prlctl: '/p/prlctl', exec, now: () => clock,
+    remove: async path => { removed.push(path); }, move: async (from, to) => { moved.push([from, to]); }, makeDir: async () => {}});
+  assert.equal(await s.capture('--kill'), null);
+  assert.equal(calls.length, 0, 'only UUIDs reach prlctl');
+
+  const first = await s.capture(WIN);
+  assert.equal(first, WIN + '-1.jpg');
+  assert.deepEqual(calls[0], ['/p/prlctl', 'capture', WIN, '--file', '/feed/shots/' + WIN + '.png']);
+  assert.deepEqual(calls[1].slice(0, 7), ['/usr/bin/sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', '70']);
+  assert.deepEqual(moved.at(-1), ['/feed/shots/' + WIN + '-1.jpg.tmp', '/feed/shots/' + WIN + '-1.jpg']);
+  assert.deepEqual(s.shotFor(WIN), {src: 'shots/' + WIN + '-1.jpg', at: 0});
+
+  await s.capture(WIN);
+  assert.ok(removed.includes('/feed/shots/' + WIN + '-1.jpg'), 'the previous shot is deleted');
+  assert.equal(s.shotFor(WIN).src, 'shots/' + WIN + '-2.jpg');
+
+  failCapture = true;
+  for (let i = 0; i < 3; i++) assert.equal(await s.capture(WIN), WIN + '-2.jpg', 'a failure keeps the last good shot');
+  const tries = calls.length;
+  await s.capture(WIN);
+  assert.equal(calls.length, tries, 'paused after three failures');
+  clock += 5 * 60 * 1000 + 1;
+  await s.capture(WIN);
+  assert.ok(calls.length > tries, 'tried again after five minutes');
+
+  await s.prune(new Set());
+  assert.equal(s.shotFor(WIN), null);
+  assert.ok(removed.includes('/feed/shots/' + WIN + '-2.jpg'));
+});

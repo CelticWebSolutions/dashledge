@@ -1,0 +1,6 @@
+    1     0 05-00:43:04  98:27.13  25280 /sbin/launchd
+  624     1 05-00:40:00   3:10.00 180000 /Applications/Parallels Desktop.app/Contents/MacOS/prl_client_app
+64882   624       00:36   4:16.83 10125728 /Applications/Parallels Desktop.app/Contents/MacOS//Parallels VM.app/Contents/MacOS/prl_vm_app --vm-name Windows 11 --uuid {11111111-1111-4111-8111-111111111111} --dir-uuid {33333333-3333-4333-8333-333333333333}
+65220   624       00:34   0:00.40  63920 /Applications/Parallels Desktop.app/Contents/MacOS/Parallels Mac VM.app/Contents/MacOS/prl_macvm_app --openvm /Users/user/Parallels/Ember CI Mac.macvm --uuid {22222222-2222-4222-8222-222222222222}
+65320     1       00:33   0:32.31 7221392 /System/Library/Frameworks/Virtualization.framework/Versions/A/XPCServices/com.apple.Virtualization.VirtualMachine.xpc/Contents/MacOS/com.apple.Virtualization.VirtualMachine
+70001     1 01-02:03:04   0:01.00   2112 /usr/bin/grep prl_vm_app --uuid {not-a-vm}
