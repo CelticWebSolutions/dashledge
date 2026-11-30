@@ -119,7 +119,7 @@ nav button[aria-pressed="true"] { color: var(--text); background: var(--selectio
 .ring-fill { stroke: var(--accent); stroke-linecap: round; transition: stroke-dasharray .35s ease; }
 .ring.small { width: calc(56px*var(--px-scale,1)); height: calc(56px*var(--px-scale,1)); }
 .ring.small circle { stroke-width: 8; }
-.ring.big circle { stroke-width: 14; }
+.ring.big circle { stroke-width: 10; }
 .empty-state { display: grid; height: 100%; place-items: center; color: var(--muted); font-size: calc(19px*var(--px-scale,1)); text-align: center; }
 
 /* ---- Overview ---- */
@@ -324,9 +324,10 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .split-legend div + div dt::before { background: var(--output); }
 .split-legend dd { font-size: calc(22.5px*var(--px-scale,1)); font-weight: 650; }
 .cache-card { display: flex; align-items: center; gap: calc(21px*var(--px-scale,1)); padding: calc(16.5px*var(--px-scale,1)) calc(21px*var(--px-scale,1)); }
-.ring-wrap { position: relative; flex: none; width: calc(112.5px*var(--px-scale,1)); height: calc(112.5px*var(--px-scale,1)); }
+/* The value is sized from the ring so "100.0%" stays inside its 122/150 clear centre at every size. */
+.ring-wrap { --ring: calc(165px*var(--px-scale,1)); position: relative; flex: none; width: var(--ring); height: var(--ring); }
 .ring.big { width: 100%; height: 100%; }
-.ring-wrap strong { position: absolute; inset: 0; display: grid; place-items: center; font-size: calc(33px*var(--px-scale,1)); font-weight: 650; color: var(--accent); }
+.ring-wrap strong { position: absolute; inset: 0; display: grid; place-items: center; font-size: calc(var(--ring)*.19); font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--accent); }
 .cache-copy { display: flex; flex-direction: column; gap: calc(7.5px*var(--px-scale,1)); min-width: 0; font-size: calc(21px*var(--px-scale,1)); color: var(--soft); }
 .cache-copy b { color: var(--text); }
 .week-card { min-height: 0; display: flex; flex-direction: column; gap: calc(9px*var(--px-scale,1)); padding: calc(16.5px*var(--px-scale,1)) calc(21px*var(--px-scale,1)) calc(13.5px*var(--px-scale,1)); }
@@ -520,8 +521,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 :root[data-layout="strip"] .usage-view { grid-template: minmax(0, 1fr) / minmax(0, 1.1fr) minmax(0, 1.6fr) minmax(0, 1fr); }
 :root:is([data-layout="short"], [data-layout="strip"]) .usage-left { grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); }
 :root:not([data-layout="full"]) .big-number { font-size: calc(39.5px*var(--px-scale,1)); }
-:root:not([data-layout="full"]) .ring-wrap { width: calc(84px*var(--px-scale,1)); height: calc(84px*var(--px-scale,1)); }
-:root:not([data-layout="full"]) .ring-wrap strong { font-size: calc(28px*var(--px-scale,1)); }
+:root:not([data-layout="full"]) .ring-wrap { --ring: calc(132px*var(--px-scale,1)); }
 :root:not([data-layout="full"]) .usage-tokens, :root:not([data-layout="full"]) .cache-card, :root:not([data-layout="full"]) .week-card { padding: calc(12px*var(--px-scale,1)) calc(15px*var(--px-scale,1)); }
 :root:not([data-layout="full"]) .cache-card { gap: calc(13.5px*var(--px-scale,1)); }
 :root:not([data-layout="full"]) .week-grid { grid-template-columns: calc(50px*var(--px-scale,1)) repeat(24, minmax(0, 1fr)); gap: calc(2.25px*var(--px-scale,1)); }
@@ -535,7 +535,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 :root:is([data-layout="short"], [data-layout="strip"]) .heat-legend { display: none; }
 :root:is([data-layout="short"], [data-layout="strip"]) .cache-card { flex-direction: column; justify-content: center; gap: calc(6px*var(--px-scale,1)); }
 :root:is([data-layout="short"], [data-layout="strip"]) .cache-copy h2 { display: none; }
-:root:is([data-layout="short"], [data-layout="strip"]) .ring-wrap { width: calc(72px*var(--px-scale,1)); height: calc(72px*var(--px-scale,1)); }
+:root:is([data-layout="short"], [data-layout="strip"]) .ring-wrap { --ring: calc(150px*var(--px-scale,1)); }
 :root:is([data-layout="short"], [data-layout="strip"]) .big-number { font-size: calc(29.75px*var(--px-scale,1)); }
 
 @media (prefers-reduced-motion: reduce) {
