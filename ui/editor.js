@@ -21,6 +21,7 @@ import {widgetState,widgetTrust,NEEDS_YOU,ATTENTION} from './widget-state.js';
 import {serverGroups,serverHealth,MAC_ACCESS,accessState,accessValue} from './connections-view.js';
 import {dockLockView,DOCK_LOCK_ABOUT,DOCK_LOCK_OPTION,dockLockLimits,permissionText} from './dock-lock.js';
 import {needsYou,overviewCounts} from './overview.js';
+import {touchscreenOptions} from './touchscreens.js';
 import {TOUCH_TEST_KEY,TOUCH_RESULT_KEY,requestTest,describe as describeTap} from './touch-test.js';
 import {ROUTE_KEY,takeSettingsRoute,settingsTarget} from './settings-route.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
@@ -1307,8 +1308,24 @@ function displayTab(){
   });
   touchTestState.line=tapLine;
   const permission=el('div','access-row touch-permission');
+  // Which touchscreen to take over. Automatic is the Edge's own panel and never another one.
+  const touchPick=el('div','touch-device');let touchSignature='';
+  const drawTouchPick=d=>{
+    const prefs=general(),next=JSON.stringify([d.touchscreens,prefs.touchVendor,prefs.touchProduct]);
+    if(next===touchSignature)return;
+    touchSignature=next;
+    const options=touchscreenOptions(d.touchscreens||[],prefs.touchVendor,prefs.touchProduct);
+    const chosen=prefs.touchVendor&&prefs.touchProduct?prefs.touchVendor+':'+prefs.touchProduct:'';
+    const pick=select(options,chosen,async v=>{
+      const [vendor,product]=v?v.split(':').map(Number):[0,0];
+      try{await updateGeneral({touchVendor:vendor,touchProduct:product})}catch(e){notice(String(e))}
+      refresh();
+    });pick.id='touch-device';
+    touchPick.replaceChildren(settingRow('Touchscreen',pick),
+      el('small','sub','For a touch monitor other than the Edge, choose its panel here and its display under Show on the Edge. Dashledge’s pages are laid out for the Edge’s wide 32:9 shape, so on another shape they show smaller, with empty bands; full-screen widgets fill the display.'));
+  };
   touch.append(settingRow('Direct touch · taps go to Dashledge and your Mac’s pointer stays where it is',preference('directTouch','checkbox')),
-    row(status,retry),permission,row(tryTouch,tapLine));
+    touchPick,row(status,retry),permission,row(tryTouch,tapLine));
   // Dock: keep the macOS Dock off the Edge. Every state explains itself here.
   const dock=panel('Dock'),dockStatus=el('p','sub dock-status'),dockLayout=el('div','dock-layout'),dockPermission=el('div','access-row'),dockWhy=el('p','sub');
   dockStatus.setAttribute('role','status');
@@ -1353,6 +1370,7 @@ function displayTab(){
     tryTouch.disabled=!d.enabled||!d.connected||!prefs.directTouch;
     tryTouch.title=tryTouch.disabled?'Turn on Show on the Edge and direct touch first.':'';
     paintDevice(d);
+    drawTouchPick(d);
     drawDock(d);
     const value=accessValue(signals.access||{},'inputMonitoring'),state=accessState(value,'inputMonitoring');
     const open=button('Open',()=>invoke('open_privacy',{pane:'inputMonitoring'}).catch(e=>notice(String(e))),state.fix?'primary':'');
