@@ -111,6 +111,10 @@ html[data-layout=tall] .overview{flex:1}
 html[data-layout=tall] .overview .metrics{flex:none;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}
 html[data-layout=tall] .trend{grid-column:1/-1;grid-row:2;min-height:calc(100px*var(--px-scale,1));border-top:1px solid var(--edge)}
 html[data-layout=tall] .vitals{grid-column:2;grid-row:1}
+/* Guest GPU dials share the narrow vitals column: rings shrink to fit (down to 36 px) rather than
+   leave the last one half off the edge; more than fit still scroll. */
+html[data-layout=tall] .dials:has(.guest-dial)>div{flex:1 1 0;min-width:calc(36px*var(--px-scale,1))}
+html[data-layout=tall] .dials:has(.guest-dial) span{overflow-wrap:normal;font-size:.74em}
 @media(max-height:479px){html[data-layout=tall] .trend{display:none}}
 html[data-layout=tall] .fleet-head{gap:.5em}
 html[data-layout=tall] .fleet-head h2{display:none}
