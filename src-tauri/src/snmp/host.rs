@@ -142,17 +142,10 @@ fn fingerprint(auth: &Auth, saved: &Saved) -> Vec<u8> {
     d.finish().as_ref().to_vec()
 }
 
-async fn agent_for(kind: &str, state: &State, index: usize, link: &Link) -> Result<Arc<Agent>, String> {
-    let (kind, account) = (kind.to_string(), link.target.account.clone());
-    let saved = tauri::async_runtime::spawn_blocking(move || loader()(&kind, &account)).await.map_err(|_| "SNMP was interrupted.")??;
-    let print = fingerprint(&link.auth, &saved);
-    if let Some((p, agent)) = state.agents.lock().unwrap().get(&index) {
-        if *p == print {
-            return Ok(agent.clone());
-        }
-    }
+/// An agent for a connection's saved community or SNMPv3 user.
+async fn build_agent(auth: &Auth, base: &Url, saved: Saved) -> Result<Agent, String> {
     let (secret, usm) = saved;
-    let security = match link.auth {
+    let security = match auth {
         Auth::SnmpCommunity => {
             if secret.key.is_empty() {
                 return Err("Save this device’s community in its connection.".into());
@@ -181,7 +174,39 @@ async fn agent_for(kind: &str, state: &State, index: usize, link: &Link) -> Resu
         }
         _ => return Err("This connection isn’t an SNMP device.".into()),
     };
-    let agent = Arc::new(Agent::new(&link.target.base, security)?);
+    Agent::new(base, security)
+}
+
+/// What Test reads: the device's system group, which every agent answers. The name
+/// becomes the connection's display name (`displayName.serverField: "sysName"`).
+pub async fn test(kind: &str, auth: &Auth, base: &Url, account: &Url) -> Result<Json, String> {
+    let (k, a) = (kind.to_string(), account.clone());
+    let saved = tauri::async_runtime::spawn_blocking(move || loader()(&k, &a)).await.map_err(|_| "SNMP was interrupted.")??;
+    let agent = build_agent(auth, base, saved).await?;
+    let system = |n: u32| vec![1, 3, 6, 1, 2, 1, 1, n, 0];
+    let values = agent.run(Op::Get(vec![system(1), system(2), system(3), system(5)]), Options::default()).await?;
+    let text = |i: usize| match values.get(i).map(|v| &v.value) {
+        Some(Value::String(b)) => json!(String::from_utf8_lossy(b)),
+        Some(Value::Oid(o)) => json!(oids::format(o)),
+        _ => Json::Null,
+    };
+    let uptime = match values.get(2).map(|v| &v.value) {
+        Some(Value::TimeTicks(t)) => json!(*t as u64 / 100),
+        _ => Json::Null,
+    };
+    Ok(json!({"ok": true, "sysDescr": text(0), "sysObjectID": text(1), "uptimeSeconds": uptime, "sysName": text(3)}))
+}
+
+async fn agent_for(kind: &str, state: &State, index: usize, link: &Link) -> Result<Arc<Agent>, String> {
+    let (kind, account) = (kind.to_string(), link.target.account.clone());
+    let saved = tauri::async_runtime::spawn_blocking(move || loader()(&kind, &account)).await.map_err(|_| "SNMP was interrupted.")??;
+    let print = fingerprint(&link.auth, &saved);
+    if let Some((p, agent)) = state.agents.lock().unwrap().get(&index) {
+        if *p == print {
+            return Ok(agent.clone());
+        }
+    }
+    let agent = Arc::new(build_agent(&link.auth, &link.target.base, saved).await?);
     state.agents.lock().unwrap().insert(index, (print, agent.clone()));
     Ok(agent)
 }

@@ -21,3 +21,10 @@ test('collectors get a usable label for automatic connections', () => {
   ];
   assert.deepEqual(widgetSources('omlx', 'o1', sources).map(s => s.name), ['studio.local', 'Laptop']);
 });
+
+test('an SNMP device is named by its host until it reports sysName', async () => {
+  const {displayName, hostOf} = await import('../ui/display-name.js');
+  assert.equal(hostOf('snmp://core-sw.lan:161'), 'core-sw.lan');
+  assert.equal(displayName({name: '', address: 'snmp://core-sw.lan:161'}), 'core-sw.lan');
+  assert.equal(displayName({name: '', address: 'snmp://core-sw.lan:161'}, 'CORE-SW-01'), 'CORE-SW-01');
+});

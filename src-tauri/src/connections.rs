@@ -179,6 +179,19 @@ pub fn set_snmp_usm(
     Ok(())
 }
 
+/// An SNMPv3 connection's saved level and protocols, for the form. Never a passphrase:
+/// only whether a privacy passphrase is saved.
+#[tauri::command]
+pub fn snmp_usm_info(window: tauri::WebviewWindow, kind: String, address: String) -> Result<Value, String> {
+    if window.label() != "settings" {
+        return Err("Open Settings to view credentials".into());
+    }
+    let base = endpoint_for(&kind, &address)?;
+    Ok(crate::vault::get(&kind, &base)?.snmp.map_or(Value::Null, |u| {
+        json!({"level": u.level, "authProtocol": u.auth_protocol, "privProtocol": u.priv_protocol, "privacySaved": u.priv_key.is_some()})
+    }))
+}
+
 pub(crate) fn widget_credentials(
     kind: &str,
     base: &Url,
@@ -387,6 +400,9 @@ pub async fn widget_source_read(kind:String,address:String)->Result<Value,String
 #[tauri::command]
 pub async fn source_read(kind: String, address: String, source_type: Option<String>) -> Result<Value, String> {
     let base = endpoint_for(&kind, &address)?;
+    if base.scheme() == "snmp" {
+        return crate::snmp::host::test(&kind, &auth_for(&kind, source_type.as_deref()), &base, &base).await;
+    }
     let key = secret(&kind, &base)?;
     let source_type = source_type.as_deref();
     // Test signs in afresh, so it checks the saved username and password.

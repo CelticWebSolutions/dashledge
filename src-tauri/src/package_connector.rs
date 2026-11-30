@@ -1636,6 +1636,20 @@ mod tests {
     }
 
     #[test]
+    fn test_reads_the_devices_system_group_and_its_name() {
+        *crate::snmp::host::TEST_LOADER.lock().unwrap() = Some(|_, _| Ok((Secret { user: String::new(), key: "s3cret-community".into() }, None)));
+        let port = snmp_agent();
+        let device = Url::parse(&format!("snmp://127.0.0.1:{port}")).unwrap();
+        let reply = tauri::async_runtime::block_on(crate::snmp::host::test("plugin.snmp-test", &Auth::SnmpCommunity, &device, &device)).unwrap();
+        assert_eq!(reply["ok"], true);
+        assert_eq!(reply["sysName"], "edge-sw");
+        assert_eq!(reply["sysDescr"], "noc, community ****************", "Test masks an echo too");
+        let silent = Url::parse("snmp://127.0.0.1:9").unwrap();
+        let err = tauri::async_runtime::block_on(crate::snmp::host::test("plugin.snmp-test", &Auth::SnmpUsm, &silent, &silent)).unwrap_err();
+        assert!(err.contains("SNMPv3 settings"), "a v3 connection without its settings says so: {err}");
+    }
+
+    #[test]
     fn snmp_needs_the_permission_and_stopping_aborts_pending_requests() {
         let mut no_permission = snmp_manifest();
         no_permission.permissions.clear();
