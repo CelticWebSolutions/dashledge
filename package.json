@@ -3,7 +3,7 @@
   "version": "0.22.0",
   "private": true,
   "scripts": {
-    "dev": "tauri dev",
+    "dev": "tauri dev --no-dev-server --additional-watch-folders ui",
     "build": "tauri build",
     "test": "node --no-experimental-webstorage --test tests/*.test.mjs && cargo test --manifest-path src-tauri/Cargo.toml --workspace",
     "check:rules": "node scripts/check-rules.mjs --base origin/main",
