@@ -71,9 +71,10 @@ export function createActions({exec, listing, snapshots, changed = () => {}, now
     await perform(vm, action, [step.args[0], vm.uuid, ...step.args.slice(1)], {timeout: COMMAND_MS, settle});
   }
 
-  // {vm, action: 'take', name} | {vm, action: 'switch' | 'delete', id}
-  async function snapshot({vm: uuid, action, name, id} = {}) {
-    if (!['take', 'switch', 'delete'].includes(action)) throw new Refusal('Unknown action');
+  // {vm, action: 'take', name} | {vm, action: 'switch' | 'delete', id}. `allow` limits the
+  // actions one command may ask for: `snapshot` (touch-gated) can't take, `take-snapshot` only can.
+  async function snapshot({vm: uuid, action, name, id} = {}, allow = ['take', 'switch', 'delete']) {
+    if (!['take', 'switch', 'delete'].includes(action) || !allow.includes(action)) throw new Refusal('Unknown action');
     const vm = vmFor(uuid);
     if (action === 'take') {
       const clean = snapshotName(name);

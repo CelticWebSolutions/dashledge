@@ -385,7 +385,7 @@ test('the manifest: native view, no page of its own, touch-gated power and snaps
   assert.equal(manifest.view.viewport, 'native');
   assert.equal(manifest.page, false, 'a fresh layout gets no Parallels page for people without Parallels');
   assert.deepEqual(manifest.collector.outputs, ['snapshot.js', 'shots/*.jpg']);
-  assert.deepEqual(manifest.collector.commands, ['power', 'snapshot', 'refresh']);
+  assert.deepEqual(manifest.collector.commands, ['power', 'snapshot', 'take-snapshot', 'refresh']);
   assert.deepEqual(manifest.collector.touchCommands, ['power', 'snapshot']);
   assert.equal(manifest.sources, undefined, 'it reads this Mac, with no connection');
   assert.deepEqual(manifest.settings.map(s => [s.id, s.type, s.dynamic ?? false]), [['vms', 'multi', true], ['screenshots', 'toggle', false]]);
@@ -476,4 +476,17 @@ test('the catalog icon is the Parallels mark: two red bars on a white tile', asy
   assert.equal((icon.match(/fill="#E2463C"/g) || []).length, 2);
   assert.match(icon, /fill="#FFFFFF"/);
   assert.doesNotMatch(icon, /<image|data:|href=/, 'vector only, no embedded artwork');
+});
+
+test('taking a snapshot has its own ungated command; going back and deleting stay gated', async () => {
+  const rig = feedRig();
+  await rig.feed.tick();
+  await rig.feed.command('snapshot', {vm: WIN, action: 'take', name: 'Sneaky'});
+  assert.ok(!rig.runs.some(r => r[1] === 'snapshot'), 'the gated command can’t take one');
+  await rig.feed.command('take-snapshot', {vm: WIN, name: 'Before update', action: 'delete', id: '33333333-3333-4333-8333-333333333333'});
+  assert.deepEqual(rig.runs.filter(r => r[1].startsWith('snapshot') && r[1] !== 'snapshot-list'), [['/p/prlctl', 'snapshot', WIN, '--name', 'Before update']],
+    'take-snapshot only ever takes');
+  const manifest = JSON.parse(await readFile(new URL('../widgets/packages/parallels/widget.json', import.meta.url), 'utf8'));
+  assert.ok(!manifest.collector.touchCommands.includes('take-snapshot'));
+  rig.feed.stop();
 });

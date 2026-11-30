@@ -21,6 +21,7 @@
     "commands": [
       "power",
       "snapshot",
+      "take-snapshot",
       "refresh"
     ],
     "touchCommands": [

@@ -1,6 +1,6 @@
 // The Parallels feed: reads prlctl every 5 seconds (every 2 while an action runs), adds
 // the Mac-side readings and screenshots, and writes `snapshot.js`, which calls
-// `window.parallelsSample(…)`. The view's commands (`power`, `snapshot`, `refresh`) arrive
+// `window.parallelsSample(…)`. The view's commands (`power`, `snapshot`, `take-snapshot`, `refresh`) arrive
 // on stdin; the manifest marks `power` and `snapshot` as needing a touch on screen.
 import {writeFile, rename} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -93,7 +93,11 @@ export function createFeed({directory, find = findPrlctl, run: runner = run, hos
   async function command(name, args) {
     try {
       if (name === 'power') await actions.power(args);
-      else if (name === 'snapshot') { await actions.snapshot(args); snapshotCache.delete(String(args?.vm).toLowerCase()); }
+      // Going back or deleting follows a confirmation tap in the frame, so `snapshot` is
+      // touch-gated. A new snapshot is named on the host keyboard, whose taps never reach the
+      // frame, and changes nothing on screen, so `take-snapshot` is not.
+      else if (name === 'snapshot') { await actions.snapshot(args, ['switch', 'delete']); snapshotCache.delete(String(args?.vm).toLowerCase()); }
+      else if (name === 'take-snapshot') { await actions.snapshot({...args, action: 'take'}, ['take']); snapshotCache.delete(String(args?.vm).toLowerCase()); }
       else if (name === 'refresh') { snapshotCache.clear(); if (!bin) lookedAt = -Infinity; }
     } catch (error) {
       const uuid = String(args?.vm || '').toLowerCase();
@@ -115,6 +119,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const {context, onCommand} = await import('../../_shared/context.mjs');
   process.on('exit', stopChildren);
   const feed = createFeed({directory: context.directory});
-  for (const name of ['power', 'snapshot', 'refresh']) onCommand(name, args => feed.command(name, args));
+  for (const name of ['power', 'snapshot', 'take-snapshot', 'refresh']) onCommand(name, args => feed.command(name, args));
   feed.loop();
 }
