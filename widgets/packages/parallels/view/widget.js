@@ -216,7 +216,9 @@
     const card = h('article', 'pl-card pl-vm' + (vm.uuid === focus ? ' pl-focused' : ''));
     card.addEventListener('click', () => { focus = vm.uuid; render(); });
     const top = h('div', 'pl-vm-top');
-    append(top, h('strong', 'pl-name', vm.name), chip(vm));
+    // Each card starts, resumes or suspends its VM in one tap, without focusing it first.
+    const go = primaryButton(vm, {kind: 'round', className: 'pl-card-go'});
+    append(top, h('strong', 'pl-name', vm.name), h('span', 'pl-push'), chip(vm), go);
     const foot = h('div', 'pl-foot');
     append(foot, h('span', '', [vm.network !== 'none' ? vm.network : '', vm.ip || ''].filter(Boolean).join(' · ') || vm.os),
       h('span', '', isRunning(vm) && vm.upSeconds != null ? `Up ${M.uptime(vm.upSeconds)}` : vm.os));

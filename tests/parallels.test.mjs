@@ -582,3 +582,11 @@ test('memory bars measure a VM against the Mac’s memory, since it can pass its
   assert.match(js, /const memoryFill = vm => macShare\(vm\) \?\? 0;/);
   assert.doesNotMatch(js, /memoryBytes \/ \(vm\.memoryMB/);
 });
+
+test('every full-page VM card carries its own Start, Resume or Suspend button', async () => {
+  const js = await viewFile('widget.js');
+  assert.match(js, /const go = primaryButton\(vm, \{kind: 'round', className: 'pl-card-go'\}\);/);
+  const css = await viewFile('style.css');
+  assert.match(css, /\.pl-card-go\{width:calc\(44px\*var\(--px-scale,1\)\);min-width:calc\(44px\*var\(--px-scale,1\)\);height:calc\(44px\*var\(--px-scale,1\)\)/,
+    'a 44 px target on the reference canvas, 59 on the Edge');
+});

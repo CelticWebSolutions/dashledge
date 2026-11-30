@@ -135,7 +135,7 @@ button{font:inherit;color:inherit}
 
 /* Full page: hero, chart and rings over the VM cards; the focused VM on the right */
 [data-layout=full] .pl-main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) calc(500px*var(--px-scale,1));gap:var(--gap)}
-.pl-left{display:grid;grid-template-rows:calc(218px*var(--px-scale,1)) minmax(0,1fr);gap:var(--gap);min-width:0;min-height:0}
+.pl-left{display:grid;grid-template-rows:calc(200px*var(--px-scale,1)) minmax(0,1fr);gap:var(--gap);min-width:0;min-height:0}
 .pl-top{display:grid;grid-template-columns:calc(250px*var(--px-scale,1)) minmax(0,1.6fr) minmax(0,1fr);overflow:hidden}
 .pl-top>*{min-height:0}
 .pl-top .pl-hero-count{font-size:calc(84px*var(--px-scale,1))}
@@ -216,3 +216,6 @@ button{font:inherit;color:inherit}
 [data-layout=narrow] .pl-confirm,[data-layout=rows] .pl-confirm,[data-layout=column] .pl-confirm{flex-direction:column;align-items:stretch}
 .pl-gear{width:calc(44px*var(--px-scale,1));min-width:calc(44px*var(--px-scale,1));height:calc(44px*var(--px-scale,1));border-color:transparent;color:var(--soft)}
 [data-layout=rows] .pl-gear{width:calc(40px*var(--px-scale,1));min-width:calc(40px*var(--px-scale,1));height:calc(40px*var(--px-scale,1))}
+.pl-card-go{width:calc(44px*var(--px-scale,1));min-width:calc(44px*var(--px-scale,1));height:calc(44px*var(--px-scale,1));flex:none}
+.pl-card-go .pl-icon{width:calc(18px*var(--px-scale,1));height:calc(18px*var(--px-scale,1))}
+.pl-vm .pl-vm-top{gap:calc(12px*var(--px-scale,1))}
