@@ -351,7 +351,7 @@ npm run dev
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Runs the app with Tauri in development mode |
+| `npm run dev` | Runs the app with Tauri in development mode. Widget views reload with their frame; `ui/` edits rebuild the app |
 | `npm test` | Runs the JavaScript and Rust tests |
 | `npm run check:rules` | Checks the lines your branch changes against the security rules in [`AGENTS.md`](AGENTS.md) |
 | `npm run hooks` | Turns on the Git hooks in `.githooks/` |

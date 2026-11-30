@@ -4,16 +4,15 @@ Install dependencies with `npm ci`. Run the app in development with `npm run dev
 
 ## Trying a widget in the real app
 
-**Never test a widget with `npm run dev`.** The dev build never serves package views: `widget_host::serve` isn't called, so every widget frame on the Edge and in the preview stays **white**. That holds for bundled widgets, installed plugins and unpacked folders alike. It looks like a broken widget, but it's the dev build. (Found twice: the Parallels widget and the Caseta plugin, 2026-11-29.)
+`npm run dev` renders package views: bundled widgets, installed plugins and unpacked folders, on the Edge and in the preview. It runs `tauri dev --no-dev-server --additional-watch-folders ../ui` (the CLI resolves the watch folder from `src-tauri/`), so the app loads from `tauri://localhost` like the release build, and `widget_host::serve` answers every `/widget-view/` request with the view CSP. Never drop `--no-dev-server` or add a `devUrl`: Tauri's HTTP dev server bypasses `widget_host::serve`, and every widget frame goes white. `tests/dev-script.test.mjs` checks both.
 
-To see a widget, build the release-style app from your worktree and run that:
+- **Package views** come straight from `widgets/packages/` and your unpacked folder in a debug build. After editing one, reload its frame; no rebuild needed.
+- **`ui/`** is compiled into the app. An edit there rebuilds and relaunches the app, with no hot reload.
+- **Unpacked plugins** load with Widget Studio → **Load unpacked package**.
+- **The dev build has its own layout and connection list.** They live in WebKit's storage, which is `~/Library/WebKit/edge-starter/` for the dev binary and `~/Library/WebKit/dev.edgeworkbench.desktop/` for the installed app. Only the vault (the credentials) is shared. To start the dev build with the installed app's pages and connections, quit both, back up the dev folder, and copy the installed app's `WebsiteData` folder over the dev one. Both load from `tauri://localhost`, so the data carries over, and no credential leaves the Keychain.
+- **One Dashledge owns the Edge.** Quit any other running Dashledge first, and check with the user before quitting one that another session started.
 
-```sh
-scripts/package-mac.sh --prepare-only   # builds <worktree>/dist/Dashledge.app, unsigned
-open dist/Dashledge.app                  # quit any other Dashledge first: only one may own the Edge
-```
-
-It uses the same layout, connections and vault as the installed app. The dev build doesn't: it keeps its own layout and connection list (the vault is shared), so pages, placements and connections you set up in `npm run dev` aren't in the prepared app, and the reverse. Load a plugin there with Widget Studio → **Load unpacked package**. `npm run dev` is fine for Settings, the editor and host code that doesn't involve a package frame.
+Use the prepared app (`scripts/package-mac.sh --prepare-only`, then `open dist/Dashledge.app`) when a check depends on the signed bundle, such as macOS permission prompts, and before a release.
 
 # Pull requests
 
