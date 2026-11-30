@@ -2,7 +2,8 @@
   const wall=document.querySelector('main'),detail=document.querySelector('#detail'),jobs=document.querySelector('#jobs');
   const el=(tag,cls='',text='')=>Object.assign(document.createElement(tag),{className:cls,textContent:text});
   const gib=n=>(n/2**30).toFixed(1);
-  let data,open=null,reveal=null,hideTimer,loading=false;
+  const M=globalThis.comfyModel,root=document.documentElement;
+  let data,open=null,reveal=null,hideTimer,loading=false,layout='wide';
   function conceal(){
     clearTimeout(hideTimer);reveal=null;
     for(const button of wall.querySelectorAll('.preview')){
@@ -107,12 +108,13 @@
       const p=j?.progress;c.step.textContent=p?'Node step '+p[0]+' of '+p[1]:j?j.steps+' workflow nodes':busy?'GPU activity outside the queue':'';
       c.track.firstChild.style.width=p?Math.min(100,100*p[0]/p[1])+'%':'0%';c.track.hidden=!j&&!busy;
       c.track.classList.toggle('indeterminate',busy);
-      const devices=w.devices||[], signature=JSON.stringify([devices,w.hardware]);
+      const roomy=M.roomy(layout),devices=w.devices||[],signature=JSON.stringify([devices,w.hardware,roomy]);
       if(c.gpu.dataset.devices!==signature){
         c.gpu.dataset.devices=signature;
-        c.gpu.replaceChildren(...devices.map((d,index)=>devicePanel(d,w.hardware,index===0?c.load:null)));
+        c.gpu.replaceChildren(...devices.map((d,index)=>devicePanel(d,w.hardware,roomy&&index===0?c.load:null)));
       }
-      if(!devices.length && c.load.parentElement!==c.head)c.head.append(c.load);
+      // Without the hardware bay, the GPU-load ring sits in the worker's heading.
+      if((!devices.length||!roomy) && c.load.parentElement!==c.head)c.head.append(c.load);
       // Say where GPU load comes from, or why there is none and how to add it.
       c.load.title=w.gpuSource?'GPU load via '+w.gpuSource:'Worker GPU utilization (highest GPU load)';
       const unavailable=!stale&&w.status!=='Offline'&&load==null&&w.gpuHint;
@@ -136,6 +138,16 @@
       jobs.replaceChildren(...(entries.length?entries:[el('p','',w.error||'No jobs recorded')]));jobs.scrollTop=top;
     }
   }
+  // Lay out for the section's size in reference px, as the Weather package does.
+  const scale=()=>Number(getComputedStyle(root).getPropertyValue('--px-scale'))||1;
+  function relayout(){
+    const s=scale(),next=M.layoutFor(innerWidth/s,innerHeight/s);
+    if(next===layout&&root.dataset.layout)return;
+    layout=next;root.dataset.layout=next;root.classList.toggle('compact',!M.roomy(next));
+    if(!M.roomy(next))conceal();
+    draw();
+  }
+  new ResizeObserver(relayout).observe(root);relayout();
   window.comfySnapshot=s=>{if(Array.isArray(s?.workers)){data=s;draw();}};
   function refresh(){
     if(document.hidden||loading)return;draw();loading=true;

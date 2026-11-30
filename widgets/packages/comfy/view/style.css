@@ -58,7 +58,6 @@ meter::-webkit-meter-optimum-value { background:#ad96ef }
 .row { display:grid;grid-template-columns:1fr 1fr 2fr;align-items:center;border-bottom:1px solid #504457;padding:.5em 0 }
 .row code { color:#c4aef4 }.row small { color:var(--canvas) }
 @media(prefers-reduced-motion:no-preference) { [data-state=Rendering] .badge:before { animation:signal 2s ease-in-out infinite } @keyframes signal { 50% { opacity:.4;box-shadow:0 0 .7em var(--yellow) } } }
-@media(max-height:230px) { .body {padding:.4em;gap:.55em} .heading {padding:.28em .55em}.readings {gap:.12em}.shutter {transform:translate(-50%,-65%) scale(.65)} .gpu {max-height:1.3em} }
 .preview[aria-pressed=false]:after { content:'';position:absolute;pointer-events:none;left:0;right:0;top:43%;transform:translateY(-50%);height:60%;background:url(workflow.svg) center / 100% 100% no-repeat;opacity:.68;z-index:-1 }
 
 /* The hardware bay occupies the flexible space between node progress and queue. */
@@ -72,12 +71,11 @@ meter::-webkit-meter-optimum-value { background:#ad96ef }
 .cuda-badge img { position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#242824 }
 .accelerator h3 { font-size:1.46em;letter-spacing:-.035em;line-height:1.04;margin:0 }
 .runtime { font:normal .65em ui-monospace,Menlo,monospace;color:#c3c9be;overflow-wrap:anywhere }
-.hw-meter { display:grid;align-items:center;grid-template-columns:5em minmax(.6em,1fr) auto;gap:.45em;color:#d3dacd;font-size:.79em }
+.hw-meter { display:grid;align-items:center;grid-template-columns:max-content minmax(.6em,1fr) auto;gap:.45em;color:#d3dacd;font-size:.79em }
 .hw-meter .amount { font-size:.92em }
 .hw-meter meter { width:100%;height:.47em }
 .hw-meter meter::-webkit-meter-optimum-value { background:var(--hardware) }
 .hw-meter:last-child:not(:first-of-type) meter::-webkit-meter-optimum-value { background:#b29de3 }
-@media(max-height:260px) { .accelerator {gap:.12em;padding:.25em .45em}.accelerator h3 {font-size:1.12em}.runtime {font-size:.62em} }
 .gpu-load {
   display:grid;place-items:center;flex:none;width:2em;aspect-ratio:1;border-radius:50%;
   background:radial-gradient(closest-side,#202423 81%,transparent 84%),
@@ -99,3 +97,36 @@ meter::-webkit-meter-optimum-value { background:#ad96ef }
 .gpu-vendor {color:var(--hardware);font-weight:750}
 .backend-badge {margin-left:auto;padding:.2em .5em;border:1px solid currentColor;border-radius:.3em;color:var(--hardware);font:650 .7em ui-monospace,Menlo,monospace}
 .gpu-note{display:block;margin-top:calc(6px*var(--px-scale,1));color:#aeb8bf;font-size:.85em}
+
+/* Smaller sections. view/model.js picks html[data-layout] from the section's size in reference px:
+   below wide (html.compact) the output preview and the hardware bay go before the reading shrinks, and the
+   GPU-load ring moves into the worker's heading. The queue keeps its own view. */
+.compact h1,.compact .address,.compact .preview,.compact .gpu { display:none }
+.compact .body { grid-template-columns:minmax(0,1fr);gap:.3em;padding:.5em .7em }
+.compact .heading { gap:.45em }
+.compact h2 { flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.compact .readings { gap:.25em }
+.compact .readings strong { font-size:1.4em }
+.compact .queue { margin-top:auto }
+/* Tall (Three, Four, Five): the workers stack, each a full-width card. */
+:root[data-layout=tall] { font-size:clamp(calc(15px*var(--px-scale,1)),min(3.6vw,4.2vh),calc(22px*var(--px-scale,1))) }
+[data-layout=tall] main { grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(2,minmax(0,1fr)) }
+[data-layout=tall] .readings strong { font-size:1.75em }
+/* Strip (Six, Featured side): side by side, one line for the node, no hint. */
+:root[data-layout=strip] { font-size:clamp(calc(14px*var(--px-scale,1)),min(2.7vw,6.2vh),calc(20px*var(--px-scale,1))) }
+[data-layout=strip] body { padding:2vh 1.2vw;gap:1.5vh }
+[data-layout=strip] .readings strong { font-size:1.2em;-webkit-line-clamp:1 }
+[data-layout=strip] .gpu-note { display:none }
+/* A strip is always on a split page, at px-scale 1, so this width is in reference px. */
+@media(max-width:519px) { [data-layout=strip] .gpu-load { display:none } }
+/* Tiny (custom splits): no page header; per worker its name, state, node and progress. */
+:root[data-layout=tiny] { font-size:clamp(calc(12px*var(--px-scale,1)),min(6.5vw,11vh),calc(18px*var(--px-scale,1))) }
+[data-layout=tiny] body { padding:1.5vh 1.5vw;gap:0;grid-template-rows:minmax(0,1fr) }
+[data-layout=tiny] header { display:none }
+[data-layout=tiny] main { grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(2,minmax(0,1fr));gap:.35em }
+[data-layout=tiny] :is(.heading) { padding:.2em .5em }
+[data-layout=tiny] .body { padding:.2em .5em;gap:.2em }
+[data-layout=tiny] :is(.readings>small,.queue,.gpu-note,.gpu-load) { display:none }
+[data-layout=tiny] .readings strong { font-size:1em;-webkit-line-clamp:1 }
+[data-layout=tiny] article { border-radius:.45em }
+@media(min-aspect-ratio:3/1) { [data-layout=tiny] main { grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1fr) } }
