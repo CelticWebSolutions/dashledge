@@ -598,6 +598,7 @@ enum Event {
     Fetch { id: i64, result: Result<Value, String> },
     Socket { id: i64, kind: String, data: String },
     Command { id: i64, name: String, args: Value },
+    Snmp { id: i64, result: Result<Value, String> },
 }
 
 /// How long a view waits for a connector to answer a command.
@@ -623,6 +624,7 @@ struct Runtime {
     storage_limit: usize,
     sockets: Mutex<HashMap<i64, i64>>, // global socket → connector's own id
     commands: Mutex<HashMap<i64, mpsc::Sender<Result<Value, String>>>>, // waiting views
+    snmp: Arc<crate::snmp::host::State>,
 }
 static RUNTIMES: LazyLock<Mutex<HashMap<usize, Arc<Runtime>>>> = LazyLock::new(Default::default);
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
@@ -670,6 +672,14 @@ fn host_op(rt: &Runtime, op: &str, args: Value) -> Result<Value, String> {
                 let result = send(&kind, target.as_ref(), &auth, Request { url, method, headers, body, timeout }).await;
                 let _ = tx.send(Event::Fetch { id, result });
             });
+            Ok(Value::Null)
+        }
+        "snmp" => {
+            let id = args["id"].as_i64().ok_or("Missing request ID")?;
+            let tx = rt.tx.clone();
+            crate::snmp::host::start(&rt.kind, &rt.snmp, &rt.links, &args, move |result| {
+                let _ = tx.send(Event::Snmp { id, result });
+            })?;
             Ok(Value::Null)
         }
         "timer" => {
@@ -921,6 +931,7 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
             storage_limit: setup.manifest.connector.as_ref().map_or(64 * 1024, |c| c.storage as usize),
             sockets: Mutex::new(HashMap::new()),
             commands: Mutex::new(HashMap::new()),
+            snmp: Arc::new(crate::snmp::host::State::new(&setup.manifest)),
         });
         RUNTIMES.lock().unwrap().insert(handle, rt.clone());
         let context = Context(unsafe { connector_new(handle, WATCHDOG_SECONDS) });
@@ -948,6 +959,10 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
                 }),
                 Ok(Event::Socket { id, kind, data }) => context.dispatch(json!({"type": "socket", "id": id, "event": kind, "data": data})),
                 Ok(Event::Command { id, name, args }) => context.dispatch(json!({"type": "command", "id": id, "name": name, "args": args})),
+                Ok(Event::Snmp { id, result }) => context.dispatch(match result {
+                    Ok(values) => json!({"type": "snmp", "id": id, "values": values}),
+                    Err(error) => json!({"type": "snmp", "id": id, "error": error}),
+                }),
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let now = Instant::now();
                     let fired: Vec<i64> = {
@@ -970,6 +985,7 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
         for (global, _) in rt.sockets.lock().unwrap().drain() {
             socket_close(global);
         }
+        rt.snmp.stop();
         RUNTIMES.lock().unwrap().remove(&handle);
         drop(context);
     });
@@ -1544,6 +1560,112 @@ mod tests {
             String::from_utf8_lossy(&request[..n]).into_owned()
         });
         (address, handle)
+    }
+
+    fn snmp_manifest() -> Manifest {
+        let raw = json!({"apiVersion": 2, "id": "plugin.snmp-test", "title": "SNMP", "icon": "i.png", "view": {"entry": "index.html"},
+            "sources": {"min": 1, "max": 3, "protocol": "snmp", "auth": "snmp-community"},
+            "snmp": {"oids": ["1.3.6.1.2.1.1"]}, "connector": {"entry": "connector.js"}, "permissions": ["snmp"]});
+        package_manifest::validate(&raw, package_manifest::Origin::Installed).unwrap()
+    }
+
+    /// A v2c agent on localhost that answers every Get with sysName "edge-sw" and a
+    /// sysContact that echoes the community.
+    fn snmp_agent() -> u16 {
+        use crate::snmp::pdu::{CommunityMessage, Kind, Value as V, VarBind};
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = socket.local_addr().unwrap().port();
+        socket.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        std::thread::spawn(move || {
+            let mut buf = vec![0u8; 65_535];
+            while let Ok((n, from)) = socket.recv_from(&mut buf) {
+                let Ok(mut m) = CommunityMessage::decode(&buf[..n]) else { continue };
+                // A request for sysLocation waits, so tests can stop a connector mid-request.
+                if m.pdu.varbinds.iter().any(|v| v.oid.ends_with(&[6, 0])) { continue; }
+                let community = String::from_utf8_lossy(&m.community).to_string();
+                m.pdu.kind = Kind::Response;
+                m.pdu.varbinds = m.pdu.varbinds.iter().map(|v| VarBind { oid: v.oid.clone(), value: match v.oid.as_slice() {
+                    [.., 5, 0] => V::String(b"edge-sw".to_vec()),
+                    _ => V::String(format!("noc, community {community}").into_bytes()),
+                } }).collect();
+                let _ = socket.send_to(&m.encode(), from);
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn a_connector_reads_snmp_through_the_host_and_never_sees_the_community() {
+        *crate::snmp::host::TEST_LOADER.lock().unwrap() = Some(|_, _| Ok((Secret { user: String::new(), key: "s3cret-community".into() }, None)));
+        let port = snmp_agent();
+        let device = Url::parse(&format!("snmp://127.0.0.1:{port}")).unwrap();
+        let http = Url::parse("http://127.0.0.1:9/").unwrap();
+        let snmp_link = Link { target: Target { base: device.clone(), account: device }, name: "Switch".into(), source_type: None, auth: Auth::SnmpCommunity };
+        let http_link = Link { target: Target { base: http.clone(), account: http }, name: "Web".into(), source_type: None, auth: Auth::None };
+        let source = r#"
+            const refusal = p => p.then(() => 'allowed', e => e.message);
+            (async () => {
+                const got = await dashledge.snmp.get(['1.3.6.1.2.1.1.5.0', '1.3.6.1.2.1.1.4.0'], {timeout: 1000});
+                dashledge.emit({
+                    got,
+                    outside: await refusal(dashledge.snmp.get('1.3.6.1.4.1.9.9.0')),
+                    http: await refusal(dashledge.snmp.get('1.3.6.1.2.1.1.5.0', {connection: 1})),
+                    missing: await refusal(dashledge.snmp.get('1.3.6.1.2.1.1.5.0', {connection: 7})),
+                    set: await refusal(new Promise((ok, no) => { try { ok(dashledge.snmp.set()); } catch (e) { no(e); } })),
+                    connections: dashledge.connections.map(c => c.address),
+                });
+            })().catch(e => dashledge.emit({failed: String(e)}));
+        "#;
+        let output = Arc::new(Mutex::new(Output::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        run_connector(ConnectorSetup {
+            kind: "plugin.snmp-test".into(), package: "plugin.snmp-test".into(), source: source.into(),
+            links: vec![snmp_link, http_link], manifest: snmp_manifest(), storage_file: None,
+        }, output.clone(), stop.clone());
+        assert!(wait_for(&output, |o| o.data.get("got").is_some() || o.data.get("failed").is_some()), "{:?}", output.lock().unwrap().error);
+        let data = output.lock().unwrap().data.clone();
+        stop.store(true, Ordering::SeqCst);
+        assert_eq!(data["got"][0], json!({"oid": "1.3.6.1.2.1.1.5.0", "type": "string", "value": "edge-sw", "hex": "656467652d7377"}), "{data}");
+        assert_eq!(data["got"][1]["value"], "noc, community ****************", "an echoed community is masked");
+        assert!(!data.to_string().contains("s3cret"), "the community appears nowhere");
+        assert!(data["outside"].as_str().unwrap().contains("outside the OIDs"));
+        assert!(data["http"].as_str().unwrap().contains("isn’t an SNMP device"));
+        assert!(data["missing"].as_str().unwrap().contains("isn’t an SNMP device"));
+        assert!(data["set"].as_str().unwrap().contains("not a function"), "there is no snmp.set");
+        assert_eq!(data["connections"][0], json!(format!("snmp://127.0.0.1:{port}")));
+    }
+
+    #[test]
+    fn snmp_needs_the_permission_and_stopping_aborts_pending_requests() {
+        let mut no_permission = snmp_manifest();
+        no_permission.permissions.clear();
+        let state = crate::snmp::host::State::new(&no_permission);
+        let device = Url::parse("snmp://127.0.0.1:161").unwrap();
+        let links = vec![Link { target: Target { base: device.clone(), account: device }, name: "S".into(), source_type: None, auth: Auth::SnmpCommunity }];
+        let refused = crate::snmp::host::start("plugin.snmp-test", &Arc::new(state), &links, &json!({"op": "get", "oids": ["1.3.6.1.2.1.1.5.0"]}), |_| {});
+        assert!(refused.unwrap_err().contains("snmp permission"));
+
+        // The loader is shared by tests running at once, so both set the same one.
+        *crate::snmp::host::TEST_LOADER.lock().unwrap() = Some(|_, _| Ok((Secret { user: String::new(), key: "s3cret-community".into() }, None)));
+        let port = snmp_agent();
+        let device = Url::parse(&format!("snmp://127.0.0.1:{port}")).unwrap();
+        let links = vec![Link { target: Target { base: device.clone(), account: device }, name: "S".into(), source_type: None, auth: Auth::SnmpCommunity }];
+        let state = Arc::new(crate::snmp::host::State::new(&snmp_manifest()));
+        let answered = Arc::new(AtomicBool::new(false));
+        let mut busy = None;
+        // sysLocation never answers, so these all wait (4 in flight, the rest queued).
+        for _ in 0..(crate::snmp::host::IN_FLIGHT + crate::snmp::host::QUEUED + 1) {
+            let flag = answered.clone();
+            let args = json!({"op": "get", "oids": ["1.3.6.1.2.1.1.6.0"], "timeout": 10_000, "retries": 0});
+            if let Err(e) = crate::snmp::host::start("plugin.snmp-test", &state, &links, &args, move |_| flag.store(true, Ordering::SeqCst)) {
+                busy = Some(e);
+            }
+        }
+        assert!(busy.unwrap().contains("SNMP is busy"), "past the queue the request is refused");
+        std::thread::sleep(Duration::from_millis(200));
+        state.stop();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!answered.load(Ordering::SeqCst), "stopped requests never answer");
     }
 
     fn wait_for(output: &Arc<Mutex<Output>>, pred: impl Fn(&Output) -> bool) -> bool {

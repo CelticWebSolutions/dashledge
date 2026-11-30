@@ -110,7 +110,6 @@ pub(crate) fn secret_and_ca(kind: &str, base: &Url) -> Result<(crate::package_co
     let value = crate::vault::get(kind, base)?;
     Ok((crate::package_connector::Secret { user: value.user.unwrap_or_default(), key: value.key.unwrap_or_default() }, value.ca))
 }
-#[allow(dead_code)] // Read by the connector's SNMP host op.
 /// An SNMP connection's saved community or SNMPv3 user, as the SNMP client takes it.
 /// `None` in the second place means no SNMPv3 settings are saved.
 pub(crate) fn snmp_secret(kind: &str, base: &Url) -> Result<(crate::package_connector::Secret, Option<crate::vault::SnmpUsm>), String> {

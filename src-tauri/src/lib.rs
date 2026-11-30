@@ -47,7 +47,6 @@ mod package_playback;
 mod package_stream;
 mod vault;
 mod sessions;
-#[allow(dead_code)] // Parts are wired to connectors once the client and host op land.
 mod snmp;
 
 use std::{path::PathBuf, sync::OnceLock, time::Duration};

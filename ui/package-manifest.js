@@ -35,6 +35,24 @@ const capabilityLines = {
   speech: 'Speak aloud: can say things in your Dashledge voice while it’s on screen.',
 };
 
+// Common SNMP subtrees by the names network admins know them by.
+const SNMP_NAMES = {
+  '1.3.6.1.2.1': 'all of MIB-2',
+  '1.3.6.1.2.1.1': 'system details',
+  '1.3.6.1.2.1.2': 'interfaces',
+  '1.3.6.1.2.1.2.2': 'the interface table',
+  '1.3.6.1.2.1.31.1.1': 'interface traffic (ifXTable)',
+  '1.3.6.1.2.1.25': 'host resources',
+  '1.3.6.1.2.1.25.2.3': 'storage',
+  '1.3.6.1.2.1.25.3.3': 'processor load',
+  '1.3.6.1.2.1.33': 'UPS status',
+  '1.3.6.1.2.1.43': 'printer status',
+  '1.3.6.1.2.1.47': 'hardware inventory (ENTITY-MIB)',
+  '1.3.6.1.2.1.99': 'sensors (ENTITY-SENSOR-MIB)',
+  '1.3.6.1.4.1.2021': 'Net-SNMP system stats (UCD-SNMP)',
+};
+export const snmpSubtreeName = oid => SNMP_NAMES[oid] ? SNMP_NAMES[oid] + ' (' + oid + ')' : oid;
+
 // Plain-language permissions for the install sheet. When the package replaces an
 // installed version, Rust lists what it adds in `manifest.added` ({kind, value} grants)
 // and each line it touches is marked as new. Without that list, `previous` (the
@@ -64,6 +82,13 @@ export function permissionSummary(manifest, previous = null) {
   if (manifest.collector) lines.push('Runs a collector with full access to this Mac. Bundled widgets only.');
   const permissions = manifest.permissions || [];
   for (const permission of permissions) {
+    if (permission === 'snmp') {
+      const subtrees = manifest.snmp?.oids || [], fresh = addedOf('snmp');
+      const isNew = added ? addedOf('permission').includes('snmp') : previous && !(previous.permissions || []).includes('snmp');
+      push('Reads SNMP data from those devices, never changing them: ' + subtrees.map(snmpSubtreeName).join(', ') + '.', isNew);
+      if (fresh.length && !isNew) push('Reads more SNMP data: ' + fresh.map(snmpSubtreeName).join(', ') + '.', true);
+      continue;
+    }
     const line = capabilityLines[permission];
     if (!line) continue;
     const isNew = added ? addedOf('permission').includes(permission) : previous && !(previous.permissions || []).includes(permission);
@@ -88,6 +113,7 @@ export function grantSummary(grants = []) {
     connector: of('connector').length ? {hosts: of('host')} : undefined,
     collector: of('collector').length > 0,
     permissions: of('permission').map(unquote),
+    snmp: {oids: of('snmp')},
   };
   if (!manifest.sources?.types?.length && manifest.sources) delete manifest.sources.types;
   return permissionSummary(manifest);

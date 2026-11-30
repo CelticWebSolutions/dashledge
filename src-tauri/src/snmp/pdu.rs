@@ -413,13 +413,6 @@ impl V3Message {
     }
 }
 
-/// The version of an incoming message, read without decoding the rest.
-pub fn version_of(bytes: &[u8]) -> ber::Result<Version> {
-    let mut outer = Reader::new(bytes)?;
-    let mut r = outer.nested(ber::SEQUENCE)?;
-    Version::from_wire(r.integer()?)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -527,7 +520,6 @@ mod tests {
         let (back, back_slot) = V3Message::decode(&bytes).unwrap();
         assert_eq!(back, msg);
         assert_eq!(back_slot, slot);
-        assert_eq!(version_of(&bytes).unwrap(), Version::V3);
         let mut encrypted = msg.clone();
         encrypted.flags |= FLAG_PRIV;
         encrypted.usm.priv_params = vec![0, 0, 0, 3, 0, 0, 0, 1];

@@ -62,11 +62,6 @@ impl<'a> Reader<'a> {
         self.pos >= self.bytes.len()
     }
 
-    /// The offset of the next byte within the whole message.
-    pub fn offset(&self) -> usize {
-        self.base + self.pos
-    }
-
     pub fn peek_tag(&self) -> Result<u8> {
         self.bytes.get(self.pos).copied().ok_or(Error("The SNMP message ended early."))
     }

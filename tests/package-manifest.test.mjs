@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {isV2, packageFacts, packageTier, permissionSummary} from '../ui/package-manifest.js';
+import {isV2, packageFacts, packageTier, permissionSummary, grantSummary} from '../ui/package-manifest.js';
 
 const base = {apiVersion: 2, id: 'plugin.home', title: 'Home', icon: 'icon.png', view: {entry: 'index.html'}};
 
@@ -25,6 +25,16 @@ test('permission summary names every declared host and tier', () => {
 test('the install sheet lists the servers a typed widget connects to', () => {
   const lines = permissionSummary({...base, sources: {min: 1, max: 1, types: [{id: 'sabnzbd', label: 'SABnzbd'}, {id: 'nzbget', label: 'NZBGet'}, {id: 'qbittorrent', label: 'qBittorrent'}]}});
   assert.ok(lines.includes('Connects to SABnzbd, NZBGet or qBittorrent.'), lines.join(' | '));
+});
+
+test('the install sheet names the SNMP data a widget reads and what an update adds', () => {
+  const manifest = {...base, sources: {min: 1, max: 2, protocol: 'snmp'}, connector: {entry: 'c.js'}, permissions: ['snmp'],
+    snmp: {oids: ['1.3.6.1.2.1.1', '1.3.6.1.2.1.31.1.1', '1.3.6.1.4.1.9.9.13']}};
+  const lines = permissionSummary(manifest);
+  assert.ok(lines.includes('Reads SNMP data from those devices, never changing them: system details (1.3.6.1.2.1.1), interface traffic (ifXTable) (1.3.6.1.2.1.31.1.1), 1.3.6.1.4.1.9.9.13.'), lines.join(' | '));
+  const update = permissionSummary({...manifest, added: [{kind: 'snmp', value: '1.3.6.1.4.1.9.9.13'}]});
+  assert.ok(update.includes('New: Reads more SNMP data: 1.3.6.1.4.1.9.9.13.'), update.join(' | '));
+  assert.ok(grantSummary([{kind: 'permission', value: '"snmp"'}, {kind: 'snmp', value: '1.3.6.1.2.1.1'}]).some(l => l.includes('system details')));
 });
 
 test('the install sheet states version, license, home page and the app it needs', () => {

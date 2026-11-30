@@ -284,6 +284,7 @@ dashledge.onCommand(name, handler); // answer Dashledge.command(name, args) from
 setTimeout(fn, ms); setInterval(fn, ms); clearTimeout(id); clearInterval(id); queueMicrotask(fn);
 dashledge.storage.get(key); dashledge.storage.set(key, value); // persists across restarts
 dashledge.emit(data);               // send JSON-compatible data (up to 1 MiB) to the view
+await dashledge.snmp.get(['1.3.6.1.2.1.1.5.0']); // SNMP reads with the snmp permission: get, next, bulk, walk
 console.log(...);                    // also info, warn, error and debug; shown in the connector log
 ```
 
@@ -292,6 +293,14 @@ console.log(...);                    // also info, warn, error and debug; shown 
 - **`WebSocket`** messages arrive as strings or `ArrayBuffer`s, and `send()` takes either. A connector keeps up to 8 sockets open.
 - **Requests can't set** `Authorization`, `Cookie`, `Host`, `X-Emby-Token`, `Proxy-Authorization`, `Content-Length`, `Accept-Encoding`, `TE`, `Connection`, `Keep-Alive`, `Transfer-Encoding`, `Upgrade` or the header your `auth` uses, and requests to a connection can't set `Range` or `If-Range`. Dashledge drops them. It adds the connection's credential or session itself, to requests for that connection only. Set `Content-Type`, `Accept` and other headers as you need.
 - **Redirects aren't followed. Responses are limited to 8 MiB.**
+- **`dashledge.snmp`** reads SNMP devices, for a widget with `"protocol": "snmp"` sources, the `snmp` permission and `snmp.oids` (see [widgets/README.md](../README.md#connecting-to-real-servers)). Every call resolves with a list of `{oid, type, value}` (plus `hex` for octet strings) and rejects with an `Error` in plain words:
+  - `get(oids, options)` and `next(oids, options)` take 1–64 dotted OIDs. `next` returns the OID after each one.
+  - `bulk(oids, {nonRepeaters, maxRepetitions})` is a GetBulk, up to 50 repetitions.
+  - `walk(oid, {limit})` reads a whole subtree, such as a table column, up to `limit` values (500 by default, 2000 at most) or 20 seconds.
+  - `options` may name a `connection` index (default 0), a `timeout` in milliseconds (1000–10000, default 2000) and `retries` (0–2, default 1).
+  - `type` is `integer`, `string`, `oid`, `ipaddress`, `counter32`, `gauge32`, `timeticks`, `counter64` (its `value` is a decimal string, since it can pass 2^53), `opaque`, `null`, `noSuchObject`, `noSuchInstance` or `endOfMibView`. A string `value` is `null` when the bytes aren't UTF-8, such as a MAC address; read `hex`.
+  - Every OID must lie inside `snmp.oids`. Values past those subtrees, which `next` and `bulk` can reach, are dropped (`next` keeps an `endOfMibView` in their place). There's no `set`: Dashledge only reads.
+  - Dashledge adds the community or the SNMPv3 keys and never shows them to the connector; a value that repeats one is masked with `*`. A connector may have 4 SNMP requests running and 64 waiting; past that a call rejects with "SNMP is busy".
 - **A connector that runs for more than two seconds without returning is stopped**, and the view receives the error. Waiting on `fetch` or a timer doesn't count.
 
 ## Legacy single-value widgets
