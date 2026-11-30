@@ -55,3 +55,12 @@ test('a catalog version’s grants read like the install sheet', async () => {
   assert.deepEqual(grantSummary([]), ['Shows its own view only. It can’t reach the network.']);
   assert.deepEqual(grantSummary(), ['Shows its own view only. It can’t reach the network.']);
 });
+
+test('the install sheet names the sites a view may open, and marks new ones', () => {
+  const manifest = {...base, sources: {min: 1, max: 1}, permissions: ['links'], links: ['https://github.com', 'https://*.atlassian.net', 'connection']};
+  assert.ok(permissionSummary(manifest).includes('Opens pages in your browser when you tap: github.com, any atlassian.net site and its server.'));
+  const update = {...manifest, added: [{kind: 'link', value: 'https://*.atlassian.net'}]};
+  assert.ok(permissionSummary(update).some(line => line.startsWith('New: Opens pages in your browser')));
+  const unchanged = {...manifest, added: []};
+  assert.ok(permissionSummary(unchanged).some(line => line.startsWith('Opens pages in your browser')));
+});

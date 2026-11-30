@@ -12,7 +12,7 @@
 // ---------------------------------------------------------------- views ----
 
 declare namespace DashledgeView {
-  type Permission = 'settings' | 'settings.choices' | 'keyboard' | 'ui' | 'mac.metrics' | 'reminders' | 'images' | 'media' | 'stream' | 'speech';
+  type Permission = 'settings' | 'settings.choices' | 'keyboard' | 'ui' | 'mac.metrics' | 'reminders' | 'images' | 'media' | 'stream' | 'speech' | 'links';
   /** `multi` settings hold a list (`["*"]` is every option, including later ones); `names` settings map option values to names. */
   type SettingValue = string | number | boolean | string[] | Record<string, string>;
 
@@ -273,6 +273,8 @@ declare namespace DashledgeView {
       /** Stop whatever Dashledge is saying. Only while the widget is on screen. */
       stop(): Promise<void>;
     };
+    /** Requires the `links` permission. Open `url` in the user's browser: an https page on an origin the manifest's `links` allow, or a page on the placement's own connection when they include `connection`. Call it from a tap handler: it works only while the widget is on screen, once per tap, and at most one page a second. Rejects otherwise, or when the URL isn't allowed. */
+    openLink(url: string): Promise<true>;
     /** Requires the `mac.metrics` permission. */
     mac: {
       /** The latest reading, or null before the first one. */

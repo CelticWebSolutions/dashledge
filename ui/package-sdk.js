@@ -198,6 +198,9 @@
     say: text => api.command('speech.say', {text: String(text ?? '')}),
     stop: () => api.command('speech.stop'),
   };
+  // links: open a page the manifest's `links` allow in the user's browser. Call it from a
+  // tap handler: it works only on screen, once per tap. Resolves true, or rejects.
+  api.openLink = url => api.command('link.open', {url: String(url ?? '')});
   // keyboard: the shared touch keyboard. Resolves with the text, or null when closed.
   // With `suggest(text)`, Dashledge asks the view for rows while the user types and shows
   // them beside the keys; the call then resolves with {text, id}: the tapped row's id, or

@@ -68,6 +68,25 @@ function sheetRefusal(entry) {
   if (focused(entry) && !entry.focusSpent) return null;
   return 'only after a tap in the widget';
 }
+// A page in the browser (`links`) takes the Mac away from the Edge, so a view opens one
+// only on screen and after a user action in its frame, one page per action: a touch
+// once, and keyboard focus once until the frame loses focus. Rust checks the URL.
+function linkRefusal(entry) {
+  if (!onScreen(entry)) return 'Links open only while the widget is on screen';
+  if (touchedRecently(entry) && entry.frame.__lastTouch !== entry.linkTouch) return null;
+  if (focused(entry) && !entry.linkFocusSpent) return null;
+  return 'Links open only after a tap in the widget';
+}
+async function openLink(entry, args) {
+  const refused = linkRefusal(entry);
+  if (refused) throw new Error(refused);
+  const url = typeof args?.url === 'string' ? args.url : '';
+  if (!url || url.length > 2048) throw new Error('Give openLink a full https URL');
+  entry.linkTouch = entry.frame.__lastTouch;
+  entry.linkFocusSpent = focused(entry);
+  await invoke('package_open_link', {id: entry.feed, viewer: entry.viewer, url});
+  return true;
+}
 // Raise a sheet for `entry`: `open()` returns a promise that settles when it closes.
 // `what` names it for the refusal, as in "The keyboard opens".
 async function raiseSheet(entry, what, open) {
@@ -296,13 +315,14 @@ export function registerFrame(frame, {viewer, feed, kind = '', title = '', comma
     connectorCommands,
     settings: settingValues(schema, saved), openSettings, colors, displayName, host, serverField, native,
     serverName: '', window: null, data: null, ready: false, metrics: false, keyboard: null, sheet: null, sheetTouch: null, focusSpent: false,
+    linkTouch: null, linkFocusSpent: false,
     streams: new Set(), media: new Set()};
   entries.add(entry);
   // Readiness comes from the view's `ready`, which each new document sends; load fires
   // after it, so it only maps the window.
   frame.addEventListener('load', () => track(entry, frame.contentWindow));
   // The user moved focus away; clicking back into the frame may raise a sheet again.
-  frame.addEventListener('blur', () => { if (!entry.sheet) entry.focusSpent = false; });
+  frame.addEventListener('blur', () => { if (!entry.sheet) entry.focusSpent = false; entry.linkFocusSpent = false; });
   const unregister = () => {
     entries.delete(entry);
     if (entry.window) frames.delete(entry.window);
@@ -495,6 +515,8 @@ export async function handleMessage(entry, message) {
           }
           return reply(await invoke('package_stream_send', {id: entry.feed, viewer: entry.viewer, stream, text: String(message.args?.text ?? '')}) ?? true);
         }
+        // links: a page the manifest's `links` allow, in the user's browser.
+        if (message.name === 'link.open' && granted(entry, 'links')) return reply(await openLink(entry, message.args));
         if (message.name.startsWith('speech.') && granted(entry, 'speech'))
           return reply(await speech(entry, message.name, message.args && typeof message.args === 'object' ? message.args : {}));
         if (message.name === 'mac.metrics' && granted(entry, 'mac.metrics')) return reply(latestMetrics);

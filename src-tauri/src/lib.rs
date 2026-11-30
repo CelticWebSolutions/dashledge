@@ -298,7 +298,7 @@ pub fn run() {
             rundmd::rundmd_catalog, rundmd::rundmd_import, rundmd::rundmd_clip, rundmd::rundmd_has_default,
             widget_package::save_widget_example,
             package_store::inspect_widget_package, package_store::install_widget_package,
-            package_store::list_packages, package_store::remove_widget_package, package_store::open_setup_link,
+            package_store::list_packages, package_store::remove_widget_package, package_store::open_setup_link, package_connector::package_open_link,
             marketplace::marketplace_catalog, marketplace::marketplace_image,
             marketplace::marketplace_inspect, marketplace::marketplace_install,
             marketplace::marketplace_check, marketplace::marketplace_auto_update, marketplace::marketplace_set_auto_update,
