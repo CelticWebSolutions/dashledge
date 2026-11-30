@@ -112,6 +112,15 @@ mod tests {
     }
 
     #[test]
+    fn pairing_with_a_lutron_bridge_is_a_grant() {
+        let old = manifest(json!({}));
+        let new = validate(&json!({"apiVersion": 2, "id": "plugin.grants", "title": "Grants", "icon": "i.svg", "view": {"entry": "index.html"},
+            "sources": {"min": 1, "max": 1, "auth": "lutron-leap"}, "connector": {"entry": "connector.js"}}), Origin::Installed).unwrap();
+        let added: Vec<_> = added_grants(&old, &new).into_iter().map(|g| format!("{}={}", g.kind, g.value)).collect();
+        assert!(added.contains(&"auth=lutron-leap".to_string()), "{added:?}");
+    }
+
+    #[test]
     fn every_kind_of_new_grant_is_named() {
         let old = manifest(json!({}));
         let new = manifest(json!({

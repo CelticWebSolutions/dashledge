@@ -120,7 +120,7 @@ impl<'de> Deserialize<'de> for NameField {
 impl Auth {
     /// Whether requests carry the saved credential.
     pub fn uses_key(&self) -> bool {
-        !matches!(self, Auth::None)
+        !matches!(self, Auth::None | Auth::LutronLeap)
     }
     /// Whether requests carry the saved username too.
     pub fn uses_username(&self) -> bool {
@@ -167,6 +167,10 @@ pub struct Form {
     /// the authentication and privacy protocols.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub snmp: Option<SnmpForm>,
+    /// How the connection gets its credential instead of a typed key: `"lutron-leap"`
+    /// shows **Pair with bridge**.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pairing: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -264,6 +268,10 @@ impl Sources {
         let name = top.as_ref().and_then(|t| t.setup.and_then(|s| s.name.clone())).or_else(|| base.setup.and_then(|s| s.name.clone()));
 
         let mut address = over(top.as_ref().map(Scope::address).unwrap_or_default(), base.address());
+        if auth.is_leap() {
+            address.label.get_or_insert_with(|| "Bridge address".into());
+            address.placeholder.get_or_insert_with(|| "192.168.1.20".into());
+        }
         if auth.is_snmp() {
             address.label.get_or_insert_with(|| "Device address".into());
             address.placeholder.get_or_insert_with(|| "switch.local or 192.168.1.2:161".into());
@@ -310,6 +318,7 @@ impl Sources {
             username,
             credential,
             snmp,
+            pairing: auth.is_leap().then(|| "lutron-leap".into()),
         }
     }
 
@@ -457,6 +466,21 @@ mod tests {
         assert!(forms(json!({"min": 1, "max": 1, "auth": key_only})).unwrap()[0]["username"].is_null());
         let header = json!({"header": "X-Auth", "format": "{user}:{key}"});
         assert!(!forms(json!({"min": 1, "max": 1, "auth": header})).unwrap()[0]["username"].is_null());
+    }
+
+    #[test]
+    fn a_lutron_bridge_pairs_instead_of_taking_a_key() {
+        let raw = json!({
+            "apiVersion": 2, "id": "plugin.lights", "title": "Lights", "icon": "icon.png", "view": {"entry": "index.html"},
+            "connector": {"entry": "connector.js"}, "sources": {"min": 1, "max": 1, "auth": "lutron-leap"}
+        });
+        let m = validate(&raw, Origin::Installed).unwrap();
+        let form = serde_json::to_value(&m.sources.unwrap().forms()[0]).unwrap();
+        assert!(form["credential"].is_null() && form["username"].is_null(), "no key or username: {form}");
+        assert_eq!(form["pairing"], json!("lutron-leap"));
+        assert_eq!(form["address"], json!({"label": "Bridge address", "placeholder": "192.168.1.20"}));
+        let none = &forms(json!({"min": 1, "max": 1, "auth": "none"})).unwrap()[0];
+        assert!(none.get("pairing").is_none(), "other auths don't pair: {none}");
     }
 
     #[test]

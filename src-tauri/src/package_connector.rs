@@ -213,6 +213,8 @@ impl Credential {
             // An SNMP community or SNMPv3 key goes only into SNMP messages Rust builds,
             // never onto an HTTP request, even one to the same host.
             Auth::SnmpCommunity | Auth::SnmpUsm => None,
+            // A LEAP connection carries a client certificate, never a header or query key.
+            Auth::LutronLeap => None,
             Auth::Basic if user.is_empty() && key.is_empty() => None,
             Auth::Basic => header("Authorization", format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{user}:{key}")))),
             _ if key.is_empty() => None,
