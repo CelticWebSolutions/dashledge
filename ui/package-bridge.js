@@ -54,6 +54,8 @@ const touchedRecently = entry => {
   return typeof at === 'number' && Date.now() - at < TOUCH_WINDOW_MS;
 };
 const focused = entry => globalThis.document?.activeElement === entry.frame;
+const touchCommandRefusal = entry => !onScreen(entry) ? 'This works only while the widget is on screen'
+  : touchedRecently(entry) || focused(entry) ? null : 'This works only after a tap in the widget';
 
 // A sheet (the settings editor, the keyboard, the Settings window) interrupts the user, so
 // a view raises one only on screen, one at a time, and after a user action in its frame.
@@ -280,16 +282,17 @@ async function reminders(entry, name, args) {
   throw new Error('Unknown widget command');
 }
 
-// Track a package frame. `commands` lists the collector commands and `permissions`
+// Track a package frame. `commands` lists the collector commands, `touchCommands` the
+// ones that also need the frame on screen and a fresh touch, and `permissions`
 // the capabilities its manifest declares; `schema` is its settings and `saved` this
 // placement's stored values; `source` is its connection ID, which keys the options a
 // `settings.choices` view offers. `openSettings()` opens this placement's settings editor.
 // Returns unregister(); `deliver(data)` sends a package feed's data, now or once ready,
 // and `settings(saved)` sends the placement's changed settings to the live view.
-export function registerFrame(frame, {viewer, feed, kind = '', title = '', commands = [], actions = [], permissions = [],
+export function registerFrame(frame, {viewer, feed, kind = '', title = '', commands = [], touchCommands = [], actions = [], permissions = [],
   schema = [], saved = {}, source = '', openSettings = null, colors = null, displayName = '', host = '', serverField = '', native = false,
   connectionType = '', connectorCommands = []}) {
-  const entry = {frame, viewer, feed, kind, title: clean(title, 64) || 'Widget', commands, actions, permissions, schema, source, connectionType,
+  const entry = {frame, viewer, feed, kind, title: clean(title, 64) || 'Widget', commands, touchCommands, actions, permissions, schema, source, connectionType,
     connectorCommands,
     settings: settingValues(schema, saved), openSettings, colors, displayName, host, serverField, native,
     serverName: '', window: null, data: null, ready: false, metrics: false, keyboard: null, sheet: null, sheetTouch: null, focusSpent: false,
@@ -416,6 +419,12 @@ export async function handleMessage(entry, message) {
     case 'command': {
       const reply = (value, error) => post(entry, {type: 'reply', id: message.id, value, error});
       try {
+        // A command that changes what the Mac shows or does runs only on screen, right
+        // after a touch in this frame or with keyboard focus in it (`touchCommands`).
+        if (entry.commands.includes(message.name) && entry.touchCommands?.includes(message.name)) {
+          const refusal = touchCommandRefusal(entry);
+          if (refusal) return reply(undefined, refusal);
+        }
         if (message.name === 'model' && entry.commands.includes('model'))
           return reply(await invoke('widget_model_action', {id: entry.feed, viewer: entry.viewer, command: message.args}));
         // Any other collector command the manifest declares; the host checks it again.

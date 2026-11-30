@@ -96,7 +96,7 @@ export function mountOriginal(box, slot, connections, {native = false, colors = 
       unregister();
       const chosen = connections.find(source => source.kind === slot.kind && source.id === slot.source);
       unregister = registerFrame(frame, {viewer, feed: id, kind: slot.kind, title: titles[slot.kind],
-        commands: info?.collector?.commands || [], permissions: info?.permissions || [], schema: info?.settings || [], saved,
+        commands: info?.collector?.commands || [], touchCommands: info?.collector?.touchCommands || [], permissions: info?.permissions || [], schema: info?.settings || [], saved,
         source: slot.source || '', openSettings, displayName: chosen?.name?.trim() || '', host: hostOf(chosen?.address), native, colors});
       frame.src = '/widget-view/' + encodeURIComponent(id) + '/index.html';
       box.replaceChildren(frame);

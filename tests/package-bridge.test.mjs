@@ -74,6 +74,50 @@ test('only commands the manifest declares reach the host', async () => {
   assert.deepEqual(plain.posted.map(([m]) => m.error), ['Unknown widget command', 'Unknown widget command']);
 });
 
+test('a touch command reaches the collector only on screen, right after a touch', async () => {
+  const {frame, posted} = fakeFrame();
+  const entry = {frame, viewer: 'v-touch', feed: 'f-touch', commands: ['power', 'refresh'], touchCommands: ['power']};
+  const power = id => handleMessage(entry, {type: 'command', id, name: 'power', args: {vm: 'a', action: 'start'}});
+  const before = calls.length;
+
+  // No touch: refused, and the host never hears of it. A plain command still goes through.
+  await power(1);
+  assert.equal(posted.at(-1)[0].error, 'This works only after a tap in the widget');
+  assert.equal(calls.length, before);
+  await handleMessage(entry, {type: 'command', id: 2, name: 'refresh', args: null});
+  assert.deepEqual(calls.at(-1), ['widget_command', {id: 'f-touch', viewer: 'v-touch', name: 'refresh', args: null}]);
+
+  // A stale touch counts for nothing; a fresh one lets it through.
+  frame.__lastTouch = Date.now() - 5000;
+  await power(3);
+  assert.equal(posted.at(-1)[0].error, 'This works only after a tap in the widget');
+  frame.__lastTouch = Date.now();
+  await power(4);
+  assert.deepEqual(calls.at(-1), ['widget_command', {id: 'f-touch', viewer: 'v-touch', name: 'power', args: {vm: 'a', action: 'start'}}]);
+
+  // A frame on a hidden page is refused even right after a touch, in a loop.
+  frame.closest = selector => selector === '[hidden]' ? {} : null;
+  globalThis.document = {hidden: false};
+  const count = calls.length;
+  try {
+    for (let id = 10; id < 20; id++) {
+      frame.__lastTouch = Date.now();
+      await power(id);
+    }
+  } finally {
+    delete globalThis.document;
+  }
+  assert.equal(calls.length, count);
+  assert.equal(posted.at(-1)[0].error, 'This works only while the widget is on screen');
+
+  // Listing a name in touchCommands never makes an undeclared command reach the host.
+  const stray = fakeFrame();
+  await handleMessage({frame: stray.frame, viewer: 'v-stray', feed: 'f-stray', commands: [], touchCommands: ['power']},
+    {type: 'command', id: 30, name: 'power', args: {}});
+  assert.equal(stray.posted.at(-1)[0].error, 'Unknown widget command');
+  assert.equal(calls.length, count);
+});
+
 test('swipes, the page picker and gesture verdicts are forwarded safely', async () => {
   const {frame} = fakeFrame();
   const entry = {frame, viewer: 'v4', feed: 'f4', commands: []};
