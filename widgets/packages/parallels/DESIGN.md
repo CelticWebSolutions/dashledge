@@ -41,7 +41,7 @@ Sizes are written on the 1920 × 540 reference canvas as `calc(Npx*var(--px-scal
 
 ## Look
 
-- **Header:** the Parallels mark (Parallels red), a bold "Parallels" wordmark, a hairline divider, then "This Mac · Desktop 27.1" or a running count. `● Live` and the clock sit on the right in monospace.
+- **Header:** the Parallels logo mark, two upright parallel bars in Parallels red `#E2463C` with no tile (as Proxmox shows its X), a bold "Parallels" wordmark, a hairline divider, then "This Mac · Desktop 27.1" or a running count. `● Live` and the clock sit on the right in monospace.
 - **Surfaces:** page `#151716`, cards `#202321`, hairlines `#404340`, radius 12 px, bold 20 px card titles.
 - **Hero:** a cream card (`#eee9dd`, text `#222622`) holding "Running VMs", the count, and "of N VMs · M suspended", as in Proxmox.
 - **Meters:** segmented bars, with CPU `#ff8048`, memory `#9ad9de` and disk `#b4df92`. Rings are SVG circles with `stroke-dasharray`, not conic gradients.
@@ -51,6 +51,8 @@ Sizes are written on the 1920 × 540 reference canvas as `calc(Npx*var(--px-scal
   - The primary action is a filled cream pill (Start, Resume or Suspend). Secondary actions are outlined pills or 52 px square icon pills with an `aria-label`.
   - Choosing a VM uses an oMLX-style segmented tab control.
   - Destructive actions open an inline confirmation in the card, never a sheet: go back to a snapshot, delete a snapshot, force stop. The confirmation offers "Snapshot first" where snapshots work.
+
+- **Catalog icon** (`view/icon.svg`): the same two red bars on a white rounded tile. The Parallels Desktop app icon (the laptop with red stripes) is Parallels' artwork: don't copy it into the package.
 
 ## Layouts
 

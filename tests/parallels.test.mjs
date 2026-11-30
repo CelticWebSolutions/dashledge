@@ -469,3 +469,11 @@ test('the load chart maps 10 minutes of history onto its viewBox', () => {
   assert.equal(model.chartPoints(history, 'memory', 600, 140), '0,70 300,70');
   assert.equal(model.chartPoints([], 'cpu', 600, 140), '');
 });
+
+test('the catalog icon is the Parallels mark: two red bars on a white tile', async () => {
+  const icon = await viewFile('icon.svg');
+  assert.match(icon, /<title>Parallels<\/title>/);
+  assert.equal((icon.match(/fill="#E2463C"/g) || []).length, 2);
+  assert.match(icon, /fill="#FFFFFF"/);
+  assert.doesNotMatch(icon, /<image|data:|href=/, 'vector only, no embedded artwork');
+});
