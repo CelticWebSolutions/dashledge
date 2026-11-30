@@ -161,6 +161,7 @@ fn display_info(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
         "connected": rect.is_some(),
         "size": rect.map(|r| format!("{} × {}", r.w, r.h)),
         "displays": touch::monitors(),
+        "touchscreens": touch::touchscreens(),
         "touch": touch::status(),
         "dockLock": dock_lock::info()
     }))

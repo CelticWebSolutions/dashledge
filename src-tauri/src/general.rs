@@ -23,6 +23,10 @@ pub struct General {
     pub auto_updates: bool,
     /// Keep the macOS Dock off the Edge (see `dock_lock.rs`).
     pub dock_lock: bool,
+    /// USB vendor and product IDs of the touchscreen to take over; 0 means the
+    /// Edge's own (see `touch::target_device`).
+    pub touch_vendor: u16,
+    pub touch_product: u16,
 }
 impl Default for General {
     fn default() -> Self {
@@ -36,6 +40,8 @@ impl Default for General {
             display: String::new(),
             auto_updates: true,
             dock_lock: false,
+            touch_vendor: 0,
+            touch_product: 0,
         }
     }
 }
@@ -107,10 +113,15 @@ pub fn save_general(
     persist(&file, &settings)?;
     let rotate = p.vertical != settings.vertical;
     let ask = settings.dock_lock && !p.dock_lock;
+    let rebind = (p.touch_vendor, p.touch_product) != (settings.touch_vendor, settings.touch_product);
     *p = settings;
     let vertical = p.vertical;
     drop(p);
     crate::sync_touch(&app);
+    if rebind {
+        // Let go of the old touchscreen and look for the new one.
+        crate::touch::retry();
+    }
     crate::sync_dock_lock(ask);
     if rotate {
         if let Some(win) = app.get_webview_window("preview") {

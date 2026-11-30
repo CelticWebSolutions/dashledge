@@ -37,6 +37,24 @@ pub enum TouchEvent {
 pub const TOUCH_VENDOR_ID: i64 = 0x27c0;
 pub const TOUCH_PRODUCT_ID: i64 = 0x0859;
 
+/// The USB vendor and product IDs of the touchscreen to take over. 0 for either
+/// means Automatic: the Edge's own controller. Automatic never falls back to
+/// another touchscreen, because taking one over takes it away from macOS.
+pub fn target_device(vendor: u16, product: u16) -> (i64, i64) {
+    if vendor == 0 || product == 0 {
+        (TOUCH_VENDOR_ID, TOUCH_PRODUCT_ID)
+    } else {
+        (vendor as i64, product as i64)
+    }
+}
+
+/// The touchscreen chosen in Settings (see `target_device`).
+#[allow(dead_code)]
+fn chosen_device() -> (i64, i64) {
+    let g = crate::general::general_settings();
+    target_device(g.touch_vendor, g.touch_product)
+}
+
 /// Map a raw HID value onto 0..1 using the element's logical range.
 pub fn normalize(v: i64, min: i64, max: i64) -> f64 {
     if max <= min {
@@ -164,6 +182,15 @@ pub fn retry() { GENERATION.fetch_add(1,std::sync::atomic::Ordering::SeqCst); }
 
 pub fn monitors()->Vec<serde_json::Value>{ mac::monitors() }
 
+/// The touchscreens connected now, one per vendor and product, for the
+/// Touchscreen picker in Settings. Empty off macOS.
+pub fn touchscreens() -> Vec<serde_json::Value> {
+    #[cfg(target_os = "macos")]
+    return mac::touchscreens();
+    #[cfg(not(target_os = "macos"))]
+    Vec::new()
+}
+
 fn oriented(x:f64,y:f64,degrees:i32)->(f64,f64) {
     match degrees.rem_euclid(360) {
         90=>(1.-y,x), 180=>(1.-x,1.-y), 270=>(y,1.-x), _=>(x,y)
@@ -181,8 +208,8 @@ pub fn start(on_event: impl Fn(TouchEvent) + Send + 'static) {
 
 #[cfg(target_os = "macos")]
 mod mac {
-    use super::{normalize, Field, Rect, TouchEvent, Tracker, TOUCH_PRODUCT_ID, TOUCH_VENDOR_ID};
-    use core_foundation::base::TCFType;
+    use super::{normalize, Field, Rect, TouchEvent, Tracker};
+    use core_foundation::base::{CFType, TCFType};
     use core_foundation::number::CFNumber;
     use core_foundation::runloop::{kCFRunLoopDefaultMode, CFRunLoop, CFRunLoopRunInMode};
     use core_foundation::string::CFString;
@@ -198,6 +225,7 @@ mod mac {
         fn IOServiceGetMatchingServices(main_port: u32, matching: Ref, iter: *mut u32) -> i32;
         fn IOIteratorNext(iter: u32) -> u32;
         fn IOObjectRelease(obj: u32) -> i32;
+        fn IORegistryEntryCreateCFProperty(entry: u32, key: Ref, allocator: Ref, options: u32) -> Ref;
         fn IOHIDDeviceCreate(allocator: Ref, service: u32) -> Ref;
         fn IOHIDDeviceOpen(device: Ref, options: u32) -> i32;
         fn IOHIDDeviceGetProperty(device: Ref, key: Ref) -> Ref;
@@ -232,6 +260,8 @@ mod mac {
     const PAGE_BUTTON: u32 = 0x09;
     const PAGE_DIGITIZER: u32 = 0x0D;
     const USAGE_TIP_SWITCH: u32 = 0x42;
+    const USAGE_DIGITIZER: i64 = 0x01;
+    const USAGE_TOUCH_SCREEN: i64 = 0x04;
 
     extern "C" {
         fn ew_display_uuid(id:u32)->*mut std::ffi::c_char;
@@ -269,17 +299,16 @@ mod mac {
         fn CFRelease(obj: Ref);
     }
 
-    /// Every HID interface of the Edge's touch controller.
-    /// Visit each IOKit service of `class`, filtered to the Edge's vendor and product
-    /// when `edge_only`. Every service object is released after `visit`.
-    unsafe fn each_service(class: &std::ffi::CStr, edge_only: bool, mut visit: impl FnMut(u32)) {
+    /// Visit each IOKit service of `class`, filtered to one USB vendor and product
+    /// when `only` is given. Every service object is released after `visit`.
+    unsafe fn each_service(class: &std::ffi::CStr, only: Option<(i64, i64)>, mut visit: impl FnMut(u32)) {
         let matching = IOServiceMatching(class.as_ptr());
         if matching.is_null() {
             return;
         }
-        if edge_only {
-            let (vk, vv) = (CFString::new("VendorID"), CFNumber::from(TOUCH_VENDOR_ID));
-            let (pk, pv) = (CFString::new("ProductID"), CFNumber::from(TOUCH_PRODUCT_ID));
+        if let Some((vendor, product)) = only {
+            let (vk, vv) = (CFString::new("VendorID"), CFNumber::from(vendor));
+            let (pk, pv) = (CFString::new("ProductID"), CFNumber::from(product));
             CFDictionarySetValue(matching, vk.as_concrete_TypeRef() as Ref, vv.as_concrete_TypeRef() as Ref);
             CFDictionarySetValue(matching, pk.as_concrete_TypeRef() as Ref, pv.as_concrete_TypeRef() as Ref);
         }
@@ -299,10 +328,10 @@ mod mac {
         IOObjectRelease(iter);
     }
 
-    /// The Edge's HID interfaces, opened as devices. The caller releases each one.
-    unsafe fn touch_devices() -> Vec<Ref> {
+    /// The touchscreen's HID interfaces, opened as devices. The caller releases each one.
+    unsafe fn touch_devices(id: (i64, i64)) -> Vec<Ref> {
         let mut out = vec![];
-        each_service(c"IOHIDDevice", true, |service| {
+        each_service(c"IOHIDDevice", Some(id), |service| {
             let dev = IOHIDDeviceCreate(std::ptr::null_mut(), service);
             if !dev.is_null() {
                 out.push(dev);
@@ -311,12 +340,56 @@ mod mac {
         out
     }
 
-    /// How many HID interfaces the Edge has, without creating a device for each: the
-    /// presence checks run every few seconds, so they must not leave objects behind.
-    unsafe fn touch_interface_count() -> usize {
+    /// How many HID interfaces the touchscreen has, without creating a device for each:
+    /// the presence checks run every few seconds, so they must not leave objects behind.
+    unsafe fn touch_interface_count(id: (i64, i64)) -> usize {
         let mut count = 0;
-        each_service(c"IOHIDDevice", true, |_| count += 1);
+        each_service(c"IOHIDDevice", Some(id), |_| count += 1);
         count
+    }
+
+    /// A registry property of an IOKit service, read without creating a device.
+    /// The copy is released when the returned value drops.
+    unsafe fn registry_property(service: u32, key: &str) -> Option<CFType> {
+        let k = CFString::new(key);
+        let v = IORegistryEntryCreateCFProperty(service, k.as_concrete_TypeRef() as Ref, std::ptr::null_mut(), 0);
+        if v.is_null() { None } else { Some(CFType::wrap_under_create_rule(v as _)) }
+    }
+    unsafe fn registry_i64(service: u32, key: &str) -> i64 {
+        registry_property(service, key).and_then(|v| v.downcast_into::<CFNumber>()).and_then(|n| n.to_i64()).unwrap_or(-1)
+    }
+    unsafe fn registry_string(service: u32, key: &str) -> String {
+        let s = registry_property(service, key).and_then(|v| v.downcast_into::<CFString>()).map(|s| s.to_string()).unwrap_or_default();
+        s.trim().chars().take(80).collect()
+    }
+
+    /// Every connected HID touchscreen (digitizer page, touch screen or generic
+    /// digitizer usage), once per vendor and product. Settings polls this every
+    /// few seconds, so it reads registry properties and opens nothing.
+    pub fn touchscreens() -> Vec<serde_json::Value> {
+        let mut seen = Vec::new();
+        let mut out = Vec::new();
+        unsafe {
+            each_service(c"IOHIDDevice", None, |service| {
+                if registry_i64(service, "PrimaryUsagePage") != PAGE_DIGITIZER as i64
+                    || !matches!(registry_i64(service, "PrimaryUsage"), USAGE_TOUCH_SCREEN | USAGE_DIGITIZER)
+                {
+                    return;
+                }
+                let (vendor, product) = (registry_i64(service, "VendorID"), registry_i64(service, "ProductID"));
+                if !(1..=0xffff).contains(&vendor) || !(1..=0xffff).contains(&product) || seen.contains(&(vendor, product)) {
+                    return;
+                }
+                seen.push((vendor, product));
+                out.push(serde_json::json!({
+                    "vendor": vendor,
+                    "product": product,
+                    "name": registry_string(service, "Product"),
+                    "maker": registry_string(service, "Manufacturer"),
+                }));
+            });
+        }
+        out
     }
 
     /// An integer property of a HID device (e.g. "PrimaryUsagePage").
@@ -375,17 +448,20 @@ mod mac {
                     continue;
                 }
                 let generation=super::GENERATION.load(SeqCst);
+                // Read once per pass: a change in Settings bumps the generation and
+                // lands here, so the presence checks below never see a different device.
+                let id=super::chosen_device();
                 let active=||super::CAPTURE.load(SeqCst) && generation==super::GENERATION.load(SeqCst);
                 if requested_generation!=Some(generation) {
                     IOHIDRequestAccess(REQUEST_LISTEN_EVENT);
                     IOHIDCheckAccess(REQUEST_LISTEN_EVENT);
                     requested_generation=Some(generation);
                 }
-                let devices = touch_devices();
+                let devices = touch_devices(id);
                 if devices.is_empty() {
                     super::set_status(super::TouchStatus::Failed("touchscreen not found".into()));
                     if !said_missing {
-                        crate::log("touch: Edge touchscreen not found (is its USB cable connected?); still looking");
+                        crate::log(&format!("touch: touchscreen {:04x}:{:04x} not found (is its USB cable connected?); still looking", id.0, id.1));
                         said_missing = true;
                     }
                     for _ in 0..20 { if !active(){break;} std::thread::sleep(Duration::from_millis(150)); }
@@ -426,7 +502,7 @@ mod mac {
                         super::TouchStatus::Failed(format!("{:#x}", last.iter().flatten().find(|r| **r != 0).unwrap_or(&0)))
                     });
                     for _ in 0..20 { if !active(){break;} std::thread::sleep(Duration::from_millis(150)); }
-                    if touch_interface_count() != devices.len() {
+                    if touch_interface_count(id) != devices.len() {
                         break; // unplugged while waiting; start over
                     }
                 }
@@ -454,7 +530,7 @@ mod mac {
                             }
                         }
                         ticks += 1;
-                        if ticks % 375 == 0 && touch_interface_count() == 0 {
+                        if ticks % 375 == 0 && touch_interface_count(id) == 0 {
                             crate::log("touch: Edge touchscreen unplugged; waiting for it to come back");
                             break;
                         }
@@ -479,14 +555,25 @@ mod mac {
         fn counting_services_visits_each_one_without_creating_devices() {
             // Every Mac has one platform expert; the Edge needn't be plugged in.
             let mut count = 0;
-            unsafe { super::each_service(c"IOPlatformExpertDevice", false, |service| { assert_ne!(service, 0); count += 1 }) };
+            unsafe { super::each_service(c"IOPlatformExpertDevice", None, |service| { assert_ne!(service, 0); count += 1 }) };
             assert_eq!(count, 1);
             // Without an Edge attached both agree, and the count creates nothing to release.
-            let devices = unsafe { super::touch_devices() };
-            assert_eq!(unsafe { super::touch_interface_count() }, devices.len());
+            let edge = super::super::target_device(0, 0);
+            let devices = unsafe { super::touch_devices(edge) };
+            assert_eq!(unsafe { super::touch_interface_count(edge) }, devices.len());
             for dev in devices {
                 unsafe { super::CFRelease(dev) };
             }
+        }
+
+        #[test]
+        fn listing_touchscreens_reports_each_panel_once_with_valid_ids() {
+            let list = super::touchscreens();
+            let mut ids: Vec<_> = list.iter().map(|t| (t["vendor"].as_i64().unwrap(), t["product"].as_i64().unwrap())).collect();
+            assert!(ids.iter().all(|(v, p)| (1..=0xffff).contains(v) && (1..=0xffff).contains(p)));
+            let n = ids.len();
+            ids.dedup();
+            assert_eq!(ids.len(), n);
         }
     }
 }
@@ -494,6 +581,15 @@ mod mac {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_means_the_edge_and_a_choice_means_that_panel() {
+        assert_eq!(target_device(0, 0), (0x27c0, 0x0859));
+        // Half a choice is no choice: never take over a device by vendor alone.
+        assert_eq!(target_device(0x0eef, 0), (0x27c0, 0x0859));
+        assert_eq!(target_device(0, 0x0001), (0x27c0, 0x0859));
+        assert_eq!(target_device(0x0eef, 0x0001), (0x0eef, 0x0001));
+    }
 
     #[test]
     fn portrait_touch_maps_both_panel_rotations(){
