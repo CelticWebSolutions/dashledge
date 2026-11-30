@@ -99,7 +99,8 @@ meter::-webkit-meter-optimum-value { background:#ad96ef }
 .gpu-note{display:block;margin-top:calc(6px*var(--px-scale,1));color:#aeb8bf;font-size:.85em}
 
 /* Smaller sections. view/model.js picks html[data-layout] from the section's size in reference px:
-   below wide (html.compact) the output preview and the hardware bay go before the reading shrinks, and the
+   below wide (html.compact) the hardware bay goes before the reading shrinks (the output preview too,
+   except in tall, where it sits under the readings), and the
    GPU-load ring moves into the worker's heading. The queue keeps its own view. */
 .compact h1,.compact .address,.compact .preview,.compact .gpu { display:none }
 .compact .body { grid-template-columns:minmax(0,1fr);gap:.3em;padding:.5em .7em }
@@ -108,10 +109,20 @@ meter::-webkit-meter-optimum-value { background:#ad96ef }
 .compact .readings { gap:.25em }
 .compact .readings strong { font-size:1.4em }
 .compact .queue { margin-top:auto }
-/* Tall (Three, Four, Five): the workers stack, each a full-width card. */
+/* Tall (Three, Four, Five): the workers stay side by side as columns, each with its readings
+   above the latest output. */
 :root[data-layout=tall] { font-size:clamp(calc(15px*var(--px-scale,1)),min(3.6vw,4.2vh),calc(22px*var(--px-scale,1))) }
-[data-layout=tall] main { grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(2,minmax(0,1fr)) }
-[data-layout=tall] .readings strong { font-size:1.75em }
+[data-layout=tall] .readings strong { font-size:1.5em }
+/* The readings come first and the latest output takes what is left below them. */
+[data-layout=tall] .body { grid-template-rows:auto minmax(calc(44px*var(--px-scale,1)),1fr) }
+[data-layout=tall] .readings { order:-1 }
+:root[data-layout=tall] .preview { display:flex;padding:.45em .6em }
+[data-layout=tall] .queue { margin-top:.2em }
+/* Columns are narrow: the name gets its own line, its state and GPU load the next. */
+[data-layout=tall] .heading { flex-wrap:wrap;row-gap:.15em }
+[data-layout=tall] h2 { flex-basis:100% }
+[data-layout=tall] .badge { margin-left:0 }
+[data-layout=tall] .heading .gpu-load { margin-left:auto }
 /* Strip (Six, Featured side): side by side, one line for the node, no hint. */
 :root[data-layout=strip] { font-size:clamp(calc(14px*var(--px-scale,1)),min(2.7vw,6.2vh),calc(20px*var(--px-scale,1))) }
 [data-layout=strip] body { padding:2vh 1.2vw;gap:1.5vh }

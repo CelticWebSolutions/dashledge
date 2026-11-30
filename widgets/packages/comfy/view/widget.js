@@ -144,7 +144,7 @@
     const s=scale(),next=M.layoutFor(innerWidth/s,innerHeight/s);
     if(next===layout&&root.dataset.layout)return;
     layout=next;root.dataset.layout=next;root.classList.toggle('compact',!M.roomy(next));
-    if(!M.roomy(next))conceal();
+    if(!M.previews(next))conceal();
     draw();
   }
   new ResizeObserver(relayout).observe(root);relayout();

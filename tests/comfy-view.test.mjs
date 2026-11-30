@@ -28,6 +28,8 @@ test('ComfyUI picks a layout for every section size', async () => {
   for (const [name, [w, h, want]] of Object.entries(sizes)) assert.equal(layoutFor(w, h), want, name);
   assert.equal(layoutFor(0, 0), 'wide', 'unmeasured frame keeps the default layout');
   assert.ok(roomy('full') && roomy('wide') && !roomy('tall') && !roomy('strip') && !roomy('tiny'));
+  const {previews} = context.comfyModel;
+  assert.deepEqual(['full', 'wide', 'tall', 'strip', 'tiny'].filter(previews), ['full', 'wide', 'tall'], 'tall keeps the latest output');
 });
 
 test('ComfyUI loads its model before the widget and styles every layout', async () => {

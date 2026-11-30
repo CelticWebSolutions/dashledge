@@ -4,7 +4,8 @@
   // The layout for a section of w × h reference px (the view's size divided by --px-scale).
   // The tiers and thresholds match the Weather package's, so a page of both changes together.
   //   full, wide: both workers side by side with output preview and hardware bay
-  //   tall:       workers stacked; state, node, progress, GPU load and the queue button
+  //   tall:       workers side by side as columns: state, node, progress, GPU load and the
+  //               queue button above the latest output
   //   strip:      workers side by side, the same readings, page title dropped
   //   tiny:       one line per worker: name, state and progress
   function layoutFor(w, h) {
@@ -17,5 +18,7 @@
   }
   // Layouts with room for the output preview and the hardware bay.
   const roomy = layout => layout === 'wide' || layout === 'full';
-  globalThis.comfyModel = {layoutFor, roomy};
+  // Layouts that show the latest-output preview.
+  const previews = layout => layout !== 'strip' && layout !== 'tiny';
+  globalThis.comfyModel = {layoutFor, roomy, previews};
 })();
