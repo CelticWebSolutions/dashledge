@@ -11,10 +11,14 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, RootCertStore, SignatureScheme};
 use rustls_pki_types::pem::PemObject;
 
-/// Trusts certificates the pinned CA signed, whatever name they carry.
+/// Trusts certificates the pinned CA signed, whatever name they carry, and the pinned
+/// certificate itself: a Caseta bridge's LEAP port presents its self-signed CA as its own
+/// certificate, which webpki refuses as a CA used as an end entity (OpenSSL, which
+/// pylutron-caseta uses, accepts it).
 #[derive(Debug)]
 struct PinnedCa {
     roots: RootCertStore,
+    pinned: Vec<CertificateDer<'static>>,
     provider: Arc<CryptoProvider>,
 }
 
@@ -27,6 +31,11 @@ impl ServerCertVerifier for PinnedCa {
         _ocsp: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
+        // Exactly the certificate saved at pairing. The handshake signature still proves
+        // the bridge holds its key (verify_tls12/13_signature below).
+        if self.pinned.iter().any(|p| p.as_ref() == end_entity.as_ref()) {
+            return Ok(ServerCertVerified::assertion());
+        }
         let cert = rustls::server::ParsedCertificate::try_from(end_entity)?;
         rustls::client::verify_server_cert_signed_by_trust_anchor(
             &cert,
@@ -52,8 +61,11 @@ impl ServerCertVerifier for PinnedCa {
 pub(crate) fn client_config(key_pem: &str, cert_pem: &str, ca_pem: &str) -> Result<Arc<rustls::ClientConfig>, String> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut roots = RootCertStore::empty();
-    for cert in CertificateDer::pem_slice_iter(ca_pem.as_bytes()) {
-        roots.add(cert.map_err(|_| "The bridge’s CA certificate can’t be read.")?).map_err(|_| "The bridge’s CA certificate can’t be used.")?;
+    let pinned = CertificateDer::pem_slice_iter(ca_pem.as_bytes())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| "The bridge’s CA certificate can’t be read.")?;
+    for cert in &pinned {
+        roots.add(cert.clone()).map_err(|_| "The bridge’s CA certificate can’t be used.")?;
     }
     if roots.is_empty() {
         return Err("The bridge’s CA certificate is missing.".into());
@@ -69,7 +81,7 @@ pub(crate) fn client_config(key_pem: &str, cert_pem: &str, ca_pem: &str) -> Resu
         .with_safe_default_protocol_versions()
         .map_err(|_| "TLS isn’t available.")?
         .dangerous()
-        .with_custom_certificate_verifier(Arc::new(PinnedCa { roots, provider }))
+        .with_custom_certificate_verifier(Arc::new(PinnedCa { roots, pinned, provider }))
         .with_client_auth_cert(chain, key)
         .map_err(|_| "The pairing certificate and key don’t match.")?;
     // pylutron-caseta connects with server_hostname="": the bridge expects no SNI.

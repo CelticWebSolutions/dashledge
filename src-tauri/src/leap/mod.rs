@@ -563,6 +563,32 @@ pub(crate) mod tests {
         assert!(!session.is_closed(), "a timeout keeps the session");
     }
 
+    /// A Caseta bridge's LEAP port: its certificate is its own self-signed CA, the one
+    /// pairing saved.
+    #[test]
+    fn a_bridge_presenting_its_own_ca_opens_and_another_self_signed_one_does_not() {
+        use rcgen::{BasicConstraints, CertificateParams, IsCa, KeyPair};
+        let pki = pki();
+        let bridge_key = KeyPair::generate().unwrap();
+        let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        params.distinguished_name.push(rcgen::DnType::CommonName, "SmartBridge508CB1C884D7");
+        let bridge_ca = params.self_signed(&bridge_key).unwrap();
+        // The bridge accepts clients signed by the test CA, and shows its own CA as its cert.
+        let shown = Pki { server_cert: bridge_ca.pem(), server_key: bridge_key.serialize_pem(), ..pki.clone() };
+        let (port, _) = bridge(&shown, |r| vec![reply(&r, json!({"PingResponse": {"LEAPVersion": 1.115}}))]);
+        let paired = Identity { ca: bridge_ca.pem(), ..pki.client.clone() };
+        let (events, _) = sink();
+        let session = tauri::async_runtime::block_on(Session::open("127.0.0.1", port, &paired, events)).unwrap();
+        assert!(tauri::async_runtime::block_on(session.request("ReadRequest", "/server/1/status/ping", None)).is_ok());
+
+        let (port, _) = bridge(&shown, |_| vec![]);
+        let (events, _) = sink();
+        let other = Identity { ca: pki.ca.clone(), ..pki.client.clone() };
+        let error = tauri::async_runtime::block_on(Session::open("127.0.0.1", port, &other, events)).err().unwrap();
+        assert_eq!(error, WRONG_CA, "a self-signed certificate that isn’t the pinned one is refused");
+    }
+
     #[test]
     fn a_bridge_from_another_ca_is_refused() {
         let (pki, other) = (pki(), pki());
