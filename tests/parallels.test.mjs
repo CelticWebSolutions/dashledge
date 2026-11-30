@@ -513,3 +513,53 @@ test('buttons are 52 px pills or squares, and the primary action comes from the 
   assert.match(js, /send\('take-snapshot'/, 'naming a snapshot on the keyboard uses the ungated command');
   assert.match(js, /aria-label/);
 });
+
+test('detail: going back, deleting and force stop run only after the in-view confirmation', async () => {
+  globalThis.window = globalThis;
+  vm.runInThisContext(await viewFile('detail.js'));
+  const detail = globalThis.parallelsDetail;
+  const sent = [], buttons = new Map();
+  const node = () => ({children: [], className: '', dataset: {}, append(...c) { this.children.push(...c); }, setAttribute() {}, addEventListener(type, fn) { this.click = fn; }});
+  let renders = 0;
+  const c = {
+    h: (tag, className, text) => Object.assign(node(), {tag, className, textContent: text}),
+    append: (parent, ...children) => { parent.append(...children.filter(Boolean)); return parent; },
+    button: (label, {onTap, disabled} = {}) => { const b = Object.assign(node(), {label, disabled, tap: onTap}); buttons.set(label, b); return b; },
+    chip: () => node(), mark: () => node(), alertLine: () => null,
+    power: (target, action) => sent.push(['power', action]), send: (name, args) => sent.push([name, args.action, args.id]),
+    takeSnapshot: () => sent.push(['take']), rerender: () => { renders++; }, close: () => {},
+  };
+  const ubuntu = {uuid: WIN, name: 'Ubuntu', os: 'Ubuntu', status: 'running', cpus: 2, memoryMB: 4096, network: 'shared', startup: {}, security: {}, tools: {},
+    snapshots: [{id: '33333333-3333-4333-8333-333333333333', name: 'Clean install', date: '2026-10-02 14:10:00'}]};
+  const find = (parts, test) => { for (const p of parts.flat()) { if (!p) continue; if (test(p)) return p; const hit = find(p.children || [], test); if (hit) return hit; } return null; };
+
+  buttons.clear();
+  let parts = detail.build(ubuntu, c);
+  assert.ok(!buttons.has('Go back here'), 'nothing to go back to until a snapshot is picked');
+  find(parts, p => p.className === 'pl-snap-pick').click();
+  buttons.clear(); parts = detail.build(ubuntu, c);
+  buttons.get('Go back here').tap();
+  buttons.clear(); parts = detail.build(ubuntu, c);
+  assert.ok(find(parts, p => p.className === 'pl-confirm'), 'a confirmation, not an action');
+  assert.deepEqual(sent, []);
+  buttons.get('Snapshot first').tap();
+  assert.deepEqual(sent, [['take']]);
+  buttons.get('Go back').tap();
+  assert.deepEqual(sent.at(-1), ['snapshot', 'switch', '33333333-3333-4333-8333-333333333333']);
+
+  buttons.clear(); parts = detail.build(ubuntu, c);
+  assert.equal(find(parts, p => p.className === 'pl-confirm'), null, 'the confirmation closes after it runs');
+  buttons.get('Force stop…').tap();
+  assert.equal(sent.at(-1)[0], 'snapshot', 'force stop waits for its confirmation');
+  buttons.clear(); detail.build(ubuntu, c);
+  buttons.get('Cancel').tap();
+  buttons.clear(); detail.build(ubuntu, c);
+  assert.ok(!buttons.has('Force stop'), 'cancel closes it without stopping');
+  buttons.get('Force stop…').tap();
+  buttons.clear(); detail.build(ubuntu, c);
+  buttons.get('Force stop').tap();
+  assert.deepEqual(sent.at(-1), ['power', 'force-stop']);
+  buttons.get('Restart').tap();
+  assert.deepEqual(sent.at(-1), ['power', 'restart'], 'a restart needs no confirmation');
+  assert.ok(renders > 0);
+});
