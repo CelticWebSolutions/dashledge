@@ -357,7 +357,7 @@ Signing, releases and the README screenshots are maintainer tasks, described in 
 
 ## Contributing
 
-Bug fixes, widget improvements and docs are all welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before you open a pull request: it covers the title and description format, the checks that run, and review. Building a plugin? You don’t need a pull request here. Build it in your own repository and [submit it to the Marketplace](widgets/README.md#publish-to-the-marketplace). For something bigger, open an [issue](https://github.com/dgruhin-hrizn/dashledge/issues) first.
+Bug fixes, widget improvements and docs are all welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before you open a pull request: it covers the title and description format, the checks that run, and review. Building a plugin? You don’t need a pull request here. Build it in your own repository and [submit it to the Marketplace](widgets/README.md#publish-to-the-marketplace). For something bigger, open an [issue](https://github.com/dgruhin-hrizn/dashledge/issues) first. Found a security problem? Don’t open an issue: report it privately as [`SECURITY.md`](SECURITY.md) explains.
 
 ## Upstream credit
 

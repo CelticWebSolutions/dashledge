@@ -4,6 +4,7 @@ Thanks for helping. Bug fixes, widget improvements and docs are all welcome.
 
 - **Building a plugin?** You don't need a pull request here. Build it in your own repository and submit it to the Marketplace. [`widgets/README.md`](widgets/README.md) walks you through it.
 - **Something bigger?** Open an issue first, so we can agree on the approach before you spend time on it.
+- **Found a security problem?** Don't open an issue or a pull request. Report it privately, as [`SECURITY.md`](SECURITY.md) explains.
 
 ## Make a change
 
