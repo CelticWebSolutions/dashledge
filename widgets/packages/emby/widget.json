@@ -3,7 +3,7 @@
   "id": "emby",
   "title": "Emby",
   "description": "Active streams, playback controls and your media library.",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "category": "Music & media",
   "icon": "view/icon.svg",
   "view": {
