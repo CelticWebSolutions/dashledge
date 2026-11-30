@@ -490,3 +490,26 @@ test('taking a snapshot has its own ungated command; going back and deleting sta
   assert.ok(!manifest.collector.touchCommands.includes('take-snapshot'));
   rig.feed.stop();
 });
+
+test('the view sizes everything in scaled px and never parses markup', async () => {
+  const css = await viewFile('style.css');
+  const bare = (css.match(/(?<!calc\()(?<![\d.])\d*\.?\d+px\b/g) || []).filter(v => !['0px', '1px'].includes(v));
+  assert.deepEqual(bare, [], 'every size is calc(Npx*var(--px-scale,1))');
+  const sizes = [...css.matchAll(/font(?:-size)?:[^;}]*?calc\((\d+(?:\.\d+)?)px\*var\(--px-scale,1\)\)/g)].map(m => Number(m[1]));
+  assert.ok(Math.min(...sizes) >= 16, 'labels are 16 px or more on the reference canvas (21 on the Edge)');
+  assert.doesNotMatch(css, /conic-gradient|radial-gradient|shadow/, 'no gradients or shadows behind live readings');
+  const js = await viewFile('widget.js');
+  assert.doesNotMatch(js, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+  assert.doesNotMatch(js, /fetch\(|XMLHttpRequest|WebSocket|EventSource/, 'views have no network');
+  const html = await viewFile('index.html');
+  assert.ok(html.indexOf('src="model.js"') < html.indexOf('src="detail.js"') && html.indexOf('src="detail.js"') < html.indexOf('src="widget.js"'));
+});
+
+test('buttons are 52 px pills or squares, and the primary action comes from the model', async () => {
+  const css = await viewFile('style.css');
+  assert.match(css, /\.pl-btn\{height:calc\(52px\*var\(--px-scale,1\)\);min-width:calc\(52px\*var\(--px-scale,1\)\)/);
+  const js = await viewFile('widget.js');
+  assert.match(js, /M\.primaryAction\(vm\)/);
+  assert.match(js, /send\('take-snapshot'/, 'naming a snapshot on the keyboard uses the ungated command');
+  assert.match(js, /aria-label/);
+});
