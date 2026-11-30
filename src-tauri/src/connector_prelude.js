@@ -130,6 +130,69 @@
   Object.assign(WebSocket, {CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3});
   globalThis.WebSocket = WebSocket;
 
+  // A LEAP session with a Lutron bridge (lutron-leap auth). Rust holds the socket, the
+  // client key and the ClientTags; requests wait for the session to open.
+  const leaps = new Map();
+  class LeapSession {
+    constructor(connection) {
+      this.id = next++;
+      this.state = 'opening';
+      this.onopen = this.onevent = this.onclose = null;
+      this.subscriptions = new Map();
+      this.waiting = new Map();
+      this.ready = new Promise((resolve, reject) => { this.opened = resolve; this.failed = reject; });
+      this.ready.catch(() => {});
+      leaps.set(this.id, this);
+      call('leapOpen', {id: this.id, connection: Number(connection) || 0});
+    }
+    // `sent` runs with the host's answer as soon as the request goes out.
+    ask(op, args, sent) {
+      return this.ready.then(() => new Promise((resolve, reject) => {
+        const request = next++;
+        this.waiting.set(request, {resolve, reject});
+        try {
+          const answer = call(op, {id: this.id, request, ...args});
+          if (sent) sent(answer);
+        } catch (error) { this.waiting.delete(request); reject(error); }
+      }));
+    }
+    request(type, url, body) {
+      return this.ask('leapRequest', {type: String(type), url: String(url), body: body ?? null}).then(r => r.message);
+    }
+    subscribe(url, handler, body) {
+      if (typeof handler !== 'function') return Promise.reject(new Error('subscribe needs a function'));
+      let tag = null;
+      // The handler is in place before the bridge can send an event on its tag.
+      return this.ask('leapSubscribe', {url: String(url), body: body ?? null}, answer => {
+        tag = answer.tag;
+        this.subscriptions.set(tag, handler);
+      }).then(r => {
+        if (!String(r.message?.Header?.StatusCode || '').startsWith('2')) this.subscriptions.delete(tag);
+        return Object.assign(r.message, {tag});
+      }, error => { this.subscriptions.delete(tag); throw error; });
+    }
+    // Stops a subscription's events.
+    unsubscribe(tag) {
+      this.subscriptions.delete(tag);
+      if (this.state === 'open') call('leapForget', {id: this.id, tag: String(tag)});
+    }
+    close() {
+      if (this.state === 'closed') return;
+      call('leapClose', {id: this.id});
+      this.ended('The session closed.');
+    }
+    ended(reason) {
+      if (this.state === 'closed') return;
+      this.state = 'closed';
+      leaps.delete(this.id);
+      const error = new Error(reason);
+      this.failed(error);
+      for (const w of this.waiting.values()) w.reject(error);
+      this.waiting.clear();
+      this.onclose?.({type: 'close', reason});
+    }
+  }
+
   const log = level => (...parts) => call('log', {level, message: parts.map(p => typeof p === 'string' ? p : p instanceof Error ? String(p) : JSON.stringify(p)).join(' ')});
   globalThis.console = {log: log('log'), info: log('info'), warn: log('warn'), error: log('error'), debug: log('debug')};
   const storage = Object.freeze({get: key => call('storageGet', {key}), set: (key, value) => call('storageSet', {key, value})});
@@ -166,6 +229,8 @@
         commands.set(String(name), handler);
       },
       emit: data => call('emit', {data}),
+      // A LEAP session with the placement's i-th connection (lutron-leap auth).
+      leap: (connection = 0) => new LeapSession(connection),
       storage,
       snmp,
     });
@@ -194,6 +259,21 @@
       const answer = (value, error) => call('commandReply', error == null ? {id: event.id, value: value ?? null} : {id: event.id, error: String(error)});
       if (!handler) return answer(null, 'The connector doesn’t handle “' + event.name + '”.');
       Promise.resolve().then(() => handler(event.args)).then(value => answer(value), error => answer(null, error?.message || error));
+    } else if (event.type === 'leap') {
+      const session = leaps.get(event.id);
+      if (!session) return;
+      if (event.event === 'open') { session.state = 'open'; session.opened(); session.onopen?.({type: 'open'}); }
+      else if (event.event === 'reply') {
+        const w = session.waiting.get(event.request);
+        if (!w) return;
+        session.waiting.delete(event.request);
+        if (event.error) w.reject(new Error(event.error)); else w.resolve(event);
+      } else if (event.event === 'event') {
+        const handler = event.tag ? session.subscriptions.get(event.tag) : null;
+        if (handler) handler(event.message);
+        else if (!event.tag) session.onevent?.(event.message);
+      } else if (event.event === 'error') session.lastError = event.reason;
+      else if (event.event === 'close') session.ended(event.reason || 'The session closed.');
     } else if (event.type === 'socket') {
       const socket = sockets.get(event.id);
       if (!socket) return;

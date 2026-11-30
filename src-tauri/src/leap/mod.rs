@@ -241,8 +241,21 @@ impl Session {
 
     /// Subscribes to `url`. The first answer comes back here; later messages on its tag
     /// reach the sink as `Event::Subscription`.
+    #[cfg(test)]
     pub async fn subscribe(&self, url: &str, body: Option<Value>) -> Result<(Value, String), String> {
-        let tag = format!("dl-sub-{}", self.tags.fetch_add(1, Ordering::Relaxed));
+        self.subscribe_tagged(url, body, self.next_tag()).await
+    }
+
+    /// A tag for `subscribe_tagged`, so the caller can listen before it subscribes.
+    pub fn next_tag(&self) -> String {
+        format!("dl-sub-{}", self.tags.fetch_add(1, Ordering::Relaxed))
+    }
+
+    /// `subscribe` with a tag from `next_tag`.
+    pub async fn subscribe_tagged(&self, url: &str, body: Option<Value>, tag: String) -> Result<(Value, String), String> {
+        if !tag.starts_with("dl-sub-") {
+            return Err("Use a tag from next_tag.".into());
+        }
         {
             let mut s = self.state.lock().unwrap();
             if s.subscriptions.len() >= SUBSCRIPTIONS {
@@ -299,6 +312,7 @@ impl Session {
         self.state.lock().unwrap().subscriptions.remove(tag);
     }
 
+    #[cfg(test)]
     pub fn is_closed(&self) -> bool {
         self.state.lock().unwrap().closed.is_some()
     }
@@ -338,8 +352,16 @@ pub(crate) fn save(kind: &str, base: &reqwest::Url, identity: &Identity) -> Resu
     crate::vault::set_ca(kind, base, Some(identity.ca.clone()))
 }
 
+/// Identities tests use in place of the vault, which is the user's own.
+#[cfg(test)]
+pub(crate) static TEST_IDENTITIES: std::sync::LazyLock<Mutex<HashMap<String, Identity>>> = std::sync::LazyLock::new(Default::default);
+
 /// The identity pairing saved for a connection.
 pub(crate) fn identity(kind: &str, base: &reqwest::Url) -> Result<Identity, String> {
+    #[cfg(test)]
+    if let Some(identity) = TEST_IDENTITIES.lock().unwrap().get(&format!("{kind}|{base}")) {
+        return Ok(identity.clone());
+    }
     let saved = crate::vault::get(kind, base)?;
     let not_paired = "Pair with the bridge first.";
     let key: Value = serde_json::from_str(saved.key.as_deref().ok_or(not_paired)?).map_err(|_| not_paired)?;

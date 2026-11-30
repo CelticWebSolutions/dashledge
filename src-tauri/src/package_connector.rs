@@ -627,7 +627,24 @@ enum Event {
     Socket { id: i64, kind: String, data: String },
     Command { id: i64, name: String, args: Value },
     Snmp { id: i64, result: Result<Value, String> },
+    /// A LEAP session's open, reply, event, error or close, as `{event, …}`.
+    Leap { id: i64, data: Value },
 }
+
+/// A connector's LEAP session: opening, or open.
+enum LeapSlot {
+    Opening { connection: usize },
+    Open { connection: usize, session: Arc<crate::leap::Session> },
+}
+impl LeapSlot {
+    fn connection(&self) -> usize {
+        match self {
+            LeapSlot::Opening { connection } | LeapSlot::Open { connection, .. } => *connection,
+        }
+    }
+}
+/// LEAP events a connector may have waiting before new ones are dropped.
+const LEAP_QUEUE: usize = 256;
 
 /// How long a view waits for a connector to answer a command.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(660);
@@ -653,6 +670,101 @@ struct Runtime {
     sockets: Mutex<HashMap<i64, i64>>, // global socket → connector's own id
     commands: Mutex<HashMap<i64, mpsc::Sender<Result<Value, String>>>>, // waiting views
     snmp: Arc<crate::snmp::host::State>,
+    leap: Mutex<HashMap<i64, LeapSlot>>, // the connector's session id → session
+    leap_queued: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl Runtime {
+    /// Queues a LEAP message for the connector unless too many already wait.
+    fn leap_event(&self, id: i64, data: Value) {
+        let queued = self.leap_queued.fetch_add(1, Ordering::SeqCst);
+        if queued >= LEAP_QUEUE && data["event"] == "event" {
+            self.leap_queued.fetch_sub(1, Ordering::SeqCst);
+            return;
+        }
+        let _ = self.tx.send(Event::Leap { id, data });
+    }
+    fn leap_session(&self, id: i64) -> Result<Arc<crate::leap::Session>, String> {
+        match self.leap.lock().unwrap().get(&id) {
+            Some(LeapSlot::Open { session, .. }) => Ok(session.clone()),
+            Some(LeapSlot::Opening { .. }) => Err("The LEAP session isn’t open yet.".into()),
+            None => Err("The LEAP session is closed.".into()),
+        }
+    }
+}
+
+/// Opens a LEAP session for a connector in the background. A close that arrives first
+/// wins: the session is closed as soon as it opens.
+fn leap_open(rt: &Runtime, id: i64, connection: usize) -> Result<(), String> {
+    let link = rt.links.get(connection).ok_or("That connection isn’t part of this placement.")?;
+    if !link.auth.is_leap() {
+        return Err("dashledge.leap() needs a connection with lutron-leap auth.".into());
+    }
+    {
+        let mut slots = rt.leap.lock().unwrap();
+        if slots.contains_key(&id) || slots.values().any(|s| s.connection() == connection) {
+            return Err("A connector keeps one LEAP session per connection.".into());
+        }
+        slots.insert(id, LeapSlot::Opening { connection });
+    }
+    let (handle, kind, account) = (rt.handle, rt.kind.clone(), link.target.account.clone());
+    tauri::async_runtime::spawn(async move {
+        let sink: crate::leap::Sink = Arc::new(move |event| {
+            let Some(rt) = runtime(handle) else { return };
+            let data = match event {
+                crate::leap::Event::Subscription { tag, message } => json!({"event": "event", "tag": tag, "message": message}),
+                crate::leap::Event::Unsolicited(message) => json!({"event": "event", "message": message}),
+                crate::leap::Event::Closed(reason) => {
+                    if rt.leap.lock().unwrap().remove(&id).is_none() {
+                        return;
+                    }
+                    json!({"event": "close", "reason": reason})
+                }
+            };
+            rt.leap_event(id, data);
+        });
+        let opened = async {
+            let identity = crate::leap::identity(&kind, &account)?;
+            let (host, port) = crate::leap::host_port(&account)?;
+            crate::leap::Session::open(&host, port, &identity, sink).await
+        }
+        .await;
+        let Some(rt) = runtime(handle) else {
+            if let Ok(session) = opened {
+                session.close();
+            }
+            return;
+        };
+        // Never close a session while holding `rt.leap`: its sink takes that lock.
+        let opened = {
+            let mut slots = rt.leap.lock().unwrap();
+            let wanted = matches!(slots.get(&id), Some(LeapSlot::Opening { .. }));
+            match opened {
+                Ok(session) if wanted => {
+                    slots.insert(id, LeapSlot::Open { connection, session });
+                    Ok(None)
+                }
+                // Closed while it opened: nobody is listening.
+                Ok(session) => Ok(Some(session)),
+                Err(error) => {
+                    if wanted {
+                        slots.remove(&id);
+                    }
+                    Err((error, wanted))
+                }
+            }
+        };
+        match opened {
+            Ok(None) => rt.leap_event(id, json!({"event": "open"})),
+            Ok(Some(unwanted)) => unwanted.close(),
+            Err((error, true)) => {
+                rt.leap_event(id, json!({"event": "error", "reason": error}));
+                rt.leap_event(id, json!({"event": "close", "reason": error}));
+            }
+            Err(_) => {}
+        }
+    });
+    Ok(())
 }
 static RUNTIMES: LazyLock<Mutex<HashMap<usize, Arc<Runtime>>>> = LazyLock::new(Default::default);
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
@@ -859,6 +971,56 @@ fn host_op(rt: &Runtime, op: &str, args: Value) -> Result<Value, String> {
             }
             Ok(Value::Null)
         }
+        "leapOpen" => {
+            let id = args["id"].as_i64().ok_or("Missing session ID")?;
+            leap_open(rt, id, args["connection"].as_u64().unwrap_or(0) as usize)?;
+            Ok(Value::Null)
+        }
+        "leapRequest" | "leapSubscribe" => {
+            let id = args["id"].as_i64().ok_or("Missing session ID")?;
+            let request = args["request"].as_i64().ok_or("Missing request ID")?;
+            let session = rt.leap_session(id)?;
+            let url = args["url"].as_str().unwrap_or("").to_string();
+            let body = args.get("body").filter(|b| !b.is_null()).cloned();
+            let communique = args["type"].as_str().unwrap_or("ReadRequest").to_string();
+            // A subscription's tag goes back at once, so the connector holds its
+            // handler before any event on it can arrive.
+            let tag = (op == "leapSubscribe").then(|| session.next_tag());
+            let answer = tag.clone().map_or(Value::Null, |t| json!({"tag": t}));
+            let handle = rt.handle;
+            tauri::async_runtime::spawn(async move {
+                let data = if let Some(tag) = tag {
+                    match session.subscribe_tagged(&url, body, tag).await {
+                        Ok((message, tag)) => json!({"event": "reply", "request": request, "message": message, "tag": tag}),
+                        Err(error) => json!({"event": "reply", "request": request, "error": error}),
+                    }
+                } else {
+                    match session.request(&communique, &url, body).await {
+                        Ok(message) => json!({"event": "reply", "request": request, "message": message}),
+                        Err(error) => json!({"event": "reply", "request": request, "error": error}),
+                    }
+                };
+                if let Some(rt) = runtime(handle) {
+                    rt.leap_event(id, data);
+                }
+            });
+            Ok(answer)
+        }
+        "leapForget" => {
+            let id = args["id"].as_i64().ok_or("Missing session ID")?;
+            if let Ok(session) = rt.leap_session(id) {
+                session.forget(args["tag"].as_str().unwrap_or(""));
+            }
+            Ok(Value::Null)
+        }
+        "leapClose" => {
+            let id = args["id"].as_i64().ok_or("Missing session ID")?;
+            let slot = rt.leap.lock().unwrap().remove(&id);
+            if let Some(LeapSlot::Open { session, .. }) = slot {
+                session.close();
+            }
+            Ok(Value::Null)
+        }
         _ => Err(format!("Unknown connector operation {op}")),
     }
 }
@@ -960,6 +1122,8 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
             sockets: Mutex::new(HashMap::new()),
             commands: Mutex::new(HashMap::new()),
             snmp: Arc::new(crate::snmp::host::State::new(&setup.manifest)),
+            leap: Mutex::new(HashMap::new()),
+            leap_queued: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         });
         RUNTIMES.lock().unwrap().insert(handle, rt.clone());
         let context = Context(unsafe { connector_new(handle, WATCHDOG_SECONDS) });
@@ -991,6 +1155,12 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
                     Ok(values) => json!({"type": "snmp", "id": id, "values": values}),
                     Err(error) => json!({"type": "snmp", "id": id, "error": error}),
                 }),
+                Ok(Event::Leap { id, mut data }) => {
+                    rt.leap_queued.fetch_sub(1, Ordering::SeqCst);
+                    data["type"] = json!("leap");
+                    data["id"] = json!(id);
+                    context.dispatch(data)
+                }
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let now = Instant::now();
                     let fired: Vec<i64> = {
@@ -1015,6 +1185,12 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
         }
         rt.snmp.stop();
         RUNTIMES.lock().unwrap().remove(&handle);
+        let sessions: Vec<_> = rt.leap.lock().unwrap().drain().collect();
+        for (_, slot) in sessions {
+            if let LeapSlot::Open { session, .. } = slot {
+                session.close();
+            }
+        }
         drop(context);
     });
     handle
@@ -1857,6 +2033,100 @@ mod tests {
         };
         run_connector(setup, output.clone(), stop.clone());
         (output, stop)
+    }
+
+    /// Starts a connector whose one connection is a mock LEAP bridge on `port`.
+    fn start_leap(source: &str, port: u16, identity: &crate::leap::Identity) -> (Arc<Mutex<Output>>, Arc<AtomicBool>) {
+        let account = Url::parse(&format!("leap://127.0.0.1:{port}")).unwrap();
+        crate::leap::TEST_IDENTITIES.lock().unwrap().insert(format!("plugin.leap-test|{account}"), identity.clone());
+        let output = Arc::new(Mutex::new(Output::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let link = Link { target: Target { base: account.clone(), account }, name: "Bridge".into(), source_type: None, auth: Auth::LutronLeap };
+        let setup = ConnectorSetup {
+            kind: "plugin.leap-test".into(), package: "plugin.leap-test".into(), source: source.into(),
+            links: vec![link], manifest: manifest(&[]), storage_file: None,
+        };
+        run_connector(setup, output.clone(), stop.clone());
+        (output, stop)
+    }
+
+    #[test]
+    fn a_connector_talks_leap_subscribes_and_keeps_one_session_per_connection() {
+        use crate::leap::tests::{bridge, pki, reply};
+        let pki = pki();
+        let (port, push) = bridge(&pki, |r| match r["Header"]["Url"].as_str().unwrap() {
+            "/server/1/status/ping" => vec![reply(&r, json!({"PingResponse": {"LEAPVersion": 1.115}}))],
+            "/zone/status" => vec![reply(&r, json!({"ZoneStatuses": []}))],
+            _ => vec![],
+        });
+        let source = r#"
+            const bridge = dashledge.leap();
+            let second = 'allowed';
+            try { dashledge.leap(); } catch (e) { second = e.message; }
+            bridge.onevent = message => dashledge.emit({...state, unsolicited: message.Header.Url});
+            const state = {};
+            (async () => {
+              const ping = await bridge.request('ReadRequest', '/server/1/status/ping');
+              state.version = ping.Body.PingResponse.LEAPVersion;
+              state.tagHidden = ping.Header.ClientTag === undefined;
+              let refused = 'sent';
+              try { await bridge.request('Execute', '/pair'); } catch (e) { refused = e.message; }
+              state.refused = refused;
+              state.second = second;
+              const first = await bridge.subscribe('/zone/status', message => {
+                state.level = message.Body.ZoneStatus.Level;
+                dashledge.emit(state);
+              });
+              state.subscribed = first.Header.StatusCode;
+              state.tag = first.tag;
+              dashledge.emit(state);
+            })().catch(e => dashledge.emit({failed: e.message}));
+        "#;
+        let (output, stop) = start_leap(source, port, &pki.client);
+        assert!(wait_for(&output, |o| o.data.get("subscribed").is_some() || o.data.get("failed").is_some()), "error: {:?} logs: {:?}", output.lock().unwrap().error, logs_for("plugin.leap-test"));
+        let data = output.lock().unwrap().data.clone();
+        assert_eq!(data["version"], json!(1.115), "{data}");
+        assert_eq!(data["tagHidden"], json!(true));
+        assert!(data["refused"].as_str().unwrap().starts_with("LEAP requests are"), "{data}");
+        assert_eq!(data["second"], "A connector keeps one LEAP session per connection.");
+        assert_eq!(data["subscribed"], "200 OK");
+        let tag = data["tag"].as_str().unwrap().to_string();
+        push.send(json!({"CommuniqueType": "ReadResponse", "Header": {"ClientTag": tag, "Url": "/zone/3/status"}, "Body": {"ZoneStatus": {"Level": 75}}}).to_string()).unwrap();
+        assert!(wait_for(&output, |o| o.data["level"] == json!(75)), "subscription event: {}", output.lock().unwrap().data);
+        push.send(json!({"CommuniqueType": "UpdateResponse", "Header": {"Url": "/system/away/1/status"}}).to_string()).unwrap();
+        assert!(wait_for(&output, |o| o.data["unsolicited"] == json!("/system/away/1/status")));
+        stop.store(true, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn leap_needs_a_lutron_leap_connection_and_a_close_before_open_wins() {
+        let source = r#"
+            let refused = 'opened';
+            try { dashledge.leap(); } catch (e) { refused = e.message; }
+            dashledge.emit({refused});
+        "#;
+        let (output, stop) = start(source, Some(Url::parse("http://127.0.0.1:9/").unwrap()), &[]);
+        assert!(wait_for(&output, |o| o.data.get("refused").is_some()));
+        assert_eq!(output.lock().unwrap().data["refused"], "dashledge.leap() needs a connection with lutron-leap auth.");
+        stop.store(true, Ordering::SeqCst);
+
+        use crate::leap::tests::{bridge, pki, reply};
+        let pki = pki();
+        let (port, _) = bridge(&pki, |r| vec![reply(&r, json!({}))]);
+        let source = r#"
+            const bridge = dashledge.leap();
+            let opened = false;
+            bridge.onopen = () => { opened = true; };
+            bridge.close();
+            bridge.request('ReadRequest', '/server/1/status/ping').then(() => 'answered', e => e.message).then(result => {
+              setTimeout(() => dashledge.emit({state: bridge.state, opened, result, again: (() => { try { dashledge.leap(); return 'reopened'; } catch (e) { return e.message; } })()}), 400);
+            });
+        "#;
+        let (output, stop) = start_leap(source, port, &pki.client);
+        assert!(wait_for(&output, |o| o.data.get("state").is_some()), "error: {:?} logs: {:?}", output.lock().unwrap().error, logs_for("plugin.leap-test"));
+        let data = output.lock().unwrap().data.clone();
+        assert_eq!(data, json!({"state": "closed", "opened": false, "result": "The session closed.", "again": "reopened"}), "logs: {:?}", logs_for("plugin.leap-test"));
+        stop.store(true, Ordering::SeqCst);
     }
 
     #[test]
