@@ -282,3 +282,100 @@ test('a failed action leaves fixed text for the view', async () => {
   await other.a.snapshot({vm: WIN, action: 'take', name: 'x'});
   assert.equal(other.a.stateFor(WIN).error.message, 'Parallels refused the request');
 });
+
+const collect = await import('../widgets/packages/parallels/collector/collect.mjs');
+
+function feedRig({find = async () => '/p/prlctl'} = {}) {
+  let clock = 1000, statuses = {[WIN]: 'running', [MAC]: 'suspended'};
+  const written = [], runs = [];
+  const infos = {};
+  const run = async (bin, args) => {
+    runs.push([bin, ...args]);
+    if (args[0] === '--version') return 'prlctl version 27.1.0 (58756)';
+    if (args[0] === 'list' && args[1] === '-a') return JSON.stringify(Object.entries(statuses).map(([uuid, status]) =>
+      ({uuid, status, ip_configured: status === 'running' ? '192.0.2.42' : '-', name: uuid === WIN ? 'Windows 11' : 'Ember CI Mac'})));
+    if (args[0] === 'list' && args[1] === '-i') return infos[args[2]];
+    if (args[0] === 'snapshot-list') return '';
+    return '';
+  };
+  const host = {sample: async () => new Map([[WIN, {cpu: 18, memoryBytes: 6e9, upSeconds: 36}]]), diskUsed: async () => 1e9, history: [{at: 1, cpu: 5, memory: 9}], macMemory: 64e9};
+  const shot = {captured: [], async capture(uuid) { this.captured.push(uuid); }, async prune() {}, shotFor: uuid => ({src: 'shots/' + uuid + '-1.jpg', at: 1})};
+  const feed = collect.createFeed({directory: '/feed', find, run, host, makeShots: () => shot, now: () => clock,
+    write: async (file, text) => written.push([file, text])});
+  return {feed, written, runs, shot, infos, set: next => { statuses = next; }, tick: ms => { clock += ms; },
+    last: () => JSON.parse(/^window\.parallelsSample\?\.\((.*)\);\n$/s.exec(written.at(-1)[1])[1])};
+}
+
+test('the feed writes one snapshot with VMs, readings, screenshots and action state', async () => {
+  const rig = feedRig();
+  rig.infos[WIN] = await fixture('info-11111111.json');
+  rig.infos[MAC] = await fixture('info-22222222.json');
+  await rig.feed.tick();
+  assert.equal(rig.written.at(-1)[0], '/feed/snapshot.js');
+  const data = rig.last();
+  assert.equal(data.state, 'ready');
+  assert.equal(data.version, '27.1.0');
+  assert.equal(data.macMemoryBytes, 64e9);
+  const [win, mac] = data.vms;
+  assert.deepEqual([win.name, win.status, win.ip, win.cpu, win.upSeconds, win.shot.src], ['Windows 11', 'running', '192.0.2.42', 18, 36, 'shots/' + WIN + '-1.jpg']);
+  assert.deepEqual([mac.status, mac.cpu, mac.shot, mac.snapshots], ['suspended', null, null, []]);
+  assert.deepEqual(rig.shot.captured, [WIN], 'only running VMs are captured');
+  assert.ok(!JSON.stringify(data).includes('/Users/'), 'no home paths reach the view');
+});
+
+test('commands: a power action runs, shows as pending and paces reads at 2 s; refusals land on the card', async () => {
+  const rig = feedRig();
+  await rig.feed.tick();
+  await rig.feed.command('power', {vm: WIN, action: 'suspend'});
+  assert.deepEqual(rig.runs.find(r => r[1] === 'suspend'), ['/p/prlctl', 'suspend', WIN]);
+  assert.equal(collect.pace(rig.feed.actions.busy()), collect.BUSY_MS);
+  await rig.feed.tick();
+  assert.equal(rig.last().vms[0].pending.label, 'Suspending…');
+  rig.set({[WIN]: 'suspended', [MAC]: 'suspended'});
+  await rig.feed.tick();
+  assert.equal(rig.last().vms[0].pending, null);
+  assert.equal(collect.pace(rig.feed.actions.busy()), collect.IDLE_MS);
+
+  await rig.feed.command('power', {vm: MAC, action: 'suspend'});
+  await rig.feed.tick();
+  assert.equal(rig.last().vms[1].notice.message, 'Ember CI Mac can’t suspend while it’s suspended');
+  await rig.feed.command('power', {vm: '--kill', action: 'suspend'});
+  await rig.feed.command('format-disk', {vm: WIN});
+  assert.equal(rig.runs.filter(r => !['--version', 'list', 'snapshot-list'].includes(r[1])).length, 1, 'only the one valid action ran');
+  rig.feed.stop();
+});
+
+test('without prlctl the feed says so, and looks again every minute or on refresh', async () => {
+  let installed = false, looks = 0;
+  const rig = feedRig({find: async () => { looks++; return installed ? '/p/prlctl' : null; }});
+  await rig.feed.tick();
+  assert.deepEqual([rig.last().state, rig.last().vms], ['missing', []]);
+  await rig.feed.tick();
+  assert.equal(looks, 1, 'not again within a minute');
+  installed = true;
+  await rig.feed.command('refresh');
+  await rig.feed.tick();
+  assert.equal(looks, 2);
+  assert.equal(rig.last().state, 'ready');
+  rig.feed.stop();
+});
+
+test('a broken prlctl read reports fixed text', async () => {
+  const feed = collect.createFeed({directory: '/feed', find: async () => '/p/prlctl', run: async () => { throw new Error('boom /Users/me'); },
+    host: {sample: async () => new Map(), diskUsed: async () => null, history: [], macMemory: 1}, makeShots: () => null,
+    write: async (file, text) => { feed.text = text; }});
+  await feed.tick();
+  const data = JSON.parse(/\((.*)\);/s.exec(feed.text)[1]);
+  assert.deepEqual([data.state, data.message], ['error', 'Dashledge couldn’t read Parallels']);
+  feed.stop();
+});
+
+test('the collector stops its children when it exits and only starts when run directly', async () => {
+  const source = await readFile(new URL('../widgets/packages/parallels/collector/collect.mjs', import.meta.url), 'utf8');
+  assert.match(source, /process\.on\('exit', stopChildren\)/);
+  assert.match(source, /import\.meta\.url === pathToFileURL\(process\.argv\[1\]\)\.href/);
+  for (const file of ['prlctl.mjs', 'host.mjs', 'shots.mjs', 'actions.mjs', 'collect.mjs']) {
+    const text = await readFile(new URL('../widgets/packages/parallels/collector/' + file, import.meta.url), 'utf8');
+    assert.doesNotMatch(text, /\bexec\(\s*['"`]|execSync|spawnSync|shell:\s*true/, file + ' starts processes from argument lists only');
+  }
+});
