@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
-import {fitGrid,widgetIcon} from '../ui/page-switcher.js';
+import {fitGrid,pageIcons,widgetIcon} from '../ui/page-switcher.js';
 
 // The dashboard's em on the Edge: 1.18vw of 1920 (scaled) or 30px (native 2560).
 const sizes=em=>({gap:em*.6,aspect:2.2,minWidth:em*7.5,minHeight:em*4.2});
@@ -101,4 +101,15 @@ test('cards show an icon for built-in widgets and for installed packages without
   assert.equal(widgetIcon(config,'plugin.dgruhin-hrizn.scorebug'),'/widget-icon/plugin.dgruhin-hrizn.scorebug');
   assert.equal(widgetIcon(config,'plugin.x.y'),'data:image/png;base64,iVBORw0');
   assert.equal(widgetIcon(config,'not-installed'),'');
+});
+
+test('a card label lists each widget icon once, in layout order, capped with a count',()=>{
+  const config={plugins:[],removedWidgets:[]};
+  const page=kinds=>({slots:kinds.map(kind=>({kind}))});
+  assert.deepEqual(pageIcons(config,page(['cpu'])),{icons:['widget-icons/cpu.svg'],more:0});
+  assert.deepEqual(pageIcons(config,page(['clock','empty','clock','not-installed','notes'])),
+    {icons:['widget-icons/clock.svg','widget-icons/notes.svg'],more:0});
+  assert.deepEqual(pageIcons(config,page(['cpu','gpu','memory','disk','network'])),
+    {icons:['widget-icons/cpu.svg','widget-icons/gpu.svg','widget-icons/memory.svg'],more:2});
+  assert.deepEqual(pageIcons(config,page(['empty'])),{icons:[],more:0});
 });
