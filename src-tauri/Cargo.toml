@@ -32,7 +32,7 @@ dirs = "6"
 sysinfo = "0.29"
 base64 = "0.22"
 bytes = "1"
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["time", "net"] }
 aes = "0.8"
 cfb-mode = "0.8"
 md-5 = "0.10"

@@ -4,3 +4,4 @@
 pub mod ber;
 pub mod pdu;
 pub mod usm;
+pub mod client;
