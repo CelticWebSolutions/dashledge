@@ -15,6 +15,7 @@ import {connectionLabel} from './display-name.js';
 import {guestRows,parseGuests} from './proxmox-guests.js';
 import {general,loadGeneral,updateGeneral,dimensions,onGeneral,defaults as generalDefaults} from './general.js';
 import {icon} from './admin-icons.js';
+import {updateView,updateSummary,updateBusy} from './update-status.js';
 import {renderMarketplace,submissionFields} from './marketplace.js';
 import {widgetState,widgetTrust,NEEDS_YOU,ATTENTION} from './widget-state.js';
 import {serverGroups,serverHealth,MAC_ACCESS,accessState,accessValue} from './connections-view.js';
@@ -1179,7 +1180,9 @@ function preference(key,type){
 }
 // Overview: is the Edge working, and what needs you. Settings opens here. Mac access and
 // the display arrive after the first paint; refreshSignals repaints when they change.
-let appVersion='',updateMessage='',signalsSeen='';
+// updateRunning: a check Settings started. Until it returns, an older status can't replace its progress,
+// even after the Updates tab is drawn again.
+let appVersion='',updateState=null,updateRunning=false,signalsSeen='';
 const signals={access:null,display:null};
 const bundledNeedsSource=slot=>!!packageInfo.get(slot.kind)?.sources&&!config.sources.some(s=>s.kind===slot.kind&&s.id===slot.source);
 const kindTitle=kind=>widgetInfo(config,kind)?.title||titles[kind]||kind;
@@ -1224,12 +1227,10 @@ function overviewTab(){
     el('small','sub','The Edge is showing '+showing.name),fixes?[fixes+(fixes===1?' tile needs':' tiles need')+' a fix','warning']:['Every tile ready','ok'],
     ()=>{chosen=showing.id;index=0;go('Layouts')});
   const waiting=marketState.view?marketState.view.plugins.filter(p=>p.update).length:null;
-  // "Version 0.15.0 is up to date." under "Version 0.15.0" says the version twice.
-  const updateWords=message=>appVersion&&message?.startsWith('Version '+appVersion+' is ')?message.slice(('Version '+appVersion+' is ').length).replace(/^./,c=>c.toUpperCase()):message;
-  const updateLine=el('small','sub',updateWords(updateMessage)||'Checks for updates at launch and daily.');updateLine.setAttribute('role','status');
+  const updateLine=el('small','sub',updateSummary(updateState));updateLine.setAttribute('role','status');
   const app=card('Dashledge',appVersion?'Version '+appVersion:'Dashledge',updateLine,
     waiting===null?['Checking widgets','muted']:waiting?[waiting+(waiting===1?' widget update':' widget updates')+' waiting','accent']:['Widgets up to date','ok'],()=>go('Updates'));
-  invoke('update_status').then(message=>{updateMessage=message;if(updateLine.isConnected)updateLine.textContent=updateWords(message)}).catch(()=>{});
+  invoke('update_status').then(status=>{updateState=status;if(updateLine.isConnected)updateLine.textContent=updateSummary(status)}).catch(()=>{});
   const cards=el('div','overview-cards');cards.append(edge,pages,app);main.append(cards);
   // Needs you: one fix per row, the same routes the Edge's tiles use.
   const items=needsList(),needs=el('section','panel needs-panel'),title=el('h2','','Needs you');
@@ -1443,14 +1444,30 @@ function updatesTab(){
   main.append(heading('Updates & about'));
   loadCatalogQuietly();
   const app=panel('Dashledge'),widgets=panel('Widgets from the Marketplace'),about=el('div','general-column about-column');
-  const updateText=el('small','sub',updateMessage||'Checking…');updateText.setAttribute('role','status');
-  const restoreUpdate=()=>invoke('update_status').then(message=>{updateMessage=message;updateText.textContent=message}).catch(e=>notice(String(e)));
-  const check=button('Check and install update',async()=>{
-    check.disabled=true;
-    updateText.textContent='Checking for updates…';
-    try{await invoke('check_and_install');await restoreUpdate()}catch(e){notice(String(e))}finally{check.disabled=false}
+  // The status line and bar follow update_status: quickly while a check or download runs
+  // (including the automatic one), slowly otherwise.
+  const updateText=el('small','update-status sub');updateText.setAttribute('role','status');
+  const bar=el('progress','update-progress');bar.max=1;bar.setAttribute('aria-label','Update progress');
+  let timer=0;
+  const show=status=>{
+    updateState=status;const view=updateView(status);
+    updateText.textContent=view.text;updateText.className='update-status sub '+view.tone;
+    bar.hidden=!view.busy;
+    if(view.bar==='indeterminate')bar.removeAttribute('value');else if(view.busy)bar.value=view.bar;
+    check.disabled=view.busy;check.textContent=status?.state==='checking'?'Checking…':view.busy?'Updating…':'Check for updates';
+  };
+  const poll=()=>{
+    clearTimeout(timer);
+    invoke('update_status').then(status=>{if(!updateRunning||updateBusy(status))show(status)}).catch(()=>{})
+      .finally(()=>{if(updateText.isConnected)timer=setTimeout(poll,updateRunning||updateBusy(updateState)?250:4000)});
+  };
+  const check=button('Check for updates',async()=>{
+    updateRunning=true;show({state:'checking',message:'Checking for updates…'});poll();
+    try{await invoke('check_and_install')}catch(e){notice(String(e))}
+    updateRunning=false;poll();
   });
-  const version=el('div');version.append(el('strong','',appVersion?'Version '+appVersion:'Dashledge'),updateText);
+  show(updateState);poll();
+  const version=el('div','update-version');version.append(el('strong','',appVersion?'Version '+appVersion:'Dashledge'),updateText,bar);
   app.append(el('div','setting-row update-row'),settingRow('Install Dashledge updates automatically',preference('autoUpdates','checkbox')),
     el('small','sub','Checks at launch and daily. Dashledge reopens after installing an update.'));
   app.querySelector('.update-row').append(version,check);

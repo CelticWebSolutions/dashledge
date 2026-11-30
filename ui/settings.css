@@ -376,6 +376,8 @@
 /* Updates & about. */
 .update-row {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-block:6px}
 .update-row strong,.update-row small {display:block}
+.update-version {flex:1;min-width:220px}.update-status.ok {color:var(--lime)}.update-status.warning {color:#ffc94d}.update-status.accent {color:var(--lime)}
+.update-progress {display:block;width:100%;max-width:360px;margin-top:8px;accent-color:var(--lime)}.update-progress[hidden] {display:none}
 .about-column {display:grid;gap:16px;align-content:start}
 .settings .about-column .about-panel {margin:0}
 .touch-permission {border-top:1px solid var(--border);margin-top:8px}
