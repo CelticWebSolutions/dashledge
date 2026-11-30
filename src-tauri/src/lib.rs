@@ -47,6 +47,8 @@ mod package_playback;
 mod package_stream;
 mod vault;
 mod sessions;
+#[allow(dead_code)] // Wired to connectors once the client and host op land.
+mod snmp;
 
 use std::{path::PathBuf, sync::OnceLock, time::Duration};
 use tauri::{
