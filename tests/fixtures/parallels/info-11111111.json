@@ -1,0 +1,212 @@
+[
+	{
+		"ID": "11111111-1111-4111-8111-111111111111",
+		"Name": "Windows 11",
+		"Description": "",
+		"Type": "VM",
+		"State": "suspended",
+		"OS": "win-11",
+		"Template": "no",
+		"Uptime": "586710",
+		"Home path": "\/Users\/user\/Parallels\/Windows 11.pvm\/config.pvs",
+		"Home": "\/Users\/user\/Parallels\/Windows 11.pvm\/",
+		"Restore Image": "",
+		"GuestTools": {
+			"state": "outdated",
+			"version": "27.0.3-58680"
+		},
+		"Mouse and Keyboard": {
+			"Smart mouse optimized for games": "auto",
+			"Sticky mouse": "off",
+			"Smooth scrolling": "on",
+			"Keyboard optimization mode": "auto"
+		},
+		"Print Management": {
+			"Synchronize with host printers": "on",
+			"Synchronize default printer": "on",
+			"Show host printer UI": "off"
+		},
+		"USB and Bluetooth": {
+			"Automatic sharing cameras": "on",
+			"Automatic sharing bluetooth": "off",
+			"Automatic sharing smart cards": "off",
+			"Automatic sharing gamepads": "on",
+			"Support USB 3.0": "on"
+		},
+		"Startup and Shutdown": {
+			"Autostart": "off",
+			"Autostart delay": 0,
+			"Autostop": "suspend",
+			"Startup view": "same",
+			"On shutdown": "close",
+			"On window close": "suspend",
+			"Pause idle": "on",
+			"Undo disks": "off"
+		},
+		"Optimization": {
+			"Faster virtual machine": "on",
+			"Hypervisor type": "apple",
+			"Adaptive hypervisor": "on",
+			"Disabled Windows logo": "on",
+			"Auto compress virtual disks": "off",
+			"Nested virtualization": "off",
+			"PMU virtualization": "off",
+			"Longer battery life": "off",
+			"Show battery status": "on"
+		},
+		"Security": {
+			"Encrypted": "no",
+			"TPM enabled": "yes",
+			"TPM type": "crb",
+			"Protected": "no",
+			"Archived": "no",
+			"Packed": "no"
+		},
+		"Smart Guard": {
+			"enabled": false
+		},
+		"Modality": {
+			"Opacity (percentage)": 50,
+			"Stay on top": "on",
+			"Show on all spaces ": "on",
+			"Capture mouse clicks": "on"
+		},
+		"Fullscreen": {
+			"Use all displays": "off",
+			"Activate spaces on click": "on",
+			"Optimize for games": "off",
+			"Gamma control": "on",
+			"Scale view mode": "auto"
+		},
+		"Coherence": {
+			"Show Windows systray in Mac menu": "off",
+			"Auto-switch to full screen": "on"
+		},
+		"Time Synchronization": {
+			"enabled": true,
+			"Smart mode": "off",
+			"Interval (in seconds)": 60,
+			"Timezone synchronization disabled": "off"
+		},
+		"Expiration": {
+			"enabled": false
+		},
+		"Boot order": "hdd0 cdrom0 usb ",
+		"BIOS type": "efi-arm64",
+		"EFI Secure boot": "on",
+		"Allow select boot device": "off",
+		"External boot device": "",
+		"SMBIOS settings": {
+			"BIOS Version": "",
+			"System serial number": "",
+			"Board Manufacturer": ""
+		},
+		"Hardware": {
+			"cpu": {
+				"cpus": 4,
+				"auto": "off",
+				"VT-x": true,
+				"hotplug": false,
+				"accl": "high",
+				"mode": "64",
+				"type": "arm"
+			},
+			"memory": {
+				"size": "8192Mb",
+				"auto": "off"
+			},
+			"video": {
+				"adapter-type": "parallels",
+				"size": "0Mb",
+				"3d-acceleration": "highest",
+				"vertical-sync": "on",
+				"high-resolution": "on",
+				"high-resolution-in-guest": "on",
+				"native-scaling-in-guest": "on",
+				"automatic-video-memory": "on"
+			},
+			"memory_quota": {
+				"auto": "yes"
+			},
+			"hdd0": {
+				"enabled": true,
+				"port": "sata:0",
+				"image": "\/Users\/user\/Parallels\/Windows 11.pvm\/harddisk.hdd",
+				"type": "expanded",
+				"size": "262144Mb",
+				"online-compact": "on"
+			},
+			"cdrom0": {
+				"enabled": true,
+				"port": "sata:1",
+				"image": "\/Volumes\/External Storage\/Downloads\/Torrents\/[FTUApps.com] - Microsoft Office 2021 Version 2108 Build 14326.20238 (x64) En-Us Pre-Activated\/MSOffice_2021 v64_16.0.14326.20238_x64_En_US_Pre-activated.iso",
+				"state": "disconnected"
+			},
+			"usb": {
+				"enabled": true
+			},
+			"net0": {
+				"enabled": true,
+				"type": "bridged",
+				"iface": "default",
+				"mac": "001C42000001",
+				"card": "virtio"
+			},
+			"sound0": {
+				"enabled": true,
+				"output": "Default",
+				"mixer": "Default"
+			}
+		},
+		"Host Shared Folders": {
+			"enabled": true,
+			"ember": {
+				"enabled": true,
+				"path": "\/Users\/user\/ember",
+				"mode": "ro"
+			}
+		},
+		"Host defined sharing": "Unknown",
+		"Guest Shared Folders": {
+			"enabled": false
+		},
+		"Shared Profile": {
+			"enabled": true,
+			"Use desktop": "off",
+			"Use documents": "on",
+			"Use pictures": "on",
+			"Use music": "on",
+			"Use movies": "on",
+			"Use downloads": "on"
+		},
+		"Shared Applications": {
+			"enabled": true,
+			"Host-to-guest apps sharing": "off",
+			"Guest-to-host apps sharing": "off",
+			"Show guest apps folder in Dock": "off",
+			"Bounce dock icon when app flashes": "on"
+		},
+		"SmartMount": {
+			"enabled": true,
+			"Removable drives": "on",
+			"CD/DVD drives": "on",
+			"Network shares": "on"
+		},
+		"Network": {
+			"Conditioned": "off",
+			"ipAddresses": []
+		},
+		"Miscellaneous Sharing": {
+			"Shared clipboard mode": "on",
+			"Shared cloud": "on"
+		},
+		"Advanced": {
+			"VM hostname synchronization": "off",
+			"Public SSH keys synchronization": "off",
+			"Show developer tools": "off",
+			"Swipe from edges": "off",
+			"Share host location": "on",
+			"Rosetta Linux": "off"
+		}
+	}
+]

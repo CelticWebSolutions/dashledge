@@ -666,6 +666,11 @@ pub struct Collector {
     /// stdin commands the view may send through the host.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<String>,
+    /// Commands that change what the Mac shows or does, such as starting a VM. The bridge
+    /// forwards them only while the frame is on screen, right after a touch in it or
+    /// with keyboard focus in it. Each one must also be in `commands`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub touch_commands: Vec<String>,
     /// The collector trusts each connection's saved CA certificate (its setup's `ca`),
     /// so the connection form offers one. Packages without a collector always do, since
     /// Rust makes their requests.
@@ -1074,6 +1079,10 @@ pub fn validate(raw: &Value, origin: Origin) -> Result<Manifest, String> {
         // These names are the bridge's own messages, so a collector can't take them.
         if let Some(reserved) = collector.commands.iter().find(|c| c.as_str() == "action") {
             return fail(format!("Collector command “{reserved}” is reserved."));
+        }
+        unique(collector.touch_commands.iter().map(String::as_str), "Touch command")?;
+        if let Some(stray) = collector.touch_commands.iter().find(|c| !collector.commands.contains(c)) {
+            return fail(format!("Touch command “{stray}” must also be in `commands`."));
         }
     }
     Ok(manifest)
@@ -1736,5 +1745,24 @@ mod tests {
         let commands = |list: Value| { let mut p = bundled(); p["collector"]["commands"] = list; validate(&p, Origin::Bundled) };
         assert!(commands(json!(["action"])).is_err());
         assert!(commands(json!(["refresh"])).is_ok());
+    }
+
+    #[test]
+    fn touch_commands_must_be_declared_commands() {
+        let touch = |commands: Value, gated: Value| {
+            let mut p = bundled();
+            p["collector"]["commands"] = commands;
+            p["collector"]["touchCommands"] = gated;
+            validate(&p, Origin::Bundled)
+        };
+        let ok = touch(json!(["power", "refresh"]), json!(["power"])).unwrap();
+        assert_eq!(ok.collector.unwrap().touch_commands, vec!["power"]);
+        assert!(touch(json!(["refresh"]), json!(["power"])).is_err(), "a gated command the view can't send");
+        assert!(touch(json!(["power"]), json!(["power", "power"])).is_err(), "listed twice");
+        // Serialized for the UI as `touchCommands`, and left out when empty.
+        let shown = serde_json::to_value(touch(json!(["power"]), json!(["power"])).unwrap()).unwrap();
+        assert_eq!(shown["collector"]["touchCommands"], json!(["power"]));
+        let plain = serde_json::to_value(touch(json!(["refresh"]), json!([])).unwrap()).unwrap();
+        assert!(plain["collector"].get("touchCommands").is_none());
     }
 }

@@ -83,7 +83,7 @@ The validator refuses a collector in an installed or unpacked package. A view on
   - the permissions;
   - the settings, when the `settings` permission is declared.
 - **Commands** run only when the manifest declares them:
-  - `model`, and any other command in `collector.commands` (sent to the collector's stdin as `{command, args}` by `widget_command`);
+  - `model`, and any other command in `collector.commands` (sent to the collector's stdin as `{command, args}` by `widget_command`). One also listed in `collector.touchCommands` needs the frame on screen and a fresh touch or keyboard focus;
   - `action` for declarative actions, which Rust checks again;
   - a name in `connector.commands`, forwarded to `package_command`;
   - `image` (with `images`): the bytes come back as an `ArrayBuffer` in the transfer list and the SDK turns them into the frame's own `blob:` URL;
@@ -134,6 +134,7 @@ Settings and colors are left out of the dashboard's page signature, so changing 
 - `permissions` and `settings`: capabilities and the per-placement settings schema. Rust fills defaults. `dynamic` settings need `settings.choices`; `multi` values are lists (`["*"]` is every option), `names` values map option values to names.
 - `page` (bundled widgets only): `false` keeps a fresh layout from getting a full-screen page for the widget (`addOriginalPages`), as AI Plan Monitor does. Layouts that already have the page keep it. Installed packages never get one, so the validator refuses the field there.
 - `collector.outputs` / `collector.commands`: the only files served from the collector's directory, and the only commands the bridge forwards. A collector reads its commands with `onCommand(name, fn)` from `_shared/context.mjs`.
+- `collector.touchCommands`: the collector commands that change what the Mac shows or does, such as starting a VM. Each must also be in `collector.commands`. The bridge forwards one only while the frame is on screen and right after a touch in it (`touchedRecently`) or with keyboard focus in it, and refuses it otherwise without reaching Rust (`touchCommandRefusal` in `ui/package-bridge.js`). Other commands, such as `refresh`, need neither.
 - `collector.certificate`: `true` when the collector trusts each connection's saved CA certificate (`ca` in its setup). The connection form offers the certificate field only then; without it a self-signed server's certificate would pass Test but not the collector.
 
 ## Rules

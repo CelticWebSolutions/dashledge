@@ -1,0 +1,53 @@
+{
+  "apiVersion": 2,
+  "id": "parallels",
+  "title": "Parallels",
+  "description": "Your Parallels Desktop VMs: state, Mac-side load and screenshots, with start, suspend, shut down and snapshots.",
+  "version": "1.0.0",
+  "category": "Servers & storage",
+  "icon": "view/icon.svg",
+  "view": {
+    "entry": "view/index.html",
+    "viewport": "native",
+    "theme": true
+  },
+  "page": false,
+  "collector": {
+    "entry": "collector/collect.mjs",
+    "outputs": [
+      "snapshot.js",
+      "shots/*.jpg"
+    ],
+    "commands": [
+      "power",
+      "snapshot",
+      "take-snapshot",
+      "refresh"
+    ],
+    "touchCommands": [
+      "power",
+      "snapshot"
+    ]
+  },
+  "permissions": [
+    "settings",
+    "settings.choices",
+    "keyboard"
+  ],
+  "settings": [
+    {
+      "id": "vms",
+      "label": "Virtual machines",
+      "type": "multi",
+      "dynamic": true,
+      "default": ["*"],
+      "help": "Choose which VMs this placement shows."
+    },
+    {
+      "id": "screenshots",
+      "label": "Show screenshots of running VMs",
+      "type": "toggle",
+      "default": true
+    }
+  ]
+}
