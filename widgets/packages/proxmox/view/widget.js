@@ -5,6 +5,19 @@
   const gib = n => n == null ? "—" : (n/2**30).toLocaleString(undefined,{maximumFractionDigits:1})+" GiB";
   const fill = n => Math.max(0,Math.min(100,(n ?? 0)*100))+"%";
   let snapshot, page=0, pending=false;
+  const root = document.documentElement;
+  // The SDK sets --px-scale; layoutFor works in the frame's reference-canvas size.
+  function measure() {
+    const scale = Number.parseFloat(getComputedStyle(root).getPropertyValue("--px-scale"));
+    const layout = window.proxmoxModel.layoutFor(window.innerWidth,window.innerHeight,scale > 0 ? scale : 1);
+    if (root.dataset.layout !== layout) root.dataset.layout = layout;
+    if (layout !== "tall" && root.dataset.vms) showVMs(false);
+  }
+  // In a tall section the VM list is a sheet over the overview, opened from the Running VMs card.
+  function showVMs(open) {
+    if (open) root.dataset.vms = "open"; else delete root.dataset.vms;
+    el("vm-open").setAttribute("aria-expanded",String(open));
+  }
   function signal() {
     const live = !!snapshot?.data && !snapshot.issue && (snapshot.demo || Date.now()-snapshot.sampleAt < 20000);
     document.body.dataset.live = String(live);
@@ -236,12 +249,18 @@
     const timer=setTimeout(finish,3500);
     s.onload=s.onerror=finish;s.src="snapshot.js?t="+Date.now();document.head.append(s);
   }
-  window.addEventListener("resize",render);render();
+  el("vm-open").onclick=()=>{showVMs(true);el("vm-close").focus();};
+  el("vm-close").onclick=()=>{showVMs(false);el("vm-open").focus();};
+  window.addEventListener("keydown",e=>{if(e.key==="Escape" && root.dataset.vms) el("vm-close").click();});
+  // A new section size can mean a new composition, and node pages follow the new width.
+  let resizeTimer=0;
+  new ResizeObserver(()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{measure();render();},60);}).observe(root);
+  measure();render();
   window.Dashledge?.subscribe(({theme}) => {
     // Dashledge's highlight (General, or this placement's own) is the CPU color; its text color is the ink.
     if (theme?.accent && CSS.supports("color", theme.accent)) document.documentElement.style.setProperty("--cpu",theme.accent);
     if (theme?.primary && CSS.supports("color", theme.primary)) document.documentElement.style.setProperty("--ink",theme.primary);
-    render();
+    measure();render();
   });
   if (window.proxmoxDemo) window.proxmoxSample(window.proxmoxDemo);
   else {poll();setInterval(poll,2500);}
