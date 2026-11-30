@@ -32,6 +32,13 @@
       for(const other of metricButtons)other.setAttribute('aria-pressed',String(other===button));
     };
   }
+  // Each section size gets its own composition (model.js); CSS keys off html[data-layout].
+  const scale=()=>Number(getComputedStyle(document.documentElement).getPropertyValue('--px-scale'))||1;
+  function relayout(){
+    const s=scale(),mode=globalThis.unraidModel.layoutFor(innerWidth/s,innerHeight/s);
+    if(document.documentElement.dataset.layout!==mode)document.documentElement.dataset.layout=mode;
+  }
+  relayout();new ResizeObserver(relayout).observe(document.documentElement);
   function row(name,detail,reading,cls=''){
     const r=make('div','','row '+cls),left=make('div');left.append(make('b',name),make('small',detail));r.append(left,make('span',reading));return r;
   }
@@ -153,7 +160,7 @@
   }
   window.serverSnapshot=s=>{if(s?.kind==='unraid'){sample=s;draw()}};
   // The connection's name, else the server's hostname, else the address's host.
-  window.Dashledge?.subscribe(()=>{if(sample)draw()});
+  window.Dashledge?.subscribe(()=>{relayout();if(sample)draw()});
   function refresh(){if(document.hidden||loading)return;draw();loading=true;const script=document.createElement('script');const done=()=>{clearTimeout(timer);script.remove();loading=false};const timer=setTimeout(done,4500);script.onload=script.onerror=done;script.src='snapshot.js?t='+Date.now();document.head.append(script)}
   refresh();setInterval(refresh,5000);document.addEventListener('visibilitychange',refresh);
 })();

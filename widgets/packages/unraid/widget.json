@@ -3,7 +3,7 @@
   "id": "unraid",
   "title": "Unraid",
   "description": "Array health, containers, storage and server activity.",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "category": "Servers & storage",
   "icon": "view/unraid.svg",
   "view": {
