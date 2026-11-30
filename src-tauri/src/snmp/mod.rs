@@ -6,3 +6,5 @@ pub mod pdu;
 pub mod usm;
 pub mod client;
 pub mod host;
+#[cfg(test)]
+mod live_tests;
