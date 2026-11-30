@@ -52,8 +52,13 @@ fn protocol_of(kind: &str) -> crate::package_manifest::Protocol {
 /// A connection's address for its widget: an SNMP widget takes an agent address, any
 /// other an HTTP(S) URL. Either way it refuses the other kind.
 pub(crate) fn endpoint_for(kind: &str, raw: &str) -> Result<Url, String> {
+    endpoint_with(protocol_of(kind), raw)
+}
+
+/// `endpoint_for` with the widget's protocol already known, as when its manifest is in hand.
+pub(crate) fn endpoint_with(protocol: crate::package_manifest::Protocol, raw: &str) -> Result<Url, String> {
     use crate::package_manifest::Protocol;
-    match protocol_of(kind) {
+    match protocol {
         Protocol::Snmp => snmp_endpoint(raw),
         Protocol::Http if raw.trim_start().starts_with("snmp://") => Err("This widget connects to an HTTP(S) server, not an SNMP device.".into()),
         Protocol::Http => endpoint(raw),

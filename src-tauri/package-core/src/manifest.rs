@@ -232,7 +232,7 @@ pub struct View {
 /// `"basic"` (the saved username and key), `"none"`, `{"header": "X-Api-Key"}` with an
 /// optional `"format": "MediaBrowser Token=\"{key}\""`, `{"query": "apikey"}`, or
 /// `{"login": {…}}` to sign in with the saved username and key and keep the session.
-/// SNMP connections use `"snmp-community"` (SNMPv1/v2c, the key is the community) or
+/// SNMP connections use `"snmp-community"` (SNMP v2c, the key is the community) or
 /// `"snmp-usm"` (SNMPv3: the username is the security name, the key the authentication
 /// passphrase; the level, protocols and privacy passphrase are saved beside them).
 #[derive(Clone, Debug, PartialEq, Eq)]

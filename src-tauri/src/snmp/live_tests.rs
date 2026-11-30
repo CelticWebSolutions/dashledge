@@ -66,7 +66,7 @@ fn snmp_live() {
         check("v2c", &agent, &vars);
         ran += 1;
     }
-    for user in ["dl-authpriv", "dl-aes256", "dl-aes256c", "dl-authnopriv", "dl-legacy", "dl-noauth"] {
+    for user in ["dl-authpriv", "dl-aes256", "dl-aes256sha1", "dl-aes256c", "dl-aes192", "dl-authnopriv", "dl-legacy", "dl-noauth"] {
         let key = user.trim_start_matches("dl-").to_uppercase();
         let Some(proto) = vars.get(&format!("{key}_PROTO")) else { continue };
         let mut parts = proto.split_whitespace();
@@ -80,4 +80,72 @@ fn snmp_live() {
         ran += 1;
     }
     assert!(ran > 0, "the env file names no community or user");
+}
+
+/// The saved credential for a live connection, from the env file: kind
+/// `plugin.live-v2c` gets the community, `plugin.live-<user>` that SNMPv3 user.
+fn live_loader(kind: &str, account: &reqwest::Url) -> Result<(crate::package_connector::Secret, Option<crate::vault::SnmpUsm>), String> {
+    let (host, vars) = env_file().ok_or("no env")?;
+    assert_eq!(account, &crate::connections::snmp_endpoint(&host).unwrap(), "the account is the canonical address");
+    let user = kind.trim_start_matches("plugin.live-");
+    if user == "v2c" {
+        return Ok((crate::package_connector::Secret { user: String::new(), key: vars["COMMUNITY"].clone() }, None));
+    }
+    let key = user.trim_start_matches("dl-").to_uppercase();
+    let proto = vars[&format!("{key}_PROTO")].clone();
+    let mut parts = proto.split_whitespace().map(str::to_string);
+    let usm = crate::vault::SnmpUsm {
+        level: parts.next().unwrap_or_default(),
+        auth_protocol: parts.next().unwrap_or_default(),
+        priv_protocol: parts.next().unwrap_or_default(),
+        priv_key: vars.get(&format!("{key}_PRIV")).cloned(),
+    };
+    Ok((crate::package_connector::Secret { user: user.into(), key: vars.get(&format!("{key}_AUTH")).cloned().unwrap_or_default() }, Some(usm)))
+}
+
+#[test]
+#[ignore = "needs a live SNMP agent; see the module docs"]
+fn snmp_live_through_a_layout_connection() {
+    use crate::package_connector::{links_for, run_connector, Connection, ConnectorSetup, Output};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    let (host, vars) = env_file().expect("Set DASHLEDGE_SNMP_TEST_HOST and DASHLEDGE_SNMP_TEST_ENV.");
+    *super::host::TEST_LOADER.lock().unwrap() = Some(live_loader);
+    for (kind, kind_type) in [("plugin.live-v2c", "v2c"), ("plugin.live-dl-authpriv", "v3"), ("plugin.live-dl-aes256c", "v3")] {
+        let user = kind.trim_start_matches("plugin.live-").trim_start_matches("dl-").to_uppercase();
+        if kind_type == "v3" && !vars.contains_key(&format!("{user}_PROTO")) {
+            continue;
+        }
+        let manifest = crate::package_manifest::validate(&serde_json::json!({
+            "apiVersion": 2, "id": "plugin.live", "title": "Live", "icon": "i.png", "view": {"entry": "index.html"},
+            "sources": {"min": 1, "max": 1, "protocol": "snmp", "auth": "snmp-community",
+                        "types": [{"id": "v2c", "label": "v2c"}, {"id": "v3", "label": "v3", "auth": "snmp-usm"}]},
+            "snmp": {"oids": ["1.3.6.1.2.1.1", "1.3.6.1.2.1.2.2"]}, "connector": {"entry": "connector.js"}, "permissions": ["snmp"]
+        }), crate::package_manifest::Origin::Installed).unwrap();
+        // The address as the user typed it; the layout keeps the canonical form.
+        let layout: Vec<Connection> = serde_json::from_value(serde_json::json!([{"name": "", "address": crate::connections::snmp_endpoint(&host).unwrap().as_str(), "type": kind_type}])).unwrap();
+        let links = links_for(kind, &manifest, &layout).unwrap();
+        let source = r#"
+            (async () => {
+                const [name] = await dashledge.snmp.get('1.3.6.1.2.1.1.5.0');
+                const ports = await dashledge.snmp.walk('1.3.6.1.2.1.2.2.1.2');
+                dashledge.emit({name: name.value, ports: ports.length});
+            })().catch(e => dashledge.emit({failed: String(e)}));
+        "#;
+        let output = Arc::new(Mutex::new(Output::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        run_connector(ConnectorSetup { kind: kind.into(), package: "plugin.live".into(), source: source.into(), links, manifest, storage_file: None }, output.clone(), stop.clone());
+        let started = std::time::Instant::now();
+        let data = loop {
+            let data = output.lock().unwrap().data().clone();
+            if !data.is_null() || started.elapsed().as_secs() > 15 {
+                break data;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        stop.store(true, Ordering::SeqCst);
+        assert_eq!(data["name"].as_str(), vars.get("REF_SYSNAME").map(String::as_str), "{kind}: {data}");
+        assert_eq!(data["ports"].to_string(), vars["REF_IFCOUNT"], "{kind}");
+        println!("{kind}: {data}");
+    }
 }

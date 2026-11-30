@@ -24,6 +24,8 @@ const WALK_DEFAULT: usize = 500;
 
 type Saved = (Secret, Option<crate::vault::SnmpUsm>);
 type Loader = fn(&str, &Url) -> Result<Saved, String>;
+/// An agent with a fingerprint of the credential it was built from.
+type Cached = (Vec<u8>, Arc<Agent>);
 
 #[cfg(test)]
 pub static TEST_LOADER: Mutex<Option<Loader>> = Mutex::new(None);
@@ -42,7 +44,7 @@ pub struct State {
     subtrees: Vec<String>,
     /// Agents by connection index, with a fingerprint of the credential they were built
     /// from, so a saved change takes effect on the next request.
-    agents: Mutex<HashMap<usize, (Vec<u8>, Arc<Agent>)>>,
+    agents: Mutex<HashMap<usize, Cached>>,
     gate: Arc<tokio::sync::Semaphore>,
     pending: AtomicUsize,
     tasks: Mutex<Vec<tauri::async_runtime::JoinHandle<()>>>,

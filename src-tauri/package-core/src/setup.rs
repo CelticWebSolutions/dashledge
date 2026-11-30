@@ -172,7 +172,8 @@ pub struct Form {
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SnmpForm {
-    /// `v2c` (a community, which also serves SNMPv1 agents) or `v3`.
+    /// `v2c` (a community) or `v3`. Dashledge doesn't speak SNMPv1, which has no
+    /// GetBulk or 64-bit counters.
     pub version: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub privacy: Option<FieldText>,

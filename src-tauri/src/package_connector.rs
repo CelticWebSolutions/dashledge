@@ -60,6 +60,24 @@ impl Target {
     pub fn new(kind: &str, address: &str) -> Result<Self, String> {
         Ok(Target { base: crate::connections::resolve(kind, address)?, account: crate::connections::endpoint_for(kind, address)? })
     }
+    /// A target for a package whose manifest is in hand. An SNMP connection's base and
+    /// account are its canonical `snmp://host:port`, the key Settings saved it under.
+    fn of(kind: &str, manifest: &Manifest, address: &str) -> Result<Self, String> {
+        let protocol = manifest.sources.as_ref().map(|s| s.protocol).unwrap_or_default();
+        if protocol == crate::package_manifest::Protocol::Snmp {
+            let account = crate::connections::endpoint_with(protocol, address)?;
+            return Ok(Target { base: account.clone(), account });
+        }
+        Target::new(kind, address)
+    }
+}
+
+/// The links a placement's connections become: where each is, and how it authenticates.
+pub(crate) fn links_for(kind: &str, manifest: &Manifest, connections: &[Connection]) -> Result<Vec<Link>, String> {
+    connections.iter().map(|c| Ok(Link {
+        target: Target::of(kind, manifest, &c.address)?, name: c.name.clone(), source_type: c.source_type.clone(),
+        auth: manifest.auth_for(c.source_type.as_deref()),
+    })).collect()
 }
 
 /// One of a connector's connections: where it is, its name and type, and its auth.
@@ -94,6 +112,14 @@ pub(crate) struct Output {
     rev: u64,
     data: Value,
     error: Option<String>,
+}
+
+#[cfg(test)]
+impl Output {
+    /// What the connector last emitted.
+    pub(crate) fn data(&self) -> &Value {
+        &self.data
+    }
 }
 
 struct Feed {
@@ -1092,10 +1118,7 @@ pub fn package_open(window: tauri::WebviewWindow, app: tauri::AppHandle, kind: S
         feed.last_attached = Instant::now();
         return Ok(json!({"id": id, "entry": entry, "permissions": permission_names(&manifest), "commands": command_names(&manifest)}));
     }
-    let links = connections.iter().map(|c| Ok(Link {
-        target: Target::new(&kind, &c.address)?, name: c.name.clone(), source_type: c.source_type.clone(),
-        auth: manifest.auth_for(c.source_type.as_deref()),
-    })).collect::<Result<Vec<_>, String>>()?;
+    let links = links_for(&kind, &manifest, &connections)?;
     let output = Arc::new(Mutex::new(Output::default()));
     let stop = Arc::new(AtomicBool::new(false));
     let mut connector = None;
@@ -1633,6 +1656,25 @@ mod tests {
         assert!(data["missing"].as_str().unwrap().contains("isn’t an SNMP device"));
         assert!(data["set"].as_str().unwrap().contains("not a function"), "there is no snmp.set");
         assert_eq!(data["connections"][0], json!(format!("snmp://127.0.0.1:{port}")));
+    }
+
+    #[test]
+    fn layout_connections_become_snmp_links_keyed_like_settings_saved_them() {
+        let mut manifest = snmp_manifest();
+        let sources = manifest.sources.as_mut().unwrap();
+        sources.types = serde_json::from_value(json!([{"id": "v2c", "label": "v2c"}, {"id": "v3", "label": "v3", "auth": "snmp-usm"}])).unwrap();
+        // As ui/editor.js stores them: the canonical address, the type, maybe no name.
+        let layout: Vec<Connection> = serde_json::from_value(json!([
+            {"name": "", "address": "snmp://core-sw.lan:161", "type": "v3"},
+            {"name": "UPS", "address": "ups.lan:1161", "type": "v2c"},
+        ])).unwrap();
+        let links = links_for("plugin.snmp-test", &manifest, &layout).unwrap();
+        assert_eq!(links[0].target.account.as_str(), "snmp://core-sw.lan:161");
+        assert_eq!(links[0].target.account, crate::connections::snmp_endpoint("core-sw.lan").unwrap(), "the vault key set_secret used");
+        assert_eq!(links[0].auth, Auth::SnmpUsm);
+        assert_eq!((links[1].target.base.as_str(), &links[1].auth), ("snmp://ups.lan:1161", &Auth::SnmpCommunity));
+        let bad: Vec<Connection> = serde_json::from_value(json!([{"name": "", "address": "https://sw.lan/", "type": "v2c"}])).unwrap();
+        assert!(links_for("plugin.snmp-test", &manifest, &bad).is_err(), "an HTTP address can't become an SNMP link");
     }
 
     #[test]
