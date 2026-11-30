@@ -48,6 +48,7 @@ mod package_stream;
 mod vault;
 mod sessions;
 mod snmp;
+mod leap;
 
 use std::{path::PathBuf, sync::OnceLock, time::Duration};
 use tauri::{
