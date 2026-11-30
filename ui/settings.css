@@ -44,8 +44,10 @@
 .settings summary {cursor:pointer;list-style:none}
 .settings summary::-webkit-details-marker {display:none}
 .settings .page-options summary,.service-menu summary {min-height:34px;display:grid;place-items:center;border:1px solid var(--border);border-radius:7px;padding:5px 9px;color:var(--sub)}
-.settings .page-options[open]>.row,.service-menu[open]>.row {position:absolute;right:0;top:calc(100% + 4px);width:150px;display:grid;z-index:3;background:#2a3030;box-shadow:0 10px 25px #0005;padding:5px;border:1px solid var(--border);border-radius:9px}
-.settings .page-options[open]>.row button,.service-menu[open]>.row button {text-align:left;border:0;background:transparent}
+.settings .page-options[open]>.row,.service-menu[open]>.row {position:absolute;right:0;top:calc(100% + 4px);width:max-content;min-width:150px;max-width:min(320px,calc(100vw - 40px));display:grid;z-index:3;background:#2a3030;box-shadow:0 10px 25px #0005;padding:5px;border:1px solid var(--border);border-radius:9px}
+.settings .page-options[open]>.row button,.service-menu[open]>.row button {text-align:left;border:0;background:transparent;white-space:normal}
+/* A menu whose button sits near the panel's left edge opens rightward instead (editor.js). */
+.service-menu[open]>.row.open-right {left:0;right:auto}
 .settings .page-options[open]>.row button:hover,.service-menu[open]>.row button:hover {background:#3a4140}
 .settings .canvas {display:grid;aspect-ratio:32/9;gap:5px;background:#101414;padding:7px;border-radius:7px;border:1px solid #0c1010;margin:0}
 .settings .canvas button {padding:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:0;min-width:0;background:#272d2d;border:1px solid #3b4340;color:#d2d8d3;font-size:clamp(10px,1.1vw,14px);line-height:1.12;overflow-wrap:anywhere}
