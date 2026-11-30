@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 /// One thing a package may do. `kind` is one of `connections`, `auth`, `connectionType`,
 /// `data`, `action`, `connector`, `host`, `command`, `collector`, `image`, `media`,
-/// `stream` or `permission`.
+/// `stream`, `snmp` (an OID subtree) or `permission`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Grant {
     pub kind: String,
@@ -69,6 +69,9 @@ pub fn grants(manifest: &Manifest) -> BTreeSet<Grant> {
         let transport = if stream.transport == crate::manifest::Transport::Http { " (http)" } else { "" };
         out.insert(grant("stream", format!("{} {}{transport}", stream.id, stream.path)));
     }
+    for subtree in manifest.snmp.iter().flat_map(|s| &s.oids) {
+        out.insert(grant("snmp", subtree.clone()));
+    }
     for permission in &manifest.permissions {
         out.insert(grant("permission", json(permission)));
     }
@@ -127,6 +130,17 @@ mod tests {
             assert!(added.contains(&expected.to_string()), "{expected} missing from {added:?}");
         }
         assert!(!added.iter().any(|g| g.starts_with("data=")), "the unchanged route isn't new");
+    }
+
+    #[test]
+    fn each_new_snmp_subtree_is_a_grant() {
+        let snmp = |oids: serde_json::Value| validate(&json!({"apiVersion": 2, "id": "plugin.snmp", "title": "SNMP", "icon": "i.svg", "view": {"entry": "index.html"},
+            "sources": {"min": 1, "max": 1, "protocol": "snmp", "auth": "snmp-community"}, "snmp": {"oids": oids},
+            "connector": {"entry": "connector.js"}, "permissions": ["snmp"]}), Origin::Installed).unwrap();
+        let (old, new) = (snmp(json!(["1.3.6.1.2.1.1"])), snmp(json!(["1.3.6.1.2.1.1", "1.3.6.1.2.1.25.3.3"])));
+        let added: Vec<_> = added_grants(&old, &new).into_iter().map(|g| format!("{}={}", g.kind, g.value)).collect();
+        assert_eq!(added, ["snmp=1.3.6.1.2.1.25.3.3"]);
+        assert!(grants(&old).contains(&Grant { kind: "permission".into(), value: "snmp".into() }));
         assert!(added_grants(&new, &old).iter().all(|g| g.kind == "auth" || g.kind == "connections"),
             "a removed grant is never listed as new");
     }

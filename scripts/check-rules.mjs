@@ -21,7 +21,7 @@ const COLLECTOR = /^widgets\/packages\/[^/]+\/collector\/|^widgets\/packages\/_s
 const RUST = /^src-tauri\/(src|package-core\/src)\/.*\.rs$/;
 const OBJC = /^src-tauri\/[^/]+\.m$/;
 // The credential and trust boundary: these files decide what a package may reach.
-const BOUNDARY = /^(src-tauri\/src\/(package_connector|connections|package_stream|package_media|package_playback|sessions|vault|widget_host|marketplace|package_store)\.rs|src-tauri\/package-core\/src\/.*\.rs|ui\/package-(bridge|sdk|manifest)\.js|ui\/marketplace\.js|src-tauri\/connector\.m)$/;
+const BOUNDARY = /^(src-tauri\/src\/(package_connector|connections|package_stream|package_media|package_playback|sessions|vault|widget_host|marketplace|package_store)\.rs|src-tauri\/src\/snmp\/.*\.rs|src-tauri\/package-core\/src\/.*\.rs|ui\/package-(bridge|sdk|manifest)\.js|ui\/marketplace\.js|src-tauri\/connector\.m)$/;
 
 // Rules on added lines. `files` picks the paths; `match` finds the problem.
 export const LINE_RULES = [

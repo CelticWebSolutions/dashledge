@@ -12,6 +12,7 @@ import {settingsForm,settingValues} from './package-settings.js';
 import {savedDefaults,defaultValues,differences,setDefaults,applyEverywhere} from './setting-defaults.js';
 import {HIGHLIGHTS,TEXTS,followsColors,placementOverride,writePreview,clearPreview,rebaseDraft} from './placement-colors.js';
 import {connectionLabel} from './display-name.js';
+import {snmpAddress,typedSnmpAddress,snmpFields,SNMP_LEVELS,SNMP_AUTH,SNMP_PRIVACY} from './snmp-address.js';
 import {guestRows,parseGuests} from './proxmox-guests.js';
 import {general,loadGeneral,updateGeneral,dimensions,onGeneral,defaults as generalDefaults} from './general.js';
 import {icon} from './admin-icons.js';
@@ -605,9 +606,21 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
   // The widget's own instructions: what connecting gives, where to find the address and key.
   const guide=el('div','connection-guide');
   const form=()=>forms.find(f=>f.type===typePicker.value)||forms[0];
-  const nameHint=()=>{name.placeholder=serverField?'From the server':hostOf(address.value)||'From the address'};
+  const nameHint=()=>{name.placeholder=serverField?'From the server':hostOf((form().snmp?'snmp://':'')+address.value)||'From the address'};
+  // SNMP devices: a host[:port] address, and for SNMPv3 the security level, protocols
+  // and privacy passphrase, which Rust keeps beside the username and key.
+  if(forms.some(f=>f.snmp)&&existing?.address?.startsWith('snmp://'))address.value=typedSnmpAddress(existing.address);
+  const choices=(options,value)=>{const select=el('select');for(const [v,l] of options){const o=el('option','',l);o.value=v;select.append(o)}select.value=value;return select};
+  const level=choices(SNMP_LEVELS,'authPriv'),authProtocol=choices(SNMP_AUTH,'SHA-256'),privProtocol=choices(SNMP_PRIVACY,'AES-128'),privacy=input('','password');
+  privacy.autocomplete='new-password';privacy.maxLength=256;
+  const levelRow=field('Security level',level),authRow=field('Authentication protocol',authProtocol),privRow=field('Privacy protocol',privProtocol),privacyRow=hintedField(privacy);
+  let privacySaved=false;
   const describe=()=>{
-    const f=form();
+    const f=form(),v3=f.snmp?.version==='v3',need=snmpFields(level.value);
+    address.type=f.snmp?'text':'url';
+    levelRow.hidden=!v3;authRow.hidden=!(v3&&need.auth);privRow.hidden=!(v3&&need.privacy);privacyRow.field.hidden=!(v3&&need.privacy);
+    if(v3&&need.privacy){privacyRow.set(f.snmp.privacy,(f.snmp.privacy?.label||'Privacy passphrase'));privacy.placeholder=privacySaved?'Leave blank to keep the saved one':f.snmp.privacy?.placeholder||'8 or more characters';privacy.required=!privacySaved}
+    else privacy.required=false;
     guide.replaceChildren();
     if(f.intro)guide.append(el('p','guide-intro',f.intro));
     if(f.steps?.length){const steps=el('ol','guide-steps');for(const step of f.steps)steps.append(el('li','',step));guide.append(steps)}
@@ -628,11 +641,18 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
       secretRow.set(f.credential,(f.credential.label||'Credential')+(optional?' (optional)':''));
       secret.placeholder=existing?'Leave blank to keep the saved one':f.credential.placeholder||'';secret.required=!existing&&!optional;
     }else secret.required=false;
+    // noAuthNoPriv sends no passphrase at all.
+    if(v3&&!need.auth){secretRow.field.hidden=true;secret.required=false}
     nameRow.field.hidden=!f.name;
     if(f.name){nameRow.set(f.name,(f.name.label||'Name')+' (optional)');nameHint();if(f.name.placeholder)name.placeholder=f.name.placeholder}
   };
-  typePicker.onchange=describe;address.addEventListener('input',()=>{if(!form().name?.placeholder)nameHint()});
+  typePicker.onchange=describe;level.onchange=describe;address.addEventListener('input',()=>{if(!form().name?.placeholder)nameHint()});
   describe();
+  if(existing&&forms.some(f=>f.snmp?.version==='v3'))invoke('snmp_usm_info',{kind:existing.kind,address:existing.address}).then(info=>{
+    if(!info)return;
+    level.value=info.level;if(info.authProtocol)authProtocol.value=info.authProtocol;if(info.privProtocol)privProtocol.value=info.privProtocol;
+    privacySaved=!!info.privacySaved;describe();
+  }).catch(()=>{});
   // ComfyUI: optional SSH access to the worker for GPU load when Crystools isn't installed.
   const sshTarget=input(existing?.gpuSsh?.target||''),sshKey=input(existing?.gpuSsh?.identityFile||'');
   sshTarget.placeholder='user@worker.local';sshKey.placeholder='~/.ssh/id_ed25519 (optional)';
@@ -654,9 +674,12 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
     address.addEventListener('input',offer);typePicker.addEventListener('change',offer);offer();
   }
   const title=existing?'Edit '+connectionLabel(existing):'Connect '+(info.title||sourceNames[kind]||'a server');
-  const dialog=formDialog(title,[...(step?[step]:[]),typeField,guide,addressRow.field,usernameRow.field,secretRow.field,nameRow.field,...extra],async()=>{
-    const u=new URL(address.value);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash)throw Error('Use an HTTP(S) URL without embedded credentials or query');
-    const f=form(),obj={id:existing?.id||id(),name:f.name?name.value.trim():existing?.name||'',kind,address:u.href};
+  const dialog=formDialog(title,[...(step?[step]:[]),typeField,guide,addressRow.field,usernameRow.field,levelRow,authRow,secretRow.field,privRow,privacyRow.field,nameRow.field,...extra],async()=>{
+    const f=form();
+    let saved;
+    if(f.snmp)saved=snmpAddress(address.value);
+    else{const u=new URL(address.value);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash)throw Error('Use an HTTP(S) URL without embedded credentials or query');saved=u.href}
+    const obj={id:existing?.id||id(),name:f.name?name.value.trim():existing?.name||'',kind,address:saved};
     if(typed)obj.type=typePicker.value;
     if(existing?.widgets)obj.widgets=existing.widgets;
     if(existing?.owner||(!existing&&kind==='json'))obj.owner=existing?.owner||widget;
@@ -668,7 +691,12 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
       if(identityFile&&!/^(~|\/)[^\0]*$/.test(identityFile))throw Error('Enter the full path of the SSH key file');
       obj.gpuSsh=identityFile?{target,identityFile}:{target};
     }
-    const user=f.username?username.value.trim():'',key=f.credential?secret.value:'';
+    const user=f.username?username.value.trim():'',key=f.credential&&!secretRow.field.hidden?secret.value:'';
+    // SNMPv3 settings first: Rust refuses an incomplete set before anything is saved.
+    if(f.snmp?.version==='v3'){
+      const need=snmpFields(level.value);
+      await invoke('set_snmp_usm',{kind:obj.kind,address:obj.address,level:level.value,authProtocol:need.auth?authProtocol.value:null,privProtocol:need.privacy?privProtocol.value:null,privPassphrase:need.privacy&&privacy.value?privacy.value:null});
+    }else if(f.snmp)await invoke('set_snmp_usm',{kind:obj.kind,address:obj.address,level:null});
     if(key||user)await invoke('set_secret',{kind:obj.kind,address:obj.address,secret:key,...(user?{user}:{})});
     if(certificate&&!certificate.node.hidden)await certificate.save(obj.address);
     change(()=>{if(existing)config.sources[config.sources.findIndex(item=>item.id===existing.id)]=obj;else config.sources.push(obj);

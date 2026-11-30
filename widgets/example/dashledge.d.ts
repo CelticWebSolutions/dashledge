@@ -316,6 +316,40 @@ declare namespace DashledgeConnector {
       get(key: string): unknown;
       set(key: string, value: unknown): void;
     };
+    /** SNMP reads on the placement's SNMP connections, with the `snmp` permission. OIDs must lie inside the manifest's `snmp.oids`; Dashledge adds the community or SNMPv3 keys. Read-only: there is no set. */
+    readonly snmp: Snmp;
+  }
+
+  type SnmpType = 'integer' | 'string' | 'null' | 'oid' | 'ipaddress' | 'counter32' | 'gauge32' | 'timeticks' | 'opaque' | 'counter64' | 'noSuchObject' | 'noSuchInstance' | 'endOfMibView';
+
+  interface SnmpValue {
+    /** Dotted OID, such as "1.3.6.1.2.1.1.5.0". */
+    oid: string;
+    type: SnmpType;
+    /** A number; a string for `string`, `oid`, `ipaddress` and `counter64` (decimal, as it can pass 2^53); null for a non-UTF-8 string and the exceptions. */
+    value: number | string | null;
+    /** The raw bytes of `string` and `opaque` values, as lowercase hex. */
+    hex?: string;
+  }
+
+  interface SnmpOptions {
+    /** Which of `dashledge.connections` to read (default 0). It must be an SNMP connection. */
+    connection?: number;
+    /** Milliseconds to wait for each try, 1000–10000 (default 2000). */
+    timeout?: number;
+    /** Tries after the first, 0–2 (default 1). */
+    retries?: number;
+  }
+
+  interface Snmp {
+    /** GetRequest for 1–64 OIDs. */
+    get(oids: string | string[], options?: SnmpOptions): Promise<SnmpValue[]>;
+    /** GetNextRequest: the OID after each of 1–64 OIDs. A step past `snmp.oids` comes back as `endOfMibView`. */
+    next(oids: string | string[], options?: SnmpOptions): Promise<SnmpValue[]>;
+    /** GetBulkRequest. Values past `snmp.oids` are dropped. */
+    bulk(oids: string | string[], options?: SnmpOptions & {nonRepeaters?: number; maxRepetitions?: number}): Promise<SnmpValue[]>;
+    /** Every value under one OID, in order: up to `limit` (500 by default, 2000 at most) or 20 seconds. */
+    walk(oid: string, options?: SnmpOptions & {limit?: number}): Promise<SnmpValue[]>;
   }
 
   /** The connector's `fetch`. It reaches only the connection's origin and the manifest's declared hosts; the stored credential is added for the connection; redirects are refused. */

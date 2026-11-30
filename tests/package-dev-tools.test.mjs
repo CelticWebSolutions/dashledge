@@ -23,6 +23,17 @@ test('the connector declarations cover every global the prelude defines', async 
   for (const name of globals) assert.match(declared, new RegExp('\\n {4}' + name + '[(:]'), name);
 });
 
+test('the connector declarations cover every member of the dashledge object', async () => {
+  const prelude = await read('src-tauri/src/connector_prelude.js');
+  const literal = prelude.match(/globalThis\.dashledge = Object\.freeze\(\{([\s\S]*?)\n {4}\}\);/)[1];
+  const members = new Set([...literal.matchAll(/^ {6}(\w+)[(:,]/gm)].map(m => m[1]));
+  assert.ok(members.has('snmp') && members.has('emit'), [...members].join());
+  const host = section('interface Host {', '/** The connector\'s `fetch`.');
+  for (const member of members) assert.match(host, new RegExp('\\n {4}(readonly )?' + member + '[(:]'), member);
+  const snmp = section('interface Snmp {', 'interface Globals {');
+  for (const op of ['get', 'next', 'bulk', 'walk']) assert.match(snmp, new RegExp('\\n {4}' + op + '\\('), op);
+});
+
 test('an unpacked package is marked with its folder in the catalog', async () => {
   globalThis.localStorage ??= {getItem: () => null, setItem() {}};
   const {packageEntry} = await import('../ui/widget-catalog.js');

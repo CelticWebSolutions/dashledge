@@ -11,7 +11,7 @@
     return reply.ok;
   };
   let next = 1;
-  const fetches = new Map(), timers = new Map(), sockets = new Map(), commands = new Map();
+  const fetches = new Map(), timers = new Map(), sockets = new Map(), commands = new Map(), snmpCalls = new Map();
 
   // Bytes cross the host call as base64. The context has no TextEncoder or atob.
   const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -133,6 +133,26 @@
   const log = level => (...parts) => call('log', {level, message: parts.map(p => typeof p === 'string' ? p : p instanceof Error ? String(p) : JSON.stringify(p)).join(' ')});
   globalThis.console = {log: log('log'), info: log('info'), warn: log('warn'), error: log('error'), debug: log('debug')};
   const storage = Object.freeze({get: key => call('storageGet', {key}), set: (key, value) => call('storageSet', {key, value})});
+  // SNMP reads on the placement's SNMP connections (the `snmp` permission). Dashledge
+  // adds the community or SNMPv3 keys; the answer is a list of {oid, type, value, hex?}.
+  const snmpCall = (op, fields, options = {}) => new Promise((resolve, reject) => {
+    const id = next++;
+    try {
+      const extra = {};
+      for (const key of ['connection', 'timeout', 'retries', 'nonRepeaters', 'maxRepetitions', 'limit']) {
+        if (options[key] != null) extra[key] = Number(options[key]);
+      }
+      call('snmp', {id, op, ...fields, ...extra});
+      snmpCalls.set(id, {resolve, reject});
+    } catch (error) { reject(error); }
+  });
+  const list = oids => (Array.isArray(oids) ? oids : [oids]).map(String);
+  const snmp = Object.freeze({
+    get: (oids, options) => snmpCall('get', {oids: list(oids)}, options),
+    next: (oids, options) => snmpCall('next', {oids: list(oids)}, options),
+    bulk: (oids, options) => snmpCall('bulk', {oids: list(oids)}, options),
+    walk: (oid, options) => snmpCall('walk', {oid: String(oid)}, options),
+  });
 
   globalThis.__dashledge_start = config => {
     const connections = Object.freeze((config.connections || []).map(c => Object.freeze({...c})));
@@ -147,6 +167,7 @@
       },
       emit: data => call('emit', {data}),
       storage,
+      snmp,
     });
     delete globalThis.__dashledge_start;
   };
@@ -157,6 +178,12 @@
       fetches.delete(event.id);
       if (event.error) waiting.reject(new Error(event.error));
       else waiting.resolve(new Response(event.response));
+    } else if (event.type === 'snmp') {
+      const waiting = snmpCalls.get(event.id);
+      if (!waiting) return;
+      snmpCalls.delete(event.id);
+      if (event.error) waiting.reject(new Error(event.error));
+      else waiting.resolve(event.values);
     } else if (event.type === 'timer') {
       const t = timers.get(event.id);
       if (!t) return;
