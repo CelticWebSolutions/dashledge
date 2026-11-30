@@ -447,17 +447,24 @@ pub(crate) mod tests {
                         line = read_line(&mut read, 1 << 22) => {
                             let Ok(Some(line)) = line else { break };
                             for out in answer(serde_json::from_slice(&line).unwrap()) {
-                                if write.write_all(format!("{out}\r\n").as_bytes()).await.is_err() { break }
+                                if send(&mut write, &out).await.is_err() { break }
                             }
                         }
                         Some(out) = pushed.recv() => {
-                            if write.write_all(format!("{out}\r\n").as_bytes()).await.is_err() { break }
+                            if send(&mut write, &out).await.is_err() { break }
                         }
                     }
                 }
             }
         });
         (port, push)
+    }
+
+    /// Writes a line and flushes: tokio-rustls can hold the last records of a large
+    /// write until the stream is flushed.
+    async fn send<W: tokio::io::AsyncWrite + Unpin>(write: &mut W, line: &str) -> std::io::Result<()> {
+        write.write_all(format!("{line}\r\n").as_bytes()).await?;
+        write.flush().await
     }
 
     pub(crate) fn reply(request: &Value, body: Value) -> String {
