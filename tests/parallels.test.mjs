@@ -390,3 +390,82 @@ test('the manifest: native view, no page of its own, touch-gated power and snaps
   assert.equal(manifest.sources, undefined, 'it reads this Mac, with no connection');
   assert.deepEqual(manifest.settings.map(s => [s.id, s.type, s.dynamic ?? false]), [['vms', 'multi', true], ['screenshots', 'toggle', false]]);
 });
+
+import vm from 'node:vm';
+const viewFile = name => readFile(new URL('../widgets/packages/parallels/view/' + name, import.meta.url), 'utf8');
+vm.runInThisContext(await viewFile('model.js'));
+const model = globalThis.parallelsModel;
+
+test('layouts follow the reference-canvas size of each placement', () => {
+  const cases = [[1920, 540, 'full'], [2560, 720, 'full', 4 / 3], [1280, 540, 'featured'], [960, 540, 'half'], [640, 540, 'column'],
+    [384, 540, 'narrow'], [640, 270, 'rows'], [540, 384, 'rows'], [1920, 270, 'rows']];
+  for (const [w, h, expected, scale = 1] of cases) assert.equal(model.layoutFor(w, h, scale), expected, `${w}×${h}`);
+});
+
+test('status chips and the primary action follow state, and a running action wins', () => {
+  assert.deepEqual(model.status({status: 'running'}), {label: 'Running', tone: 'run'});
+  assert.deepEqual(model.status({status: 'suspended'}), {label: 'Suspended', tone: 'sus'});
+  assert.deepEqual(model.status({status: 'resuming'}), {label: 'Resuming…', tone: 'busy'});
+  assert.deepEqual(model.status({status: 'running', pending: {label: 'Suspending…'}}), {label: 'Suspending…', tone: 'busy'});
+  assert.deepEqual(model.status({status: 'weird'}), {label: 'Unknown', tone: 'off'});
+  assert.deepEqual(model.primaryAction({status: 'running'}), {action: 'suspend', label: 'Suspend'});
+  assert.deepEqual(model.primaryAction({status: 'suspended'}), {action: 'resume', label: 'Resume'});
+  assert.deepEqual(model.primaryAction({status: 'stopped'}), {action: 'start', label: 'Start'});
+  assert.equal(model.primaryAction({status: 'running', pending: {}}), null, 'nothing to tap while an action runs');
+  assert.equal(model.primaryAction({status: 'starting'}), null);
+  const power = model.powerActions({status: 'paused'});
+  assert.deepEqual(power.filter(a => a.enabled).map(a => a.action), ['force-stop']);
+  assert.ok(power.find(a => a.action === 'force-stop').danger);
+});
+
+test('destructive actions ask first, in words that name what is lost', () => {
+  assert.deepEqual(['force-stop', 'switch', 'delete', 'suspend', 'take'].map(model.needsConfirm), [true, true, true, false, false]);
+  const back = model.confirmation({name: 'Windows 11'}, 'switch', {name: 'Before update', date: '2026-11-18 09:42:00'});
+  assert.equal(back.title, 'Go back to “Before update”?');
+  assert.match(back.body, /Windows 11 returns to Nov 18 · 09:42/);
+  assert.equal(back.snapshotFirst, true);
+  assert.equal(model.confirmation({name: 'Windows 11'}, 'force-stop').confirm, 'Force stop');
+  assert.equal(model.confirmation({name: 'x'}, 'suspend'), null);
+});
+
+test('numbers keep their units: bytes, percent, uptime and snapshot dates', () => {
+  assert.equal(model.bytes(10125728 * 1024), '9.7 GB');
+  assert.equal(model.bytes(8 * 2 ** 30), '8 GB');
+  assert.equal(model.bytes(256 * 2 ** 30), '256 GB');
+  assert.equal(model.bytes(null), '—');
+  assert.equal(model.megabytes(32768), '32 GB');
+  assert.equal(model.percent(78.6), '79%');
+  assert.equal(model.percent(140), '100%');
+  assert.equal(model.percent(null), '—');
+  assert.deepEqual([model.uptime(586607), model.uptime(11520), model.uptime(720), model.uptime(30), model.uptime(null)],
+    ['6 d 18 h', '3 h 12 min', '12 min', 'under 1 min', '']);
+  assert.equal(model.snapshotDate('2026-10-02 14:10:00'), 'Oct 2 · 14:10');
+  assert.equal(model.snapshotDate('nonsense'), '');
+});
+
+test('a placement shows the VMs it chose, and counts and options read the list', () => {
+  const vms = [{uuid: WIN, name: 'Windows 11', os: 'Windows 11', status: 'running', cpus: 4, memoryMB: 8192, network: 'bridged'},
+    {uuid: MAC, name: 'Ember CI Mac', os: 'macOS', status: 'suspended', cpus: 4, memoryMB: 32768, network: 'shared'}];
+  assert.equal(model.visible(vms, ['*']).length, 2);
+  assert.deepEqual(model.visible(vms, [MAC, 'gone']).map(v => v.name), ['Ember CI Mac']);
+  assert.equal(model.visible(vms, []).length, 2);
+  assert.deepEqual(model.counts(vms), {total: 2, running: 1, suspended: 1});
+  assert.equal(model.heroLine(vms), 'of 2 VMs · 1 suspended');
+  assert.equal(model.heroLine([vms[0]]), 'of 1 VM');
+  assert.deepEqual(model.vmOptions(vms)[1], {value: MAC, label: 'Ember CI Mac', detail: 'macOS · Suspended'});
+  assert.equal(model.facts(vms[0]), 'Windows 11 · 4 vCPU · 8 GB · bridged');
+  assert.equal(model.toolsNote({tools: {state: 'outdated', version: '27.0.3'}}), 'Tools 27.0.3 · update');
+  assert.equal(model.toolsNote({tools: {state: 'installed'}}), '');
+  assert.equal(model.focusFor(vms, MAC), MAC);
+  assert.equal(model.focusFor(vms, 'gone'), WIN, 'the first running VM');
+  assert.equal(model.focusFor([], WIN), null);
+  assert.equal(model.canSnapshot({snapshots: []}), true);
+  assert.equal(model.canSnapshot({snapshots: null}), false);
+});
+
+test('the load chart maps 10 minutes of history onto its viewBox', () => {
+  const history = [{at: 0, cpu: 0, memory: 50}, {at: 300000, cpu: 50, memory: 50}, {at: 600000, cpu: 100, memory: null}];
+  assert.equal(model.chartPoints(history, 'cpu', 600, 140), '0,140 300,70 600,0');
+  assert.equal(model.chartPoints(history, 'memory', 600, 140), '0,70 300,70');
+  assert.equal(model.chartPoints([], 'cpu', 600, 140), '');
+});
