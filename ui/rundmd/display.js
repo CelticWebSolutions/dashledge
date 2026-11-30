@@ -93,9 +93,10 @@ export function prepareMessage(value,p){
 }
 // Stern 520-5052-15 uses 20 mm, 8-by-8 LED modules (112-0073-00).
 const pitchMm=2.5, dotMm=1.9;
+// One square pitch keeps the real panel's 4:1 shape in any section; the rest of the tile is bezel.
 export function matrixGeometry(width,height){
-  const pitchX=width/128,pitchY=height/32;
-  return {pitchX,pitchY,radius:Math.min(pitchX,pitchY)*dotMm/(2*pitchMm)};
+  const pitch=Math.min(width/128,height/32),w=128*pitch,h=32*pitch;
+  return {pitch,x:(width-w)/2,y:(height-h)/2,width:w,height:h,radius:pitch*dotMm/(2*pitchMm)};
 }
 
 export function createDisplay(canvas){
@@ -104,16 +105,18 @@ export function createDisplay(canvas){
   const pixels=new Uint8Array(4096),mapped=new Uint8Array(4096);
   const mask=surface(1,1),maskCtx=mask.getContext('2d');
   const out=canvas.getContext('2d');
+  let geometry;
   function resize(width,height){
     if(mask.width===width&&mask.height===height&&canvas.width===width&&canvas.height===height)return;
     canvas.width=mask.width=width;canvas.height=mask.height=height;
-    const {pitchX,pitchY,radius}=matrixGeometry(width,height);
+    geometry=matrixGeometry(width,height);
+    const {pitch,x:left,y:top,radius}=geometry;
     maskCtx.fillStyle='#fff';
     maskCtx.beginPath();
     for(let row=0;row<32;row++){
-      const y=(row+.5)*pitchY;
+      const y=top+(row+.5)*pitch;
       for(let col=0;col<128;col++){
-        const x=(col+.5)*pitchX;
+        const x=left+(col+.5)*pitch;
         maskCtx.moveTo(x+radius,y);
         maskCtx.arc(x,y,radius,0,2*Math.PI);
       }
@@ -184,11 +187,13 @@ export function createDisplay(canvas){
     const host=canvas.parentElement;
     if(host&&host.classList.contains('dmd-screen')){
       const glow=p.ambient==='panel'?p.color:p.ambient;
-      host.style.background=glow==='off'?'':'radial-gradient(ellipse at center,'+glow+Math.round(20+energy/61440*120).toString(16).padStart(2,'0')+',#080807 86%)';
+      // The glow stays on the matrix's own box, so the bezel around a letterboxed matrix stays dark.
+      const box=(100*geometry.width/canvas.width)+'% '+(100*geometry.height/canvas.height)+'%';
+      host.style.background=glow==='off'?'':'radial-gradient(ellipse at center,'+glow+Math.round(20+energy/61440*120).toString(16).padStart(2,'0')+',#080807 86%) center/'+box+' no-repeat #080807';
     }
     sctx.putImageData(rgba,0,0);
     out.globalCompositeOperation='copy';out.imageSmoothingEnabled=false;
-    out.drawImage(screen,0,0,canvas.width,canvas.height);
+    out.drawImage(screen,geometry.x,geometry.y,geometry.width,geometry.height);
     out.globalCompositeOperation='destination-in';out.drawImage(mask,0,0);
     out.globalCompositeOperation='source-over';
   }
