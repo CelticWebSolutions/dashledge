@@ -204,6 +204,99 @@ test('screenshots: capture, shrink, rename, replace the old one, and pause after
   assert.ok(removed.includes('/feed/shots/' + WIN + '-2.jpg'));
 });
 
+const png = await import('../widgets/packages/parallels/collector/png.mjs');
+const {deflateSync, crc32} = await import('node:zlib');
+
+// A PNG of `width`×`height` whose pixels come from paint(x, y) → [r, g, b], each row
+// written with `filters[y % filters.length]` so every PNG filter type gets decoded.
+function makePng(width, height, paint, {channels = 3, filters = [0], color = channels === 4 ? 6 : 2} = {}) {
+  const rows = [];
+  let previous = Buffer.alloc(width * channels);
+  for (let y = 0; y < height; y++) {
+    const line = Buffer.alloc(width * channels);
+    for (let x = 0; x < width; x++) {
+      const [r, g, b] = paint(x, y);
+      line.set(channels === 4 ? [r, g, b, 255] : [r, g, b], x * channels);
+    }
+    const filter = filters[y % filters.length], out = Buffer.alloc(line.length);
+    for (let i = 0; i < line.length; i++) {
+      const left = i >= channels ? line[i - channels] : 0, up = previous[i], corner = i >= channels ? previous[i - channels] : 0;
+      const p = left + up - corner, pa = Math.abs(p - left), pb = Math.abs(p - up), pc = Math.abs(p - corner);
+      const predict = [0, left, up, (left + up) >> 1, pa <= pb && pa <= pc ? left : pb <= pc ? up : corner][filter];
+      out[i] = (line[i] - predict) & 255;
+    }
+    rows.push(Buffer.from([filter]), out);
+    previous = line;
+  }
+  const chunk = (type, body) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(body.length, 0);
+    head.write(type, 4, 'latin1');
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(Buffer.concat([Buffer.from(type, 'latin1'), body])), 0);
+    return Buffer.concat([head, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr.set([8, color, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]);
+}
+// A pillarboxed guest: black bars left and right of a 40×30 picture at x 20.
+const PILLARBOX = (x, y) => x >= 20 && x < 60 ? [100 + (x % 7) * 20, 60 + y, 200] : [0, 0, 0];
+
+test('png: decodes RGB and RGBA through every filter type', () => {
+  for (const channels of [3, 4]) {
+    const image = png.decodePng(makePng(80, 30, PILLARBOX, {channels, filters: [0, 1, 2, 3, 4]}));
+    assert.deepEqual([image.width, image.height, image.channels], [80, 30, channels]);
+    for (const [x, y] of [[0, 0], [25, 3], [41, 17], [59, 29], [79, 12]])
+      assert.deepEqual([...image.rows[y].subarray(x * channels, x * channels + 3)], PILLARBOX(x, y), `pixel ${x},${y}`);
+  }
+  assert.deepEqual(png.pngSize(makePng(80, 30, PILLARBOX)), {width: 80, height: 30});
+});
+
+test('png: refuses what prlctl capture doesn’t write', () => {
+  assert.equal(png.decodePng(Buffer.from('not a png')), null);
+  assert.equal(png.decodePng(null), null);
+  assert.equal(png.decodePng(makePng(4, 4, () => [9, 9, 9], {color: 0})), null, 'greyscale');
+  const broken = makePng(4, 4, () => [200, 0, 0]);
+  assert.equal(png.decodePng(broken.subarray(0, broken.length - 20)), null, 'cut short');
+  assert.equal(png.pngSize(Buffer.from('nope')), null);
+});
+
+test('png: content bounds find the picture inside black bars, and only when bars are worth a crop', () => {
+  assert.deepEqual(png.contentBounds(makePng(80, 30, PILLARBOX, {filters: [4, 1]})), {x: 20, y: 0, width: 40, height: 30});
+  const letterbox = (x, y) => y >= 10 && y < 40 ? [30, 30, 30] : [0, 0, 0];
+  assert.deepEqual(png.contentBounds(makePng(60, 50, letterbox)), {x: 0, y: 10, width: 60, height: 30});
+  assert.equal(png.contentBounds(makePng(60, 40, () => [120, 80, 40])), null, 'no bars');
+  assert.equal(png.contentBounds(makePng(60, 40, (x) => x < 4 ? [0, 0, 0] : [120, 80, 40])), null, 'a thin dark edge stays');
+  assert.equal(png.contentBounds(makePng(60, 40, () => [0, 0, 0])), null, 'all black (a sleeping display)');
+  assert.equal(png.contentBounds(makePng(60, 40, () => [8, 8, 8])), null, 'near-black counts as black');
+});
+
+test('screenshots: crop black bars before shrinking, and never enlarge', async () => {
+  const calls = [];
+  let capture = makePng(80, 30, PILLARBOX);
+  const s = shots.createShots({directory: '/feed', prlctl: '/p/prlctl', exec: async (bin, args) => { calls.push([bin, ...args]); return ''; },
+    read: async () => capture, remove: async () => {}, move: async () => {}, makeDir: async () => {}});
+  await s.capture(WIN);
+  const full = '/feed/shots/' + WIN + '.png', crop = '/feed/shots/' + WIN + '.crop.png';
+  assert.deepEqual(calls[1], ['/usr/bin/sips', '--cropOffset', '0', '20', '-c', '30', '40', full, '--out', crop]);
+  assert.deepEqual(calls[2].slice(7), ['-Z', '40', crop, '--out', '/feed/shots/' + WIN + '-1.jpg.tmp'], 'the crop, at its own size');
+
+  calls.length = 0;
+  capture = makePng(80, 30, () => [120, 80, 40]);
+  await s.capture(WIN);
+  assert.equal(calls.length, 2, 'no bars, no crop');
+  assert.deepEqual(calls[1].slice(7, 10), ['-Z', '80', full]);
+
+  calls.length = 0;
+  capture = null;
+  await s.capture(WIN);
+  assert.deepEqual(calls[1].slice(7, 10), ['-Z', String(shots.SHOT_WIDTH), full], 'unreadable: shrink to the cap, uncropped');
+});
+
 const actions = await import('../widgets/packages/parallels/collector/actions.mjs');
 
 function actionRig({fail = null} = {}) {
