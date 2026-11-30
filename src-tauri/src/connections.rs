@@ -7,6 +7,14 @@ pub(crate) fn endpoint(raw: &str) -> Result<Url, String> {
         return snmp_endpoint(raw);
     }
     let url = Url::parse(raw).map_err(|_| "Enter a full server URL".to_string())?;
+    // A Lutron bridge: `leap://host[:port]`, nothing more.
+    if url.scheme() == "leap" {
+        let bare = url.username().is_empty() && url.password().is_none() && url.query().is_none() && url.fragment().is_none();
+        if bare && url.host_str().is_some_and(|h| !h.is_empty()) && matches!(url.path(), "" | "/") {
+            return Ok(url);
+        }
+        return Err("Enter the bridge’s address, such as 192.168.1.20.".into());
+    }
     if !matches!(url.scheme(), "http" | "https")
         || !url.username().is_empty()
         || url.password().is_some()
@@ -415,6 +423,9 @@ pub async fn source_read(kind: String, address: String, source_type: Option<Stri
     if kind == "json" {
         return get(&kind, None, &base, &base, "", &key).await;
     }
+    if crate::leap::uses_leap(&kind) {
+        return crate::leap::test(&kind, &base).await;
+    }
     let (info, _) = crate::package_store::lookup(&kind).ok_or("Unknown provider")?;
     // The same base the widget's collector or connector receives.
     let requests = resolve(&kind, &address)?;
@@ -452,7 +463,12 @@ mod tests {
             endpoint("https://localhost:8080/api/v1/").unwrap().path(),
             "/api/v1/"
         );
+        assert_eq!(endpoint("leap://192.168.1.170").unwrap().host_str(), Some("192.168.1.170"));
+        assert_eq!(endpoint("leap://bridge.local:8081").unwrap().port(), Some(8081));
         for invalid in [
+            "leap://u@bridge.local",
+            "leap://bridge.local/zone",
+            "leap://bridge.local?x=1",
             "file:///etc/hosts",
             "https://u:p@localhost",
             "http://localhost/?token=private",

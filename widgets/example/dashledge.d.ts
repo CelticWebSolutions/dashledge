@@ -320,6 +320,33 @@ declare namespace DashledgeConnector {
     };
     /** SNMP reads on the placement's SNMP connections, with the `snmp` permission. OIDs must lie inside the manifest's `snmp.oids`; Dashledge adds the community or SNMPv3 keys. Read-only: there is no set. */
     readonly snmp: Snmp;
+    /** A LEAP session with the placement's i-th connection (default 0), which must use the `lutron-leap` auth. One session per connection; Dashledge owns the TLS socket and the paired certificate. */
+    leap(connection?: number): LeapSession;
+  }
+
+  /** A LEAP message as a Lutron bridge sends it: `{CommuniqueType, Header, Body}`. */
+  interface LeapMessage {
+    CommuniqueType?: string;
+    Header?: {StatusCode?: string; Url?: string; MessageBodyType?: string; ClientTag?: string; [key: string]: unknown};
+    Body?: unknown;
+    [key: string]: unknown;
+  }
+
+  interface LeapSession {
+    /** Resolves once the session is open; rejects if it can't open. */
+    readonly ready: Promise<void>;
+    /** Sends a `ReadRequest`, `CreateRequest`, `UpdateRequest`, `DeleteRequest`, `SubscribeRequest`, `UnsubscribeRequest` or `ExecuteRequest` and resolves with the bridge's reply (10 s at most, 32 waiting). */
+    request(type: string, url: string, body?: unknown): Promise<LeapMessage>;
+    /** Subscribes to `url`. `handler` gets each later message on the subscription. Resolves with the first reply plus its `tag` (up to 512 per session). */
+    subscribe(url: string, handler: (message: LeapMessage) => void, body?: unknown): Promise<LeapMessage & {tag: string}>;
+    /** Stops a subscription's events. */
+    unsubscribe(tag: string): void;
+    /** Closes the session. */
+    close(): void;
+    onopen: ((event: {type: 'open'}) => void) | null;
+    /** Messages the bridge sends on no subscription, such as unsolicited zone status. */
+    onevent: ((message: LeapMessage) => void) | null;
+    onclose: ((event: {type: 'close'; reason: string}) => void) | null;
   }
 
   type SnmpType = 'integer' | 'string' | 'null' | 'oid' | 'ipaddress' | 'counter32' | 'gauge32' | 'timeticks' | 'opaque' | 'counter64' | 'noSuchObject' | 'noSuchInstance' | 'endOfMibView';

@@ -74,6 +74,7 @@ Every view runs isolated. It can't reach the network, other widgets, Dashledge's
   | `"basic"` | `Authorization: Basic` with the saved username and key | NZBGet |
   | `"emby-token"`, `"pve-token"` | `X-Emby-Token`, `Authorization: PVEAPIToken=` | Emby, Proxmox |
   | `{"login": …}` | signs in with the saved username and key, then sends the session | qBittorrent, Frigate (port 8971), Dispatcharr |
+  | `"lutron-leap"` | pairs with a Lutron bridge and keeps the certificate it signs; the connector talks LEAP with `dashledge.leap()` | Lutron Caseta, RA3 |
   | `"none"` | nothing | |
 
   A sign-in form names its route, body and fields, and where the session comes back:
@@ -284,6 +285,7 @@ dashledge.connections;              // every connection the placement holds; con
 const r = await fetch(url, {method, headers, body, timeout, connection});
                                      // r.ok, r.status, r.headers.get(), await r.json(), r.text(), r.arrayBuffer()
 const socket = new WebSocket('wss://…'); // onopen, onmessage, onclose, onerror, send(), close()
+const bridge = dashledge.leap(i);    // a LEAP session with a Lutron bridge ("lutron-leap" auth only)
 dashledge.onCommand(name, handler); // answer Dashledge.command(name, args) from the view
 setTimeout(fn, ms); setInterval(fn, ms); clearTimeout(id); clearInterval(id); queueMicrotask(fn);
 dashledge.storage.get(key); dashledge.storage.set(key, value); // persists across restarts
@@ -295,6 +297,22 @@ console.log(...);                    // also info, warn, error and debug; shown 
 - **`connection.address`** is the resolved address, the same one Test uses. It ends in `/` (just the origin when the manifest sets `"address": "origin"`), so append relative paths: `address + 'api/status'`.
 - **`fetch`** takes `GET`, `HEAD`, `POST`, `PUT`, `PATCH` and `DELETE`. `body` is a string, an `ArrayBuffer` or a typed array, up to 1 MiB. Requests time out after 15 seconds, and `timeout` asks for up to 600. `connection` picks a connection by index; otherwise Dashledge uses the one whose address the URL falls under.
 - **`WebSocket`** messages arrive as strings or `ArrayBuffer`s, and `send()` takes either. A connector keeps up to 8 sockets open.
+- **`dashledge.leap(i = 0)`** opens a LEAP session with the placement's i-th connection, which must use `"lutron-leap"` auth. The user pairs the bridge from the connection form (**Pair with bridge**, then the button on the back of the bridge); Dashledge keeps the key and certificate, and the connector never sees them. One session per connection.
+
+  ```js
+  const bridge = dashledge.leap();
+  bridge.onopen = () => {};          // the session is up; requests made earlier wait for it
+  bridge.onclose = ({reason}) => {};  // the bridge went away or the session closed: open a new one later
+  bridge.onevent = message => {};    // a message with no tag, such as a status the bridge pushes
+  const ping = await bridge.request('ReadRequest', '/server/1/status/ping');
+  const devices = (await bridge.request('ReadRequest', '/device')).Body.Devices;
+  await bridge.request('CreateRequest', '/zone/5/commandprocessor', {Command: {CommandType: 'GoToLevel', Parameter: [{Type: 'Level', Value: 75}]}});
+  const first = await bridge.subscribe('/zone/status', message => {}); // later messages on its tag
+  bridge.unsubscribe(first.tag);
+  bridge.close();
+  ```
+
+  A request resolves with the bridge's whole message (`CommuniqueType`, `Header` without `ClientTag`, `Body`). Types are `ReadRequest`, `CreateRequest`, `UpdateRequest`, `DeleteRequest`, `SubscribeRequest`, `UnsubscribeRequest` and `ExecuteRequest`; URLs are paths of up to 256 characters; bodies are objects of up to 64 KiB. At most 32 requests wait at once, each for 10 seconds, and a session holds 512 subscriptions. A bridge message over 1 MiB ends the session. Check `Header.StatusCode` (for example `200 OK`) yourself: an error status still resolves.
 - **Requests can't set** `Authorization`, `Cookie`, `Host`, `X-Emby-Token`, `Proxy-Authorization`, `Content-Length`, `Accept-Encoding`, `TE`, `Connection`, `Keep-Alive`, `Transfer-Encoding`, `Upgrade` or the header your `auth` uses, and requests to a connection can't set `Range` or `If-Range`. Dashledge drops them. It adds the connection's credential or session itself, to requests for that connection only. Set `Content-Type`, `Accept` and other headers as you need.
 - **Redirects aren't followed. Responses are limited to 8 MiB.**
 - **`dashledge.snmp`** reads SNMP devices, for a widget with `"protocol": "snmp"` sources, the `snmp` permission and `snmp.oids` (see [widgets/README.md](../README.md#connecting-to-real-servers)). Every call resolves with a list of `{oid, type, value}` (plus `hex` for octet strings) and rejects with an `Error` in plain words:

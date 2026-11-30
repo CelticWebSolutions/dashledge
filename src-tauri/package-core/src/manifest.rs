@@ -244,6 +244,8 @@ pub struct View {
 /// SNMP connections use `"snmp-community"` (SNMP v2c, the key is the community) or
 /// `"snmp-usm"` (SNMPv3: the username is the security name, the key the authentication
 /// passphrase; the level, protocols and privacy passphrase are saved beside them).
+/// `"lutron-leap"` pairs with a Lutron bridge: Dashledge keeps the client certificate the
+/// bridge signs and opens LEAP sessions for the connector (`dashledge.leap`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Auth {
     Bearer,
@@ -256,12 +258,18 @@ pub enum Auth {
     Login(Login),
     SnmpCommunity,
     SnmpUsm,
+    LutronLeap,
 }
 
 impl Auth {
     /// Whether this auth belongs to an SNMP connection rather than an HTTP one.
     pub fn is_snmp(&self) -> bool {
         matches!(self, Auth::SnmpCommunity | Auth::SnmpUsm)
+    }
+
+    /// A connection reached over LEAP rather than HTTP.
+    pub fn is_leap(&self) -> bool {
+        matches!(self, Auth::LutronLeap)
     }
 }
 
@@ -374,6 +382,7 @@ impl Serialize for Auth {
             Auth::Header { name, format } => AuthForm::Header(HeaderAuth { header: name.clone(), format: format.clone() }),
             Auth::Query { name } => AuthForm::Query(QueryAuth { query: name.clone() }),
             Auth::Login(login) => AuthForm::Login(LoginAuth { login: login.clone() }),
+            Auth::LutronLeap => named("lutron-leap"),
         }
         .serialize(serializer)
     }
@@ -383,7 +392,7 @@ impl<'de> Deserialize<'de> for Auth {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         use serde::de::Error;
         let form = AuthForm::deserialize(deserializer)
-            .map_err(|_| D::Error::custom("auth must be bearer, emby-token, pve-token, basic, none, snmp-community, snmp-usm, {\"header\": …}, {\"query\": …} or {\"login\": …}"))?;
+            .map_err(|_| D::Error::custom("auth must be bearer, emby-token, pve-token, basic, none, snmp-community, snmp-usm, lutron-leap, {\"header\": …}, {\"query\": …} or {\"login\": …}"))?;
         Ok(match form {
             AuthForm::Named(name) => match name.as_str() {
                 "bearer" => Auth::Bearer,
@@ -393,6 +402,7 @@ impl<'de> Deserialize<'de> for Auth {
                 "none" => Auth::None,
                 "snmp-community" => Auth::SnmpCommunity,
                 "snmp-usm" => Auth::SnmpUsm,
+                "lutron-leap" => Auth::LutronLeap,
                 other => return Err(D::Error::custom(format!("unknown auth “{other}”"))),
             },
             AuthForm::Header(h) => Auth::Header { name: h.header, format: h.format },
@@ -400,6 +410,38 @@ impl<'de> Deserialize<'de> for Auth {
             AuthForm::Login(l) => Auth::Login(l.login),
         })
     }
+}
+
+/// A LEAP connection has no HTTP origin, so only its connector reaches it: no declarative
+/// polls, actions, Test routes, images, media or streams. Every connection type uses it,
+/// or none does, because the address form differs.
+fn check_leap(manifest: &Manifest) -> Result<(), String> {
+    let Some(sources) = &manifest.sources else { return Ok(()) };
+    let auths: Vec<&Auth> = std::iter::once(&sources.auth).chain(sources.types.iter().filter_map(|t| t.auth.as_ref())).collect();
+    let leap = auths.iter().filter(|a| a.is_leap()).count();
+    if leap == 0 {
+        return Ok(());
+    }
+    if leap != auths.len() {
+        return fail("lutron-leap auth applies to every connection type or none.");
+    }
+    if manifest.connector.is_none() {
+        return fail("lutron-leap auth needs a connector, which opens the LEAP session.");
+    }
+    if !sources.test.is_empty() || sources.types.iter().any(|t| !t.test.is_empty()) {
+        return fail("A lutron-leap connection’s Test pings the bridge, so it takes no Test routes.");
+    }
+    let http = [
+        (!manifest.data.is_empty(), "data"),
+        (!manifest.actions.is_empty(), "actions"),
+        (!manifest.images.is_empty(), "images"),
+        (!manifest.media.is_empty(), "media"),
+        (!manifest.streams.is_empty(), "streams"),
+    ];
+    if let Some((_, what)) = http.iter().find(|(used, _)| *used) {
+        return fail(format!("A lutron-leap connection has no HTTP routes, so it can’t declare {what}. Use the connector."));
+    }
+    Ok(())
 }
 
 /// A full `http(s)://host[:port]/path` pattern split into its origin and path.
@@ -1102,6 +1144,7 @@ pub fn validate(raw: &Value, origin: Origin) -> Result<Manifest, String> {
         }
     }
 
+    check_leap(&manifest)?;
     let needs_connection = !manifest.data.is_empty() || !manifest.actions.is_empty();
     if needs_connection && manifest.sources.as_ref().is_none_or(|s| s.max == 0) {
         return fail("Data and actions need a connection: declare sources.");
@@ -1487,6 +1530,42 @@ mod tests {
         assert_eq!(validate(&declarative, Origin::Installed).unwrap().tier(), Tier::Declarative);
         let view_only = json!({"apiVersion": 2, "id": "plugin.clock", "title": "Clock", "icon": "i.svg", "view": {"entry": "index.html"}});
         assert_eq!(validate(&view_only, Origin::Installed).unwrap().tier(), Tier::View);
+    }
+
+    #[test]
+    fn lutron_leap_needs_a_connector_and_refuses_http_routes() {
+        let leap = |extra: Value| {
+            let mut raw = json!({
+                "apiVersion": 2, "id": "plugin.lights", "title": "Lights", "icon": "icon.png", "view": {"entry": "index.html"},
+                "connector": {"entry": "connector.js", "commands": ["setLevel"]}, "sources": {"min": 1, "max": 1, "auth": "lutron-leap"}
+            });
+            for (k, v) in extra.as_object().unwrap() {
+                if v.is_null() { raw.as_object_mut().unwrap().remove(k); } else { raw[k] = v.clone(); }
+            }
+            validate(&raw, Origin::Installed)
+        };
+        let m = leap(json!({})).unwrap();
+        assert_eq!(m.sources.as_ref().unwrap().auth, Auth::LutronLeap);
+        assert_eq!(serde_json::to_value(&Auth::LutronLeap).unwrap(), json!("lutron-leap"));
+        assert!(leap(json!({"connector": null})).unwrap_err().contains("needs a connector"));
+        assert!(leap(json!({"sources": {"min": 1, "max": 1, "auth": "lutron-leap", "test": ["ping"]}})).unwrap_err().contains("Test"));
+        assert!(leap(json!({"sources": {"min": 1, "max": 1, "auth": "lutron-leap",
+            "types": [{"id": "ra3", "label": "RA3", "test": ["ping"]}]}})).unwrap_err().contains("Test"));
+        assert!(leap(json!({"sources": {"min": 1, "max": 1, "auth": "lutron-leap",
+            "types": [{"id": "hue", "label": "Hue", "auth": "bearer"}]}})).unwrap_err().contains("every connection type"));
+        for (field, value) in [
+            ("data", json!([{"id": "s", "path": "status", "every": 10}])),
+            ("actions", json!([{"id": "on", "method": "POST", "path": "on"}])),
+            ("images", json!(["art/*.png"])),
+            ("media", json!(["clips/*.mp4"])),
+            ("streams", json!([{"id": "live", "path": "ws"}])),
+        ] {
+            let mut extra = json!({field: value});
+            let permission = match field { "images" => Some("images"), "media" => Some("media"), "streams" => Some("stream"), _ => None };
+            if let Some(p) = permission { extra["permissions"] = json!([p]); }
+            let error = leap(extra).unwrap_err();
+            assert!(error.contains("lutron-leap") && error.contains(field), "{field}: {error}");
+        }
     }
 
     #[test]
