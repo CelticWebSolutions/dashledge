@@ -31,6 +31,24 @@ export function widgetIcon(config,kind){
   return widgetInfo(config,kind)?.icon||(config.plugins.some(p=>p.id===kind)?'/widget-icon/'+encodeURIComponent(kind):'');
 }
 
+// The icons of a page's widgets, once each in layout order, for the card's label row.
+// A compact card hides the layout map, so these name what is on the page.
+export function pageIcons(config,page,max=3){
+  const icons=[];
+  for(const kind of new Set(page.slots.map(s=>s.kind)))
+    if(kind!=='empty'){const icon=widgetIcon(config,kind);if(icon&&!icons.includes(icon))icons.push(icon)}
+  return {icons:icons.slice(0,max),more:Math.max(0,icons.length-max)};
+}
+
+function iconRow(config,page){
+  const {icons,more}=pageIcons(config,page);
+  if(!icons.length)return null;
+  const row=el('span','page-card-icons');row.setAttribute('aria-hidden','true');
+  for(const src of icons){const img=el('img');img.src=src;img.alt='';img.decoding='async';row.append(img)}
+  if(more)row.append(el('span','page-card-more','+'+more));
+  return row;
+}
+
 // A schematic of the page: each section at its place, with its widget's icon.
 function layoutMap(config,page,vertical){
   const map=el('span','page-card-map');
@@ -56,7 +74,9 @@ function card(config,page,index,currentId,vertical,choose,fixes){
   if(page.id===currentId)b.setAttribute('aria-current','page');
   const thumb=el('span','page-card-thumb');thumb.append(layoutMap(config,page,vertical));
   const meta=el('span','page-card-meta');
-  meta.append(el('span','page-card-number',String(index+1)),el('span','page-card-name',page.name));
+  meta.append(el('span','page-card-number',String(index+1)));
+  const icons=iconRow(config,page);if(icons)meta.append(icons);
+  meta.append(el('span','page-card-name',page.name));
   if(needs)meta.append(el('span','page-needs',String(needs)));
   b.append(thumb,meta);
   b.onclick=()=>choose(page);
