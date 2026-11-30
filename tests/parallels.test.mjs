@@ -203,3 +203,82 @@ test('screenshots: capture, shrink, rename, replace the old one, and pause after
   assert.equal(s.shotFor(WIN), null);
   assert.ok(removed.includes('/feed/shots/' + WIN + '-2.jpg'));
 });
+
+const actions = await import('../widgets/packages/parallels/collector/actions.mjs');
+
+function actionRig({fail = null} = {}) {
+  let clock = 0, vms = [
+    {uuid: WIN, name: 'Windows 11', status: 'running'},
+    {uuid: MAC, name: 'Ember CI Mac', status: 'suspended'},
+  ];
+  const runs = [], snaps = {[WIN]: [{id: '33333333-3333-4333-8333-333333333333', name: 'Clean'}], [MAC]: [{id: '44444444-4444-4444-8444-444444444444', name: 'Other'}]};
+  const a = actions.createActions({
+    exec: async (args, options) => { runs.push({args, options}); if (fail) throw Object.assign(new Error('x'), {code: fail}); return ''; },
+    listing: () => vms, snapshots: async uuid => snaps[uuid] || [], now: () => clock,
+  });
+  return {a, runs, set: next => { vms = next; }, tick: ms => { clock += ms; }};
+}
+
+test('power actions map to fixed argv and settle when the VM gets there', async () => {
+  const {a, runs, set, tick} = actionRig();
+  await a.power({vm: WIN, action: 'suspend'});
+  assert.deepEqual(runs.at(-1).args, ['suspend', WIN]);
+  assert.equal(a.stateFor(WIN).pending.label, 'Suspending…');
+  await assert.rejects(a.power({vm: WIN, action: 'pause'}), {message: 'Wait for the current action to finish'});
+  set([{uuid: WIN, name: 'Windows 11', status: 'suspended'}, {uuid: MAC, name: 'Ember CI Mac', status: 'suspended'}]);
+  a.settle([{uuid: WIN, status: 'suspended'}, {uuid: MAC, status: 'suspended'}]);
+  assert.equal(a.stateFor(WIN).pending, null);
+
+  await a.power({vm: MAC, action: 'resume'});
+  assert.deepEqual(runs.at(-1).args, ['resume', MAC]);
+  tick(actions.SETTLE_MS + 1);
+  a.settle([{uuid: WIN, name: 'Windows 11', status: 'suspended'}, {uuid: MAC, name: 'Ember CI Mac', status: 'resuming'}]);
+  assert.deepEqual(a.stateFor(MAC), {pending: null, error: {action: 'resume', message: 'Ember CI Mac didn’t resume in 90 seconds', at: actions.SETTLE_MS + 1}});
+
+  set([{uuid: WIN, name: 'Windows 11', status: 'running'}]);
+  await a.power({vm: WIN, action: 'shutdown'});
+  assert.deepEqual(runs.at(-1).args, ['stop', WIN, '--acpi']);
+  a.settle([{uuid: WIN, status: 'stopped'}]);
+  await a.power({vm: WIN.toUpperCase(), action: 'force-stop'}).catch(() => {});
+  assert.deepEqual(runs.at(-1).args, ['stop', WIN, '--kill'], 'the listing’s own UUID is passed, not the request’s');
+});
+
+test('power and snapshot requests are refused before prlctl runs', async () => {
+  const {a, runs} = actionRig();
+  const refused = [
+    [a.power({vm: WIN, action: 'delete-everything'}), 'Unknown action'],
+    [a.power({vm: WIN, action: '__proto__'}), 'Unknown action'],
+    [a.power({vm: '--kill', action: 'suspend'}), 'Choose a virtual machine'],
+    [a.power({vm: 'Windows 11', action: 'suspend'}), 'Choose a virtual machine'],
+    [a.power({vm: '55555555-5555-4555-8555-555555555555', action: 'suspend'}), 'That virtual machine is gone'],
+    [a.power({vm: MAC, action: 'suspend'}), 'Ember CI Mac can’t suspend while it’s suspended'],
+    [a.power({vm: WIN, action: 'start'}), 'Windows 11 can’t start while it’s running'],
+    [a.snapshot({vm: WIN, action: 'take', name: '--kill'}), 'Name the snapshot in up to 64 characters'],
+    [a.snapshot({vm: WIN, action: 'take', name: 'a\nb'}), 'Name the snapshot in up to 64 characters'],
+    [a.snapshot({vm: WIN, action: 'take', name: 'x'.repeat(65)}), 'Name the snapshot in up to 64 characters'],
+    [a.snapshot({vm: WIN, action: 'switch', id: '--children'}), 'Choose a snapshot'],
+    [a.snapshot({vm: WIN, action: 'delete', id: '44444444-4444-4444-8444-444444444444'}), 'That snapshot is gone'],
+    [a.snapshot({vm: WIN, action: 'rename', id: '33333333-3333-4333-8333-333333333333'}), 'Unknown action'],
+  ];
+  for (const [promise, message] of refused) await assert.rejects(promise, {message});
+  assert.equal(runs.length, 0);
+
+  await a.snapshot({vm: WIN, action: 'take', name: '  Before update  '});
+  assert.deepEqual(runs.at(-1).args, ['snapshot', WIN, '--name', 'Before update']);
+  await a.snapshot({vm: WIN, action: 'switch', id: '{33333333-3333-4333-8333-333333333333}'});
+  assert.deepEqual(runs.at(-1).args, ['snapshot-switch', WIN, '--id', '33333333-3333-4333-8333-333333333333']);
+  await a.snapshot({vm: WIN, action: 'delete', id: '33333333-3333-4333-8333-333333333333'});
+  assert.deepEqual(runs.at(-1).args, ['snapshot-delete', WIN, '--id', '33333333-3333-4333-8333-333333333333']);
+  assert.equal(a.stateFor(WIN).pending, null, 'snapshot actions end with their command');
+});
+
+test('a failed action leaves fixed text for the view', async () => {
+  const {a} = actionRig({fail: 'timeout'});
+  await a.power({vm: WIN, action: 'restart'});
+  assert.deepEqual(a.stateFor(WIN), {pending: null, error: {action: 'restart', message: 'Parallels didn’t answer in time', at: 0}});
+  a.dismiss(WIN);
+  assert.equal(a.stateFor(WIN).error, null);
+  const other = actionRig({fail: 'failed'});
+  await other.a.snapshot({vm: WIN, action: 'take', name: 'x'});
+  assert.equal(other.a.stateFor(WIN).error.message, 'Parallels refused the request');
+});
