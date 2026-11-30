@@ -15,6 +15,7 @@ test('npm run dev serves the UI over tauri://, so widget_host::serve runs', () =
   assert.equal(conf.build.devUrl, undefined, 'a devUrl would move the dev app off tauri://localhost');
 });
 
+// The CLI resolves watch folders from src-tauri/, so the repository's ui/ is ../ui.
 test('npm run dev rebuilds when ui/ changes', () => {
-  assert.match(pkg.scripts.dev, /--additional-watch-folders ui(\s|$)/);
+  assert.match(pkg.scripts.dev, /--additional-watch-folders \.\.\/ui(\s|$)/);
 });
