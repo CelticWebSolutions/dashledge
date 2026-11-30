@@ -13,7 +13,7 @@ scripts/package-mac.sh --prepare-only   # builds <worktree>/dist/Dashledge.app, 
 open dist/Dashledge.app                  # quit any other Dashledge first: only one may own the Edge
 ```
 
-It uses the same layout, connections and vault as the installed app. Load a plugin there with Widget Studio → **Load unpacked package**. `npm run dev` is fine for Settings, the editor and host code that doesn't involve a package frame.
+It uses the same layout, connections and vault as the installed app. The dev build doesn't: it keeps its own layout and connection list (the vault is shared), so pages, placements and connections you set up in `npm run dev` aren't in the prepared app, and the reverse. Load a plugin there with Widget Studio → **Load unpacked package**. `npm run dev` is fine for Settings, the editor and host code that doesn't involve a package frame.
 
 # Pull requests
 
