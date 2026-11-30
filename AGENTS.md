@@ -2,6 +2,19 @@
 
 Install dependencies with `npm ci`. Run the app in development with `npm run dev`. Run `npm test` for the JavaScript and Rust tests before opening a pull request.
 
+## Trying a widget in the real app
+
+**Never test a widget with `npm run dev`.** The dev build never serves package views: `widget_host::serve` isn't called, so every widget frame on the Edge and in the preview stays **white**. That holds for bundled widgets, installed plugins and unpacked folders alike. It looks like a broken widget, but it's the dev build. (Found twice: the Parallels widget and the Caseta plugin, 2026-11-29.)
+
+To see a widget, build the release-style app from your worktree and run that:
+
+```sh
+scripts/package-mac.sh --prepare-only   # builds <worktree>/dist/Dashledge.app, unsigned
+open dist/Dashledge.app                  # quit any other Dashledge first: only one may own the Edge
+```
+
+It uses the same layout, connections and vault as the installed app. Load a plugin there with Widget Studio → **Load unpacked package**. `npm run dev` is fine for Settings, the editor and host code that doesn't involve a package frame.
+
 # Pull requests
 
 Every pull request follows [`CONTRIBUTING.md`](CONTRIBUTING.md) → Pull requests, and the **PR title, summary and type** check (`.github/workflows/pr-check.yml`, rules in `.github/scripts/check-pr.mjs`) enforces it:
