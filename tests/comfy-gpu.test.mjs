@@ -4,23 +4,28 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 
 // Exercise the view's snapshot entry point across successive readings on one card.
-async function mount(){
+async function mount(innerWidth=1920,innerHeight=540){
   function element(tag){
     return {tag,children:[],dataset:{},style:{setProperty(name,value){this[name]=value;}},classes:new Set(),
       classList:{toggle(name,on){if(on)this.owner.classes.add(name);else this.owner.classes.delete(name);}},
       append(...children){this.children.push(...children);},
       get firstChild(){return this.children[0];},
       querySelector(name){return this.children.find(child=>child.tag===name);},
-      replaceChildren(...children){this.children=children;},setAttribute(){}};
+      replaceChildren(...children){this.children=children;},setAttribute(){},querySelectorAll(){return [];}};
   }
   const roots=new Map();
   const document={hidden:true,querySelector(id){if(!roots.has(id))roots.set(id,element(id));return roots.get(id);},
     createElement(tag){const node=element(tag);node.classList.owner=node;return node;},addEventListener(){}};
   const window={addEventListener(){}};
-  const source=await readFile(new URL('../widgets/packages/comfy/view/widget.js',import.meta.url),'utf8');
-  vm.runInNewContext(source,{document,window,setInterval(){}});
+  // A full-size section (1920 × 540 reference px) unless a test asks for another size.
+  document.documentElement=element('html');document.documentElement.classList.owner=document.documentElement;
+  const context={document,window,setInterval(){},clearTimeout(){},innerWidth,innerHeight,
+    getComputedStyle:()=>({getPropertyValue:()=>'1'}),ResizeObserver:class{observe(){}}};
+  vm.createContext(context);
+  for(const file of ['model.js','widget.js'])
+    vm.runInContext(await readFile(new URL('../widgets/packages/comfy/view/'+file,import.meta.url),'utf8'),context);
   const card=roots.get('main').firstChild;
-  return {window,card,roots};
+  return {window,card,roots,root:document.documentElement};
 }
 
 test('GPU activity drives idle workers only while fresh and above five percent', async()=>{
@@ -83,4 +88,23 @@ test('Apple GPUs are labeled and a worker without telemetry says how to add it',
   window.comfySnapshot({at:Date.now(),workers:[{name:'Mac Studio',status:'Idle',queued:0,active:null,
     devices:[{name:'mps',type:'mps'}],gpuLoad:{percent:20,at:Date.now()},gpuSource:'This Mac · ioreg'}]});
   assert.equal(note.hidden,true);
+});
+
+test('a compact section moves the GPU-load ring from the hidden hardware bay to the heading',async()=>{
+  const {window,card,root}=await mount(470,540);
+  assert.equal(root.dataset.layout,'tall');assert.ok(root.classes.has('compact'));
+  window.comfySnapshot({at:Date.now(),workers:[{name:'Worker',status:'Idle',gpuLoad:{percent:40,at:Date.now()},
+    devices:[{name:'NVIDIA Test',type:'cuda'}]}]});
+  const head=card.children[0],gpu=card.children[1].children[1].children[3];
+  assert.equal(head.children.at(-1).className,'gpu-load');assert.equal(head.children.at(-1).firstChild.textContent,'40%');
+  assert.ok(!gpu.firstChild.firstChild.children.some(child=>child.className==='gpu-load'));
+});
+
+test('one saved connection shows one worker card, two show both',async()=>{
+  const {window,roots}=await mount();
+  const main=roots.get('main'),[first,second]=main.children;
+  window.comfySnapshot({at:Date.now(),workers:[{name:'Only',status:'Idle'}]});
+  assert.equal(main.dataset.count,'1');assert.ok(!first.hidden);assert.ok(second.hidden);
+  window.comfySnapshot({at:Date.now(),workers:[{name:'A',status:'Idle'},{name:'B',status:'Idle'}]});
+  assert.equal(main.dataset.count,'2');assert.ok(!first.hidden);assert.ok(!second.hidden);
 });
