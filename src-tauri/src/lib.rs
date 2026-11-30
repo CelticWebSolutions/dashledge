@@ -362,7 +362,7 @@ pub fn run() {
             spotify_queue::spotify_playlists,
             connections::set_secret, connections::set_certificate, connections::certificate_info, connections::set_snmp_usm, connections::snmp_usm_info,
             connections::source_read,
-            leap::pairing::leap_pair, leap::pairing::leap_pair_cancel,
+            leap::pairing::leap_pair, leap::pairing::leap_pair_cancel, leap::pairing::leap_paired, leap::discover::leap_discover,
             connections::widget_source_read,
             open_settings,
             display_info,

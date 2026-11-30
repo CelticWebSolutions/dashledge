@@ -7,6 +7,7 @@
 //! plugin's connector; this module only carries messages and keeps the key in Rust.
 
 mod assets;
+pub(crate) mod discover;
 pub(crate) mod pairing;
 pub(crate) mod tls;
 

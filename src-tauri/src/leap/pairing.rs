@@ -209,6 +209,20 @@ pub async fn leap_pair(window: tauri::WebviewWindow, kind: String, address: Stri
     Ok(json!({"ok": true, "leapVersion": paired.version}))
 }
 
+/// Whether this connection's bridge is already paired: a saved key, certificate and CA.
+/// The form uses it so re-adding a bridge doesn't need its button again.
+#[tauri::command]
+pub fn leap_paired(window: tauri::WebviewWindow, kind: String, address: String) -> Result<bool, String> {
+    if window.label() != "settings" {
+        return Err("Open Settings to pair a bridge.".into());
+    }
+    let base = crate::connections::endpoint(&address)?;
+    if !super::uses_leap(&kind) {
+        return Ok(false);
+    }
+    Ok(super::identity(&kind, &base).is_ok())
+}
+
 /// Ends a pairing that is waiting for the bridge's button.
 #[tauri::command]
 pub fn leap_pair_cancel(kind: String, address: String) -> Result<(), String> {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {leapAddress, leapShown, pairingText} from '../ui/leap-pairing.js';
+import {leapAddress, leapShown, pairingText, bridgeLabel, findText} from '../ui/leap-pairing.js';
 import {permissionSummary} from '../ui/package-manifest.js';
 
 test('a bridge address is saved as leap://host and shown without the scheme', () => {
@@ -26,4 +26,13 @@ test('the install sheet says a widget pairs with a Lutron bridge', () => {
   const updated = permissionSummary({...manifest, added: [{kind: 'auth', value: 'lutron-leap'}]});
   assert.ok(updated.some(line => line.startsWith('New: Pairs with a Lutron bridge')), updated.join('\n'));
   assert.ok(!updated.some(line => line.includes('Changes how it sends')), 'one line for the auth');
+});
+
+test('Find bridge names what it found', () => {
+  assert.equal(bridgeLabel({host: 'lutron-01f32a29.local', label: 'Caseta Smart Bridge'}), 'Caseta Smart Bridge · lutron-01f32a29.local');
+  assert.match(findText([]), /No bridge answered/);
+  assert.match(findText([{}]), /Found your bridge/);
+  assert.equal(findText([{}, {}]), 'Found 2 bridges. Choose yours.');
+  // A found host saves as the bridge's .local name.
+  assert.equal(leapAddress('lutron-01f32a29.local'), 'leap://lutron-01f32a29.local');
 });

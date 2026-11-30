@@ -18,6 +18,10 @@
 	<string>Dashledge measures Spotify or Music audio on this Mac to draw the live spectrum.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect to the dashboard servers you add in Settings.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_lutron._tcp</string>
+	</array>
 	<key>LSUIElement</key>
 	<true/>
 </dict>

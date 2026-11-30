@@ -396,3 +396,7 @@
 .pairing-status[data-state=paired] {color:#9fd8a8}
 .pairing-status[data-state=error] {color:#f2b28d}
 .pairing-field button {min-height:44px}
+.bridge-list {display:flex;flex-wrap:wrap;gap:8px}
+.bridge-list:empty {display:none}
+.bridge-choice {min-height:44px}
+.bridge-choice[aria-pressed=true] {border-color:var(--accent);color:var(--accent)}
