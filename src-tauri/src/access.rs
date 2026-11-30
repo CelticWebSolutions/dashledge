@@ -96,24 +96,28 @@ mod tests {
 
     #[test]
     fn reading_mac_access_never_asks_and_answers_every_item() {
-        // macOS answers the Automation checks through a service that can leave a
-        // process without a window session (a terminal, an agent, a git hook)
-        // waiting forever. Give it a while, then skip instead of hanging the suite.
+        // macOS can leave an Automation check waiting forever (a terminal, an agent,
+        // a git hook, or a stuck app such as Spotify). Each check has a 2 s deadline
+        // in access.m, so the whole answer must come back well within 10 s.
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         std::thread::spawn(move || {
             let _ = tx.send(native());
         });
-        let Ok(answer) = rx.recv_timeout(std::time::Duration::from_secs(15)) else {
-            eprintln!("skipped: macOS didn't answer the Privacy & Security checks within 15 s from this process");
-            return;
-        };
+        let answer = rx
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("Privacy & Security answer within the Automation deadlines");
         let answer = answer.expect("native answer");
         for key in ["photos", "calendars", "reminders"] {
             let state = answer[key].as_str().unwrap_or_default();
             assert!(["allowed", "denied", "notAsked"].contains(&state), "{key}: {state}");
         }
         for app in ["mail", "music", "spotify"] {
-            assert!(answer["automation"][app].is_string(), "{app}");
+            let state = answer["automation"][app].as_str().unwrap_or_default();
+            assert!(["allowed", "denied", "notAsked", "notRunning", "unknown"].contains(&state), "{app}: {state}");
         }
+        // A second read while a check may still be stuck answers just as fast.
+        let start = std::time::Instant::now();
+        native().expect("second native answer");
+        assert!(start.elapsed() < std::time::Duration::from_secs(8));
     }
 }
