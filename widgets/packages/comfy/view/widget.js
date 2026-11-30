@@ -92,7 +92,11 @@
   function draw(){
     const workers=data?.workers||[],stale=data&&Date.now()-data.at>45000;
     document.querySelector('#summary').textContent=!data?'Waiting for capture':stale?'Last reading':workers.filter(w=>w.status==='Rendering'||busyGPU(w)).length+' rendering · '+workers.reduce((n,w)=>n+(w.queued||0),0)+' queued';
+    // One card per saved connection: the collector reports a worker for each, from the start.
+    const shown=Math.max(1,Math.min(cards.length,workers.length));
+    wall.dataset.count=String(shown);
     cards.forEach((c,i)=>{
+      c.item.hidden=i>=shown;
       const w=workers[i]||{},j=w.active;
       const load=stale?null:utilization(w),busy=!stale && busyGPU(w);
       c.load.hidden=load==null;

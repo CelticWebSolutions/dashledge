@@ -99,3 +99,12 @@ test('a compact section moves the GPU-load ring from the hidden hardware bay to 
   assert.equal(head.children.at(-1).className,'gpu-load');assert.equal(head.children.at(-1).firstChild.textContent,'40%');
   assert.ok(!gpu.firstChild.firstChild.children.some(child=>child.className==='gpu-load'));
 });
+
+test('one saved connection shows one worker card, two show both',async()=>{
+  const {window,roots}=await mount();
+  const main=roots.get('main'),[first,second]=main.children;
+  window.comfySnapshot({at:Date.now(),workers:[{name:'Only',status:'Idle'}]});
+  assert.equal(main.dataset.count,'1');assert.ok(!first.hidden);assert.ok(second.hidden);
+  window.comfySnapshot({at:Date.now(),workers:[{name:'A',status:'Idle'},{name:'B',status:'Idle'}]});
+  assert.equal(main.dataset.count,'2');assert.ok(!first.hidden);assert.ok(!second.hidden);
+});

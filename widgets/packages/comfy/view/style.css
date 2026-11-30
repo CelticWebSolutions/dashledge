@@ -118,11 +118,11 @@ meter::-webkit-meter-optimum-value { background:#ad96ef }
 [data-layout=tall] .readings { order:-1 }
 :root[data-layout=tall] .preview { display:flex;padding:.45em .6em }
 [data-layout=tall] .queue { margin-top:.2em }
-/* Columns are narrow: the name gets its own line, its state and GPU load the next. */
-[data-layout=tall] .heading { flex-wrap:wrap;row-gap:.15em }
-[data-layout=tall] h2 { flex-basis:100% }
-[data-layout=tall] .badge { margin-left:0 }
-[data-layout=tall] .heading .gpu-load { margin-left:auto }
+/* Two workers make narrow columns: the name gets its own line, its state and GPU load the next. */
+[data-layout=tall] main[data-count="2"] .heading { flex-wrap:wrap;row-gap:.15em }
+[data-layout=tall] main[data-count="2"] h2 { flex-basis:100% }
+[data-layout=tall] main[data-count="2"] .badge { margin-left:0 }
+[data-layout=tall] main[data-count="2"] .heading .gpu-load { margin-left:auto }
 /* Strip (Six, Featured side): side by side, one line for the node, no hint. */
 :root[data-layout=strip] { font-size:clamp(calc(14px*var(--px-scale,1)),min(2.7vw,6.2vh),calc(20px*var(--px-scale,1))) }
 [data-layout=strip] body { padding:2vh 1.2vw;gap:1.5vh }
@@ -141,3 +141,5 @@ meter::-webkit-meter-optimum-value { background:#ad96ef }
 [data-layout=tiny] .readings strong { font-size:1em;-webkit-line-clamp:1 }
 [data-layout=tiny] article { border-radius:.45em }
 @media(min-aspect-ratio:3/1) { [data-layout=tiny] main { grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1fr) } }
+/* One ComfyUI server: its card takes the whole section in every layout. */
+:root main[data-count="1"] { grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) }
