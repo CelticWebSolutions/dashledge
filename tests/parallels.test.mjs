@@ -379,3 +379,14 @@ test('the collector stops its children when it exits and only starts when run di
     assert.doesNotMatch(text, /\bexec\(\s*['"`]|execSync|spawnSync|shell:\s*true/, file + ' starts processes from argument lists only');
   }
 });
+
+test('the manifest: native view, no page of its own, touch-gated power and snapshot commands', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../widgets/packages/parallels/widget.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.view.viewport, 'native');
+  assert.equal(manifest.page, false, 'a fresh layout gets no Parallels page for people without Parallels');
+  assert.deepEqual(manifest.collector.outputs, ['snapshot.js', 'shots/*.jpg']);
+  assert.deepEqual(manifest.collector.commands, ['power', 'snapshot', 'refresh']);
+  assert.deepEqual(manifest.collector.touchCommands, ['power', 'snapshot']);
+  assert.equal(manifest.sources, undefined, 'it reads this Mac, with no connection');
+  assert.deepEqual(manifest.settings.map(s => [s.id, s.type, s.dynamic ?? false]), [['vms', 'multi', true], ['screenshots', 'toggle', false]]);
+});
