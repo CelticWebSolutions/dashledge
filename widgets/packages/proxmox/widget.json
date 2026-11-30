@@ -3,7 +3,7 @@
   "id": "proxmox",
   "title": "Proxmox",
   "description": "Cluster health, virtual machines and GPU telemetry.",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "category": "Servers & storage",
   "icon": "view/icon.svg",
   "view": {
