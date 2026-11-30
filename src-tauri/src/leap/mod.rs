@@ -6,6 +6,8 @@
 //! THIRD_PARTY_NOTICES.md. The device model (rooms, zones, buttons) stays in the Caseta
 //! plugin's connector; this module only carries messages and keeps the key in Rust.
 
+mod assets;
+pub(crate) mod pairing;
 pub(crate) mod tls;
 
 use std::collections::{HashMap, HashSet};
@@ -104,12 +106,15 @@ pub(crate) async fn connect(host: &str, port: u16, config: Arc<rustls::ClientCon
     }
 }
 
+/// The handshake failed because the bridge's certificate isn't from the pinned CA.
+pub(crate) const WRONG_CA: &str = "The bridge’s certificate isn’t from the CA it was paired with.";
+
 /// Fixed text for a failed handshake: a certificate the pinned CA didn't sign, or a
 /// pairing the bridge no longer accepts.
 fn handshake_error(error: &std::io::Error) -> String {
     let tls = error.get_ref().and_then(|e| e.downcast_ref::<rustls::Error>());
     match tls {
-        Some(rustls::Error::InvalidCertificate(_)) => "The bridge’s certificate isn’t from the CA it was paired with.".into(),
+        Some(rustls::Error::InvalidCertificate(_)) => WRONG_CA.into(),
         Some(rustls::Error::AlertReceived(_)) => "The bridge refused this pairing. Pair again.".into(),
         _ => "The secure connection to the bridge failed.".into(),
     }
@@ -311,6 +316,46 @@ impl Drop for Session {
     }
 }
 
+/// Whether a widget's connections pair with a Lutron bridge.
+pub(crate) fn uses_leap(kind: &str) -> bool {
+    crate::package_store::lookup(kind).and_then(|(info, _)| info.manifest.sources).is_some_and(|s| s.auth.is_leap())
+}
+
+/// The host and LEAP port of a `leap://host[:port]` address.
+pub(crate) fn host_port(base: &reqwest::Url) -> Result<(String, u16), String> {
+    if base.scheme() != "leap" {
+        return Err("Enter the bridge’s address, such as 192.168.1.20.".into());
+    }
+    let host = base.host_str().ok_or("Enter the bridge’s address, such as 192.168.1.20.")?;
+    Ok((host.to_string(), base.port().unwrap_or(PORT)))
+}
+
+/// Saves a paired identity in the vault: the key and certificate as the connection's
+/// key, the bridge's CA as its certificate.
+pub(crate) fn save(kind: &str, base: &reqwest::Url, identity: &Identity) -> Result<(), String> {
+    let key = json!({"key": identity.key, "cert": identity.cert}).to_string();
+    crate::vault::set(kind, base, key)?;
+    crate::vault::set_ca(kind, base, Some(identity.ca.clone()))
+}
+
+/// The identity pairing saved for a connection.
+pub(crate) fn identity(kind: &str, base: &reqwest::Url) -> Result<Identity, String> {
+    let saved = crate::vault::get(kind, base)?;
+    let not_paired = "Pair with the bridge first.";
+    let key: Value = serde_json::from_str(saved.key.as_deref().ok_or(not_paired)?).map_err(|_| not_paired)?;
+    match (key["key"].as_str(), key["cert"].as_str(), saved.ca) {
+        (Some(k), Some(c), Some(ca)) => Ok(Identity { key: k.into(), cert: c.into(), ca }),
+        _ => Err(not_paired.into()),
+    }
+}
+
+/// Test for a LEAP connection: ping the bridge with the saved identity.
+pub(crate) async fn test(kind: &str, base: &reqwest::Url) -> Result<Value, String> {
+    let (host, port) = host_port(base)?;
+    let version = pairing::ping(&host, port, &identity(kind, base)?).await?;
+    Ok(json!({"ok": true, "routes": 1, "leapVersion": version}))
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -318,8 +363,10 @@ pub(crate) mod tests {
 
     /// A CA, a bridge certificate it signed for a name that isn't the test address, and
     /// a client identity it signed.
+    #[derive(Clone)]
     pub(crate) struct Pki {
         pub ca: String,
+        pub ca_key: String,
         pub server_cert: String,
         pub server_key: String,
         pub client: Identity,
@@ -337,6 +384,7 @@ pub(crate) mod tests {
         let client = CertificateParams::new(vec!["dashledge".to_string()]).unwrap().signed_by(&client_key, &ca, &ca_key).unwrap();
         Pki {
             ca: ca.pem(),
+            ca_key: ca_key.serialize_pem(),
             server_cert: server.pem(),
             server_key: server_key.serialize_pem(),
             client: Identity { key: client_key.serialize_pem(), cert: client.pem(), ca: ca.pem() },
@@ -365,20 +413,24 @@ pub(crate) mod tests {
         let (push, mut pushed) = tokio::sync::mpsc::unbounded_channel::<String>(); // rules-allow: unbounded-queue test server only
         tauri::async_runtime::spawn(async move {
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-            let Ok((tcp, _)) = listener.accept().await else { return };
-            let Ok(stream) = tokio_rustls::TlsAcceptor::from(Arc::new(config)).accept(tcp).await else { return };
-            let (read, mut write) = tokio::io::split(stream);
-            let mut read = BufReader::new(read);
+            let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+            // One connection at a time; a refused handshake waits for the next.
             loop {
-                tokio::select! {
-                    line = read_line(&mut read, 1 << 22) => {
-                        let Ok(Some(line)) = line else { return };
-                        for out in answer(serde_json::from_slice(&line).unwrap()) {
-                            if write.write_all(format!("{out}\r\n").as_bytes()).await.is_err() { return }
+                let Ok((tcp, _)) = listener.accept().await else { return };
+                let Ok(stream) = acceptor.accept(tcp).await else { continue };
+                let (read, mut write) = tokio::io::split(stream);
+                let mut read = BufReader::new(read);
+                loop {
+                    tokio::select! {
+                        line = read_line(&mut read, 1 << 22) => {
+                            let Ok(Some(line)) = line else { break };
+                            for out in answer(serde_json::from_slice(&line).unwrap()) {
+                                if write.write_all(format!("{out}\r\n").as_bytes()).await.is_err() { break }
+                            }
                         }
-                    }
-                    Some(out) = pushed.recv() => {
-                        if write.write_all(format!("{out}\r\n").as_bytes()).await.is_err() { return }
+                        Some(out) = pushed.recv() => {
+                            if write.write_all(format!("{out}\r\n").as_bytes()).await.is_err() { break }
+                        }
                     }
                 }
             }
