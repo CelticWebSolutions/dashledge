@@ -88,6 +88,7 @@ Each screenshot is one page at the EDGE’s native 2560 × 720. Open [dashledge.
 | **Mac** | Apple silicon (M1 or later): MacBook Air and Pro, Mac mini, Mac Studio, iMac, Mac Pro. The release is an Apple silicon build. |
 | **Display** | CORSAIR XENEON EDGE, 14.5″, 2560 × 720 at 60 Hz, in landscape. Portrait runs, but widgets are designed for the wide panel. |
 | **Connection** | One USB-C cable with DisplayPort Alt Mode for picture and touch, or HDMI for picture plus USB-C for touch. |
+| **Another touch monitor?** | A USB-C or HDMI touch monitor whose touch panel connects over USB as a standard HID touchscreen can stand in for the EDGE. See [Use another touch monitor](#use-another-touch-monitor). |
 | **No EDGE?** | **Show Window Preview** runs the same dashboard in a resizable window on any screen. |
 
 ## Get started
@@ -115,6 +116,18 @@ shasum -a 256 -c Dashledge-v<version>-macOS-arm64.zip.sha256
 In **Settings → Display & touch**, turn **Show on the Edge** on. If Dashledge picks another screen, choose the EDGE under **Display**. Turn on direct touch and grant **Input Monitoring** when macOS asks: that’s how Dashledge hears the touch panel. **Test touch** shows a circle on the EDGE and reports where your tap landed. Turn **Show on the Edge** off to release the panel. The window preview keeps working either way.
 
 If the macOS Dock keeps jumping onto the EDGE, turn on **Keep the Dock off the Edge** in the **Dock** panel of the same tab. It holds the pointer a few points short of the EDGE’s Dock-side edge, so the Dock stays on your main display. It needs Accessibility (Device Control and Data Access on macOS 27), and it only works when part of your main display’s Dock-side edge has no display beyond it. The panel explains your arrangement and how to fix it.
+
+#### Use another touch monitor
+
+Dashledge can drive a touch monitor other than the EDGE, such as a portable USB-C panel, if its touch panel connects to your Mac over USB as a standard HID touchscreen.
+
+1. Connect it like the EDGE: one USB-C cable with DisplayPort Alt Mode, or HDMI for the picture plus USB for touch.
+2. In **Settings → Display & touch**, choose its screen under **Show on the Edge → Display**.
+3. Under **Touch → Touchscreen**, choose its panel. The list shows each connected touchscreen by name and USB ID. Then turn on direct touch and use **Test touch** to check where taps land.
+
+**Automatic** means the EDGE’s own panel only. Dashledge never takes over another touchscreen unless you choose it, because taking a panel over takes it away from macOS. Changing the choice releases the old panel and takes the new one without a restart.
+
+Pages are laid out for the EDGE’s wide 32:9 shape. On a display with another shape they show smaller, with empty bands, while full-screen widgets fill the display.
 
 ### 4. Build a page
 
@@ -248,7 +261,7 @@ Click the menu-bar icon to open Settings.
 | Connections | Saved connections grouped by server, shared accounts such as Slack, and macOS permissions. |
 | Marketplace | Reviewed plugins to install, and updates that need your approval. |
 | **This Mac** | |
-| Display & touch | Which screen is the EDGE, **Show on the Edge**, direct touch, **Test touch**, **Keep the Dock off the Edge** and **Show Window Preview**. |
+| Display & touch | Which screen is the EDGE, **Show on the Edge**, which touchscreen to take over, direct touch, **Test touch**, **Keep the Dock off the Edge** and **Show Window Preview**. |
 | Appearance | Dashledge’s highlight and text colors, from swatches or your own. |
 | Voice | Spoken reminders and widget speech with Kokoro, a natural voice that runs entirely on this Mac. Download the voices, pick one, set the volume and quiet hours. Nothing is spoken until you install the voices, and nothing said is sent anywhere. |
 | **Dashledge** | |
@@ -311,6 +324,9 @@ Macs with Apple silicon (M1 or later).
 
 **Do I need a XENEON EDGE to try it?**
 No. **Show Window Preview** runs the dashboard in a resizable window, and [dashledge.com](https://dashledge.com) runs a live demo in your browser.
+
+**Does Dashledge work with other touch monitors?**
+Yes, with a touch monitor whose touch panel connects over USB as a standard HID touchscreen. Choose its screen and its panel in **Settings → Display & touch**. Pages are designed for the EDGE’s 32:9 shape, so on another shape they show smaller, with empty bands. See [Use another touch monitor](#use-another-touch-monitor).
 
 **Can the EDGE stand vertically?**
 Portrait runs, but widgets are designed for the wide landscape panel.
