@@ -285,10 +285,9 @@
     const restoring=wall.hidden;
     selected=undefined;expanded.hidden=true;wall.hidden=false;
     clearTimeout(detailTimer);
-    wall.classList.toggle('carousel',playing.length>3);
     const focusId=document.activeElement?.dataset.id;
     wall.classList.toggle('idle',!playing.length);
-    wall.style.setProperty('--sessions',Math.max(1,playing.length));
+    measure(playing.length);
     if(playing.length){
       const old=new Map([...wall.querySelectorAll('.card')].map(card=>[card.dataset.id,card]));
       for(const node of [...wall.children])if(!node.classList.contains('card'))node.remove();
@@ -311,6 +310,26 @@
     syncAdvance();
     if(focusId)[...wall.children].find(c=>c.dataset.id===focusId)?.querySelector('.poster-hit')?.focus({preventScroll:true});
   }
+  // The SDK sets --px-scale; the composition follows the frame's reference-canvas size
+  // and how many cards are playing.
+  const root=document.documentElement, M=globalThis.embyModel;
+  let shown=0, layout;
+  function measure(count=shown){
+    shown=count;
+    const scale=Number.parseFloat(getComputedStyle(root).getPropertyValue('--px-scale'))||1;
+    const next=M.layoutFor(innerWidth/scale,innerHeight/scale,count);
+    if(layout && next.mode===layout.mode && next.columns===layout.columns && next.carousel===layout.carousel)return false;
+    layout=next;
+    root.dataset.layout=next.mode;
+    wall.style.setProperty('--sessions',next.columns);
+    wall.classList.toggle('carousel',next.carousel);
+    return true;
+  }
+  let resizeTimer;
+  new ResizeObserver(()=>{
+    clearTimeout(resizeTimer);
+    resizeTimer=setTimeout(()=>{if(measure()){targetLeft=undefined;syncAdvance();}},60);
+  }).observe(root);
   window.serverSnapshot=s=>{if(s?.kind==='emby'){sample=s;draw();}};
   window.Dashledge?.subscribe(()=>{if(sample)draw(true)});
   function refresh(){
