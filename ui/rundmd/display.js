@@ -93,10 +93,16 @@ export function prepareMessage(value,p){
 }
 // Stern 520-5052-15 uses 20 mm, 8-by-8 LED modules (112-0073-00).
 const pitchMm=2.5, dotMm=1.9;
-// One square pitch keeps the real panel's 4:1 shape in any section; the rest of the tile is bezel.
+// The matrix fills any section near the panel's 4:1 shape, such as the full-screen Edge (about
+// 3.6:1), by letting its dot pitch stretch up to maxStretch on one axis. Shapes further off keep
+// that limit and center the matrix, leaving the rest of the tile as bezel.
+export const maxStretch=1.25;
 export function matrixGeometry(width,height){
-  const pitch=Math.min(width/128,height/32),w=128*pitch,h=32*pitch;
-  return {pitch,x:(width-w)/2,y:(height-h)/2,width:w,height:h,radius:pitch*dotMm/(2*pitchMm)};
+  let pitchX=width/128,pitchY=height/32;
+  if(pitchX>pitchY*maxStretch)pitchX=pitchY*maxStretch;
+  else if(pitchY>pitchX*maxStretch)pitchY=pitchX*maxStretch;
+  const w=128*pitchX,h=32*pitchY;
+  return {pitchX,pitchY,x:(width-w)/2,y:(height-h)/2,width:w,height:h,radius:Math.min(pitchX,pitchY)*dotMm/(2*pitchMm)};
 }
 
 export function createDisplay(canvas){
@@ -110,13 +116,13 @@ export function createDisplay(canvas){
     if(mask.width===width&&mask.height===height&&canvas.width===width&&canvas.height===height)return;
     canvas.width=mask.width=width;canvas.height=mask.height=height;
     geometry=matrixGeometry(width,height);
-    const {pitch,x:left,y:top,radius}=geometry;
+    const {pitchX,pitchY,x:left,y:top,radius}=geometry;
     maskCtx.fillStyle='#fff';
     maskCtx.beginPath();
     for(let row=0;row<32;row++){
-      const y=top+(row+.5)*pitch;
+      const y=top+(row+.5)*pitchY;
       for(let col=0;col<128;col++){
-        const x=left+(col+.5)*pitch;
+        const x=left+(col+.5)*pitchX;
         maskCtx.moveTo(x+radius,y);
         maskCtx.arc(x,y,radius,0,2*Math.PI);
       }

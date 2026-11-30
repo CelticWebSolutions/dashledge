@@ -32,24 +32,28 @@ test('scheduled standby crosses midnight and manual wake lasts to the next bound
   assert.equal(timeText(at(25,0),'12ap'),'12:00 AM');assert.equal(timeText(at(25,12),'12ap'),'12:00 PM');
 });
 
-test('the dot matrix keeps square LEDs and a centered 4:1 box in any section',async()=>{
-  const {matrixGeometry}=await import('../ui/rundmd/display.js');
+test('the dot matrix fills sections near 4:1 and centers a limited stretch elsewhere',async()=>{
+  const {matrixGeometry,maxStretch}=await import('../ui/rundmd/display.js');
   const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,a+' != '+b);
-  // 4:1 fills; One (3.6:1) and Two (1.8:1) pillar- or letterbox; Four (0.87:1) letterboxes.
-  for(const [width,height] of [[1024,256],[2560,720],[953,540],[470,540],[301,163]]){
+  // Sections near 4:1 fill edge to edge: the full-screen Edge (2560 × 720, about 3.6:1) and its
+  // reference canvas, a true 4:1 tile, and a 5:1 strip.
+  for(const [width,height] of [[2560,720],[1920,540],[1024,256],[1280,256]]){
     const g=matrixGeometry(width,height);
-    near(g.pitch,Math.min(width/128,height/32));
-    near(g.width,128*g.pitch);near(g.height,32*g.pitch);
-    near(g.width/g.height,4);
+    near(g.x,0);near(g.y,0);near(g.width,width);near(g.height,height);
+    near(g.pitchX,width/128);near(g.pitchY,height/32);
+  }
+  // Further off, the stretch stops at maxStretch and the matrix is centered: Featured main, Two,
+  // Four (letterboxed) and a narrow tall strip; a very wide band is pillarboxed.
+  for(const [width,height] of [[1266,540],[953,540],[470,540],[301,163],[2560,300]]){
+    const g=matrixGeometry(width,height);
+    near(Math.max(g.pitchX/g.pitchY,g.pitchY/g.pitchX),maxStretch);
     assert.ok(g.width<=width+1e-9&&g.height<=height+1e-9);
     assert.ok(Math.abs(g.width-width)<1e-9||Math.abs(g.height-height)<1e-9,'touches one pair of edges');
     near(g.x,(width-g.width)/2);near(g.y,(height-g.height)/2);
-    near(g.radius,g.pitch*.38);
+    near(g.radius,Math.min(g.pitchX,g.pitchY)*.38);
   }
-  const fill=matrixGeometry(1024,256);near(fill.x,0);near(fill.y,0);near(fill.pitch,8);
-  const one=matrixGeometry(2560,720);near(one.pitch,20);near(one.x,0);near(one.y,40);
-  const two=matrixGeometry(953,540);near(two.y,(540-953/4)/2);near(two.x,0);
-  const four=matrixGeometry(470,540);near(four.pitch,470/128);near(four.height,117.5);near(four.y,211.25);
+  const two=matrixGeometry(953,540);near(two.x,0);near(two.pitchY,953/128*maxStretch);near(two.y,(540-32*two.pitchY)/2);
+  const band=matrixGeometry(2560,300);near(band.y,0);near(band.pitchX,300/32*maxStretch);near(band.x,(2560-128*band.pitchX)/2);
 });
 
 test('PINBALL time uses native dot masks, stable separator positions and a baseline-aligned period',async()=>{
