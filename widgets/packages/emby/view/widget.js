@@ -102,15 +102,43 @@
   }
   let advanceTimer, detailTimer, touchingWall=false;
   const arrows=document.querySelector('#wall-controls');
-  let targetLeft;
+  // The carousel glides one card per step with its own eased animation, and loops: at
+  // either end it moves the far card around first, so the next one always slides in from
+  // the side it is heading to instead of rewinding past every card.
+  const glideMs=700;
+  let glide, firstId;
+  const cardsOf=()=>[...wall.children].filter(node=>node.classList.contains('card'));
+  function stopGlide(){
+    if(!glide)return;
+    cancelAnimationFrame(glide.frame);glide=undefined;
+    wall.classList.remove('gliding');
+  }
   function stepWall(direction){
-    const max=Math.max(0,wall.scrollWidth-wall.clientWidth);
-    const at=Math.min(max,targetLeft??wall.scrollLeft);
-    const offsets=[...new Set([0,...[...wall.children].map(card=>Math.min(max,card.offsetLeft)),max])];
-    const next=direction>0?offsets.find(x=>x>at+2):offsets.reverse().find(x=>x<at-2);
-    const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    targetLeft=next??(direction>0?0:max);
-    wall.scrollTo({left:targetLeft,behavior:reduced?'instant':'smooth'});
+    if(glide){const to=glide.to;stopGlide();wall.scrollLeft=to;}
+    const cards=cardsOf();
+    if(cards.length<2)return;
+    const stride=cards[1].offsetLeft-cards[0].offsetLeft, max=wall.scrollWidth-wall.clientWidth;
+    if(!(stride>0) || max<1)return;
+    let from=wall.scrollLeft, index=Math.round(from/stride);
+    wall.classList.add('gliding');
+    if(direction>0 && (index+1)*stride>max+1){
+      wall.append(cards[0]);index-=1;from-=stride;wall.scrollLeft=from;
+    }else if(direction<0 && index<=0){
+      wall.prepend(cards.at(-1));index+=1;from+=stride;wall.scrollLeft=from;
+    }
+    firstId=wall.firstElementChild?.dataset.id;
+    const to=Math.max(0,Math.min(max,(index+direction)*stride));
+    if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
+      wall.scrollLeft=to;wall.classList.remove('gliding');return;
+    }
+    const start=performance.now(), current={to};
+    const frame=now=>{
+      if(glide!==current)return;
+      const t=Math.min(1,(now-start)/glideMs), eased=t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+      wall.scrollLeft=from+(to-from)*eased;
+      if(t<1)current.frame=requestAnimationFrame(frame);else stopGlide();
+    };
+    glide=current;current.frame=requestAnimationFrame(frame);
   }
   for(const button of arrows.querySelectorAll('button')){
     button.onclick=()=>{
@@ -134,9 +162,8 @@
     clearTimeout(detailTimer);
     if(selected && !document.hidden && !dialog.open)detailTimer=setTimeout(close,15000);
   }
-  for(const event of ['wheel','keydown','touchstart'])wall.addEventListener(event,()=>{targetLeft=undefined;},{passive:true});
-  wall.addEventListener('scroll',()=>{if(Math.abs(wall.scrollLeft-targetLeft)<1)targetLeft=undefined;},{passive:true});
-  wall.addEventListener('pointerdown',()=>{targetLeft=undefined;touchingWall=true;syncAdvance();});
+  for(const event of ['wheel','keydown','touchstart'])wall.addEventListener(event,stopGlide,{passive:true});
+  wall.addEventListener('pointerdown',()=>{stopGlide();touchingWall=true;syncAdvance();});
   function releaseWall(){if(touchingWall){touchingWall=false;syncAdvance();}}
   window.addEventListener('pointerup',releaseWall);
   window.addEventListener('pointercancel',releaseWall);
@@ -291,7 +318,10 @@
     if(playing.length){
       const old=new Map([...wall.querySelectorAll('.card')].map(card=>[card.dataset.id,card]));
       for(const node of [...wall.children])if(!node.classList.contains('card'))node.remove();
-      playing.forEach((s,index)=>{
+      // Keep the carousel's loop position: the card that leads the wall stays first.
+      const lead=layout?.carousel?Math.max(0,playing.findIndex(s=>sessionId(s)===firstId)):0;
+      if(!lead)firstId=undefined;
+      [...playing.slice(lead),...playing.slice(0,lead)].forEach((s,index)=>{
         const id=sessionId(s), card=old.get(id), stamp=JSON.stringify(s);
         let next=card;
         if(!card || card.sessionStamp!==stamp){
@@ -328,7 +358,7 @@
   let resizeTimer;
   new ResizeObserver(()=>{
     clearTimeout(resizeTimer);
-    resizeTimer=setTimeout(()=>{if(measure()){targetLeft=undefined;syncAdvance();}},60);
+    resizeTimer=setTimeout(()=>{if(measure()){stopGlide();syncAdvance();}},60);
   }).observe(root);
   window.serverSnapshot=s=>{if(s?.kind==='emby'){sample=s;draw();}};
   window.Dashledge?.subscribe(()=>{if(sample)draw(true)});
