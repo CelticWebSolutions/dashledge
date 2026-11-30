@@ -34,6 +34,25 @@ pub struct Credential {
     /// before it existed load with none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
+    /// An SNMPv3 connection's security level, protocols and privacy passphrase. The
+    /// username is `user` and the authentication passphrase is `key`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snmp: Option<SnmpUsm>,
+}
+
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnmpUsm {
+    /// `noAuthNoPriv`, `authNoPriv` or `authPriv`.
+    pub level: String,
+    /// Such as `SHA-256`; empty at noAuthNoPriv.
+    #[serde(default)]
+    pub auth_protocol: String,
+    /// Such as `AES-128`; empty below authPriv.
+    #[serde(default)]
+    pub priv_protocol: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priv_key: Option<String>,
 }
 type Entries = BTreeMap<String, Credential>;
 enum Session {
@@ -209,7 +228,7 @@ fn legacy(
     } else {
         None
     };
-    Ok(Credential { key, ca, user: None })
+    Ok(Credential { key, ca, user: None, snmp: None })
 }
 
 pub fn get(kind: &str, base: &reqwest::Url) -> Result<Credential, String> {
@@ -236,6 +255,10 @@ fn apply_secret(value: &mut Credential, secret: String) {
 fn apply_ca(value: &mut Credential, ca: Option<String>) {
     value.ca = ca;
 }
+/// Save or remove a connection's SNMPv3 settings, keeping its username and key.
+fn apply_snmp(value: &mut Credential, snmp: Option<SnmpUsm>) {
+    value.snmp = snmp;
+}
 /// Save or remove a connection's username, keeping its token and certificate.
 fn apply_user(value: &mut Credential, user: Option<String>) {
     value.user = user.filter(|u| !u.is_empty());
@@ -254,6 +277,13 @@ pub fn set_user(kind: &str, base: &reqwest::Url, user: Option<String>) -> Result
     get(kind, base)?;
     transaction(|entries| {
         apply_user(entries.entry(id(kind, base)).or_default(), user);
+        Ok(())
+    })
+}
+pub fn set_snmp(kind: &str, base: &reqwest::Url, snmp: Option<SnmpUsm>) -> Result<(), String> {
+    get(kind, base)?;
+    transaction(|entries| {
+        apply_snmp(entries.entry(id(kind, base)).or_default(), snmp);
         Ok(())
     })
 }
@@ -341,6 +371,7 @@ mod tests {
                 key: Some("fixture-private".into()),
                 ca: Some("fixture-ca".into()),
                 user: Some("fixture-user".into()),
+                snmp: None,
             },
         );
         save(&path, &key, &entries).unwrap();
@@ -352,19 +383,19 @@ mod tests {
     }
     #[test]
     fn a_new_token_keeps_the_certificate_and_only_remove_clears_it() {
-        let mut value = Credential { key: Some("old".into()), ca: Some("pem".into()), user: None };
+        let mut value = Credential { key: Some("old".into()), ca: Some("pem".into()), user: None, snmp: None };
         apply_secret(&mut value, "new".into());
-        assert!(value == Credential { key: Some("new".into()), ca: Some("pem".into()), user: None });
+        assert!(value == Credential { key: Some("new".into()), ca: Some("pem".into()), user: None, snmp: None });
         apply_ca(&mut value, Some("pem-2".into()));
-        assert!(value == Credential { key: Some("new".into()), ca: Some("pem-2".into()), user: None });
+        assert!(value == Credential { key: Some("new".into()), ca: Some("pem-2".into()), user: None, snmp: None });
         apply_ca(&mut value, None);
-        assert!(value == Credential { key: Some("new".into()), ca: None, user: None });
+        assert!(value == Credential { key: Some("new".into()), ca: None, user: None, snmp: None });
         apply_secret(&mut value, String::new());
         assert!(value == Credential::default());
     }
     #[test]
     fn a_username_is_kept_beside_the_token_and_old_vaults_still_load() {
-        let mut value = Credential { key: Some("pass".into()), ca: None, user: None };
+        let mut value = Credential { key: Some("pass".into()), ca: None, user: None, snmp: None };
         apply_user(&mut value, Some("admin".into()));
         assert!(value.user.as_deref() == Some("admin") && value.key.as_deref() == Some("pass"));
         apply_secret(&mut value, "new-pass".into());
@@ -379,5 +410,31 @@ mod tests {
         apply_user(&mut value, Some("admin".into()));
         apply_secret(&mut value, String::new());
         assert!(value == Credential::default());
+    }
+}
+
+#[cfg(test)]
+mod snmp_tests {
+    use super::*;
+
+    #[test]
+    fn snmpv3_settings_sit_beside_the_key_and_old_vaults_still_load() {
+        let usm = SnmpUsm { level: "authPriv".into(), auth_protocol: "SHA-256".into(), priv_protocol: "AES-128".into(), priv_key: Some("privacy-pass".into()) };
+        let mut value = Credential { key: Some("auth-pass".into()), ca: None, user: Some("monitor".into()), snmp: None };
+        apply_snmp(&mut value, Some(usm.clone()));
+        apply_secret(&mut value, "new-auth-pass".into());
+        assert!(value.snmp.as_ref() == Some(&usm) && value.user.as_deref() == Some("monitor"), "a new key keeps the SNMPv3 settings");
+        let saved = serde_json::to_string(&BTreeMap::from([("plugin.snmp|snmp://sw:161".to_string(), value.clone())])).unwrap();
+        assert!(saved.contains("\"privProtocol\":\"AES-128\""));
+        let back: Entries = serde_json::from_str(&saved).unwrap();
+        assert!(back["plugin.snmp|snmp://sw:161"] == value);
+        apply_snmp(&mut value, None);
+        assert!(value.snmp.is_none() && value.key.as_deref() == Some("new-auth-pass"), "switching to v2c drops only the SNMPv3 block");
+        let old: Entries = serde_json::from_str(r#"{"plugin.x|http://h":{"key":"k","ca":null,"user":"u"}}"#).unwrap();
+        assert!(old["plugin.x|http://h"].snmp.is_none());
+        assert!(!serde_json::to_string(&old).unwrap().contains("snmp"));
+        apply_snmp(&mut value, Some(usm));
+        apply_secret(&mut value, String::new());
+        assert!(value == Credential::default(), "removing the connection forgets everything");
     }
 }

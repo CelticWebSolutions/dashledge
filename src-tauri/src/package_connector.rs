@@ -58,7 +58,7 @@ pub(crate) struct Target {
 
 impl Target {
     pub fn new(kind: &str, address: &str) -> Result<Self, String> {
-        Ok(Target { base: crate::connections::resolve(kind, address)?, account: crate::connections::endpoint(address)? })
+        Ok(Target { base: crate::connections::resolve(kind, address)?, account: crate::connections::endpoint_for(kind, address)? })
     }
 }
 
@@ -125,7 +125,9 @@ static NEXT_FEED: AtomicU64 = AtomicU64::new(1);
 
 /// The origins a request may reach: the connections', then the manifest's hosts.
 pub fn allowed_origins(connections: &[&Url], manifest: &Manifest) -> Vec<String> {
-    let mut origins: Vec<String> = connections.iter().map(|u| u.origin().ascii_serialization()).collect();
+    // An SNMP connection has no HTTP origin (`snmp://` serializes as "null"); requests
+    // reach it only through `dashledge.snmp`, never `fetch`.
+    let mut origins: Vec<String> = connections.iter().filter(|u| matches!(u.scheme(), "http" | "https")).map(|u| u.origin().ascii_serialization()).collect();
     if let Some(connector) = &manifest.connector {
         origins.extend(connector.hosts.iter().cloned());
     }
@@ -1572,6 +1574,23 @@ mod tests {
         assert_eq!(pick("https://api.example.com/x", None), None, "a declared host is no connection");
         assert_eq!(pick("http://media.local/sonarr/api", Some(0)), Some(Some("radarr".into())), "an explicit index wins");
         assert!(link_for(&links, &Url::parse("http://sab.local:8080/").unwrap(), Some(9)).is_err());
+    }
+
+    #[test]
+    fn snmp_connections_stay_out_of_http_routing() {
+        let switch = Url::parse("snmp://switch.local:161").unwrap();
+        let ups = Url::parse("snmp://ups.local:161").unwrap();
+        let api = Url::parse("http://switch.local/api/").unwrap();
+        let links = vec![link(switch.clone(), Some("v2c")), link(ups.clone(), Some("v3")), link(api.clone(), None)];
+        let manifest: Manifest = serde_json::from_value(json!({"apiVersion": 2, "id": "plugin.snmp", "title": "S", "icon": "i.svg", "view": {"entry": "index.html"},
+            "connector": {"entry": "c.js", "hosts": ["https://logos.example.com"]}})).unwrap();
+        let origins = allowed_origins(&[&switch, &ups, &api], &manifest);
+        assert_eq!(origins, ["http://switch.local", "https://logos.example.com"], "no \"null\" origin for SNMP");
+        assert!(check_url("http://switch.local:161/", &origins).is_err(), "fetch can't aim at the agent's port by host alone");
+        let pick = |url: &str| link_for(&links, &Url::parse(url).unwrap(), None).unwrap().map(|l| l.target.base.clone());
+        assert_eq!(pick("http://switch.local/api/ports"), Some(api), "the HTTP connection on the same host gets the request");
+        assert_eq!(pick("http://ups.local/"), None, "an SNMP connection never receives an HTTP request");
+        assert!(!same_origin(&Url::parse("http://switch.local:161/").unwrap(), Some(&switch)));
     }
 
     #[test]

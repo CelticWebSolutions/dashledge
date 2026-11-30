@@ -3,6 +3,9 @@ use serde_json::{json, Value};
 use std::{sync::OnceLock, time::Duration};
 
 pub(crate) fn endpoint(raw: &str) -> Result<Url, String> {
+    if raw.starts_with("snmp://") {
+        return snmp_endpoint(raw);
+    }
     let url = Url::parse(raw).map_err(|_| "Enter a full server URL".to_string())?;
     if !matches!(url.scheme(), "http" | "https")
         || !url.username().is_empty()
@@ -15,13 +18,59 @@ pub(crate) fn endpoint(raw: &str) -> Result<Url, String> {
     }
     Ok(url)
 }
+/// The default SNMP agent port.
+pub(crate) const SNMP_PORT: u16 = 161;
+
+/// An SNMP agent's address, `host`, `host:port`, `[v6]:port` or `snmp://host[:port]`, as
+/// the canonical `snmp://host:port`, which keys the vault. Nothing else may ride along:
+/// no path, query, fragment or credentials.
+pub(crate) fn snmp_endpoint(raw: &str) -> Result<Url, String> {
+    let invalid = || "Enter the device’s address, such as switch.local or 192.168.1.2:161.".to_string();
+    let raw = raw.trim();
+    let rest = raw.strip_prefix("snmp://").unwrap_or(raw).trim_end_matches('/');
+    if rest.is_empty() || rest.len() > 260 || rest.contains(['/', '?', '#', '@', ' ']) {
+        return Err(invalid());
+    }
+    let url = Url::parse(&format!("snmp://{rest}")).map_err(|_| invalid())?;
+    let host = url.host_str().filter(|h| !h.is_empty()).ok_or_else(invalid)?;
+    if !url.username().is_empty() || url.password().is_some() || !matches!(url.path(), "" | "/") {
+        return Err(invalid());
+    }
+    let port = url.port().unwrap_or(SNMP_PORT);
+    if port == 0 {
+        return Err(invalid());
+    }
+    // `snmp:` isn't a special scheme, so the URL parser keeps the host's case; a vault key
+    // must not depend on how it was typed.
+    Url::parse(&format!("snmp://{}:{port}", host.to_ascii_lowercase())).map_err(|_| invalid())
+}
+
+fn protocol_of(kind: &str) -> crate::package_manifest::Protocol {
+    crate::package_store::lookup(kind).and_then(|(info, _)| info.manifest.sources.map(|s| s.protocol)).unwrap_or_default()
+}
+
+/// A connection's address for its widget: an SNMP widget takes an agent address, any
+/// other an HTTP(S) URL. Either way it refuses the other kind.
+pub(crate) fn endpoint_for(kind: &str, raw: &str) -> Result<Url, String> {
+    use crate::package_manifest::Protocol;
+    match protocol_of(kind) {
+        Protocol::Snmp => snmp_endpoint(raw),
+        Protocol::Http if raw.trim_start().starts_with("snmp://") => Err("This widget connects to an HTTP(S) server, not an SNMP device.".into()),
+        Protocol::Http => endpoint(raw),
+    }
+}
+
 /// The base URL a widget's requests start from, for Test and the widget alike.
 /// `address: origin` keeps only the scheme, host and port; `path` keeps the path as a
 /// directory, so routes join beneath a reverse-proxy prefix. Saved credentials stay
 /// keyed by `endpoint(address)`.
 pub(crate) fn resolve(kind: &str, address: &str) -> Result<Url, String> {
+    let base = endpoint_for(kind, address)?;
+    if base.scheme() == "snmp" {
+        return Ok(base);
+    }
     let mode = crate::package_store::lookup(kind).and_then(|(info, _)| info.manifest.sources.map(|s| s.address));
-    Ok(with_mode(endpoint(address)?, mode))
+    Ok(with_mode(base, mode))
 }
 fn with_mode(mut url: Url, mode: Option<crate::package_manifest::AddressMode>) -> Url {
     use crate::package_manifest::AddressMode;
@@ -61,6 +110,76 @@ pub(crate) fn secret_and_ca(kind: &str, base: &Url) -> Result<(crate::package_co
     let value = crate::vault::get(kind, base)?;
     Ok((crate::package_connector::Secret { user: value.user.unwrap_or_default(), key: value.key.unwrap_or_default() }, value.ca))
 }
+#[allow(dead_code)] // Read by the connector's SNMP host op.
+/// An SNMP connection's saved community or SNMPv3 user, as the SNMP client takes it.
+/// `None` in the second place means no SNMPv3 settings are saved.
+pub(crate) fn snmp_secret(kind: &str, base: &Url) -> Result<(crate::package_connector::Secret, Option<crate::vault::SnmpUsm>), String> {
+    let value = crate::vault::get(kind, base)?;
+    Ok((crate::package_connector::Secret { user: value.user.unwrap_or_default(), key: value.key.unwrap_or_default() }, value.snmp))
+}
+
+/// Save an SNMPv3 connection's security level and protocols, and its privacy
+/// passphrase when one is given (`None` keeps the saved one). `level: None` removes
+/// them, as when a connection changes to SNMP v2c. The username and authentication
+/// passphrase are saved with `set_secret`.
+#[tauri::command]
+pub fn set_snmp_usm(
+    window: tauri::WebviewWindow,
+    kind: String,
+    address: String,
+    level: Option<String>,
+    auth_protocol: Option<String>,
+    priv_protocol: Option<String>,
+    priv_passphrase: Option<String>,
+) -> Result<(), String> {
+    use crate::snmp::usm::{AuthProtocol, Level, PrivProtocol, MAX_PASSPHRASE, MIN_PASSPHRASE};
+    if window.label() != "settings" {
+        return Err("Open Settings to change credentials".into());
+    }
+    let base = endpoint_for(&kind, &address)?;
+    if base.scheme() != "snmp" {
+        return Err("Only SNMP connections have SNMPv3 settings.".into());
+    }
+    let usm = match level {
+        None => None,
+        Some(level) => {
+            let parsed = Level::parse(&level)?;
+            let auth = auth_protocol.unwrap_or_default();
+            let privacy = priv_protocol.unwrap_or_default();
+            if parsed != Level::NoAuthNoPriv {
+                AuthProtocol::parse(&auth)?;
+            }
+            if parsed == Level::AuthPriv {
+                PrivProtocol::parse(&privacy)?;
+            }
+            let saved = crate::vault::get(&kind, &base)?.snmp.and_then(|s| s.priv_key);
+            let priv_key = match priv_passphrase {
+                Some(p) if !p.is_empty() => {
+                    if !(MIN_PASSPHRASE..=MAX_PASSPHRASE).contains(&p.len()) {
+                        return Err(format!("The SNMPv3 privacy passphrase must be {MIN_PASSPHRASE}–{MAX_PASSPHRASE} characters."));
+                    }
+                    Some(p)
+                }
+                _ => saved,
+            };
+            if parsed == Level::AuthPriv && priv_key.is_none() {
+                return Err("Enter the SNMPv3 privacy passphrase.".into());
+            }
+            let keep = |on: bool, text: String| if on { text } else { String::new() };
+            Some(crate::vault::SnmpUsm {
+                level,
+                auth_protocol: keep(parsed != Level::NoAuthNoPriv, auth),
+                priv_protocol: keep(parsed == Level::AuthPriv, privacy),
+                priv_key: priv_key.filter(|_| parsed == Level::AuthPriv),
+            })
+        }
+    };
+    crate::vault::set_snmp(&kind, &base, usm)?;
+    crate::widget_host::invalidate(&kind, &base);
+    crate::sessions::forget(&kind, &base);
+    Ok(())
+}
+
 pub(crate) fn widget_credentials(
     kind: &str,
     base: &Url,
@@ -80,7 +199,7 @@ pub fn set_secret(
     if window.label() != "settings" {
         return Err("Open Settings to change credentials".into());
     }
-    let base = endpoint(&address)?;
+    let base = endpoint_for(&kind, &address)?;
     match user {
         // A username alone keeps the saved key; an empty secret with no username removes everything.
         Some(user) => {
@@ -124,7 +243,10 @@ pub fn set_certificate(window: tauri::WebviewWindow, kind: String, address: Stri
     if window.label() != "settings" {
         return Err("Open Settings to change credentials".into());
     }
-    let base = endpoint(&address)?;
+    let base = endpoint_for(&kind, &address)?;
+    if base.scheme() == "snmp" {
+        return Err("SNMP connections don’t use a certificate.".into());
+    }
     let pem = pem.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
     if let Some(pem) = &pem {
         if pem.len() > 64 * 1024 {
@@ -144,7 +266,7 @@ pub fn certificate_info(window: tauri::WebviewWindow, kind: String, address: Str
     if window.label() != "settings" {
         return Err("Open Settings to view credentials".into());
     }
-    let base = endpoint(&address)?;
+    let base = endpoint_for(&kind, &address)?;
     Ok(crate::vault::get(&kind, &base)?.ca.as_deref().map(describe_certificate).unwrap_or(Value::Null))
 }
 
@@ -265,7 +387,7 @@ pub async fn widget_source_read(kind:String,address:String)->Result<Value,String
 /// Test a connection: read every route its widget's manifest declares for Test.
 #[tauri::command]
 pub async fn source_read(kind: String, address: String, source_type: Option<String>) -> Result<Value, String> {
-    let base = endpoint(&address)?;
+    let base = endpoint_for(&kind, &address)?;
     let key = secret(&kind, &base)?;
     let source_type = source_type.as_deref();
     // Test signs in afresh, so it checks the saved username and password.
@@ -317,6 +439,28 @@ mod tests {
         ] {
             assert!(endpoint(invalid).is_err());
         }
+    }
+    #[test]
+    fn snmp_addresses_take_one_canonical_form() {
+        for (typed, canonical) in [
+            ("switch.local", "snmp://switch.local:161"),
+            ("switch.local:1161", "snmp://switch.local:1161"),
+            ("192.168.1.2", "snmp://192.168.1.2:161"),
+            (" 192.168.1.2:161 ", "snmp://192.168.1.2:161"),
+            ("snmp://pve.lan", "snmp://pve.lan:161"),
+            ("snmp://pve.lan:161/", "snmp://pve.lan:161"),
+            ("[fd00::2]:161", "snmp://[fd00::2]:161"),
+            ("SWITCH.Local", "snmp://switch.local:161"),
+        ] {
+            assert_eq!(snmp_endpoint(typed).unwrap().as_str(), canonical, "{typed}");
+            assert_eq!(endpoint(canonical).unwrap().as_str(), canonical, "a saved address reads back the same");
+        }
+        for bad in ["", "snmp://", "user@switch", "switch/path", "switch?x=1", "switch#f", "switch:0", "switch:65536", "http://switch", "a b"] {
+            assert!(snmp_endpoint(bad).is_err(), "{bad}");
+        }
+        assert!(endpoint_for("emby", "snmp://switch:161").is_err(), "an HTTP widget refuses an SNMP address");
+        let base = snmp_endpoint("sw.local").unwrap();
+        assert_eq!(account_ids("plugin.snmp", &base), ["plugin.snmp|snmp://sw.local:161"]);
     }
     #[test]
     fn auth_style_comes_from_the_widget_manifest() {

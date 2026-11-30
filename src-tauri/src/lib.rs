@@ -47,7 +47,7 @@ mod package_playback;
 mod package_stream;
 mod vault;
 mod sessions;
-#[allow(dead_code)] // Wired to connectors once the client and host op land.
+#[allow(dead_code)] // Parts are wired to connectors once the client and host op land.
 mod snmp;
 
 use std::{path::PathBuf, sync::OnceLock, time::Duration};
@@ -360,7 +360,7 @@ pub fn run() {
             spotify_queue::spotify_connect,
             spotify_queue::spotify_queue,
             spotify_queue::spotify_playlists,
-            connections::set_secret, connections::set_certificate, connections::certificate_info,
+            connections::set_secret, connections::set_certificate, connections::certificate_info, connections::set_snmp_usm,
             connections::source_read,
             connections::widget_source_read,
             open_settings,
