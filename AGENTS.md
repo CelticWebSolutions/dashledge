@@ -31,7 +31,7 @@ Dashledge is moving every widget to a true plugin system. A plugin is a package 
 - **Build each new widget that talks to a server as a plugin.** Make it declarative (`data`/`actions`), or give it a connector if it needs joins, WebSockets, state or long operations. Don't write a new Node collector for it. Collectors are only for widgets that need this Mac itself, such as its files, its CLIs or a native API.
 - **Extend the platform instead of working around it.** When a plugin can't do something a collector could, add it to the host as a manifest field or capability, with its validation, tests and docs. Examples are a new auth form, a binary format or a capability. Don't reach for a collector.
 - **The platform gives plugins these pieces. Reuse them:**
-  - **Auth forms:** `bearer`, a custom header with an optional format, a query key, `basic` with a username, `emby-token`, `pve-token`, and `login` sessions (cookie or token).
+  - **Auth forms:** `bearer`, a custom header with an optional format, a query key, `basic` with a username, `emby-token`, `pve-token`, `login` sessions (cookie or token), and `lutron-leap` (a paired Lutron bridge over LEAP, through `dashledge.leap()`).
   - **`sources.types`:** one widget for several products, such as SABnzbd, NZBGet and qBittorrent, or Emby and Jellyfin, each with its own auth and Test.
   - **`sources.setup`:** the connection form's intro, steps, help link and field texts, per widget or type. The fields themselves follow the auth. Every widget with a connection tells the user where to find its address and credential there, never in its view or README alone.
   - **Several connections per placement.**

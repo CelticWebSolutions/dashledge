@@ -244,6 +244,7 @@ Set `sources.auth` to how the server expects its credential:
 | Nothing | `"none"` | A server on your LAN without auth, public APIs |
 | An SNMP v2c community | `"snmp-community"`, with `"protocol": "snmp"` | Switches, routers, UPSes, printers |
 | An SNMPv3 user | `"snmp-usm"`, with `"protocol": "snmp"` | The same devices with SNMPv3 on |
+| A Lutron bridge's LEAP pairing | `"lutron-leap"` | Lutron Caseta, RA3. Needs a connector, which talks to the bridge with `dashledge.leap()` |
 
 **SNMP devices.** Network gear speaks SNMP over UDP, not HTTP. Set `"protocol": "snmp"` in `sources` and use one of the two SNMP auths, typically as two `types` so the user picks the version:
 
