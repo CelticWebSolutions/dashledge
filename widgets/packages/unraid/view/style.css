@@ -15,7 +15,6 @@ button{appearance:none;font:inherit;color:inherit;border:0;cursor:pointer;text-a
 .plot{flex:1;min-height:calc(12px*var(--px-scale,1));margin-top:.25em;background:repeating-linear-gradient(to top,#ffffff12 0 1px,transparent 1px 25%)}.plot svg{width:100%;height:100%;display:block}.plot path{fill:none;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}#rxpath{stroke:var(--mint)}#txpath{stroke:var(--orange)}.axis,.system{justify-content:space-between}.axis{font-size:.68em}.system{gap:.4em;border-top:1px solid var(--edge);padding-top:.45em;font-size:.78em}
 .services{display:grid;grid-template-rows:1fr 1fr;overflow:hidden}.services button{display:flex;flex-direction:column;justify-content:center;align-items:stretch;gap:.35em;background:transparent;padding:.7em .85em;overflow:hidden}.services button+button{border-top:1px solid var(--edge)}.services strong{font-size:clamp(calc(18px*var(--px-scale,1)),2.1vw,calc(43px*var(--px-scale,1)));letter-spacing:-.045em;line-height:1.06}.services small{overflow-wrap:anywhere}.services .alarm{background:linear-gradient(110deg,#67362d73,transparent);box-shadow:inset calc(3px*var(--px-scale,1)) 0 var(--alarm)}.alarm strong{color:#ffb49e}
 #inspector{display:flex;flex-direction:column;gap:.5em}#close{min-height:calc(44px*var(--px-scale,1));border-radius:.4em;background:#39342e;padding:0 1em}#rows{min-height:0;overflow:auto;scrollbar-width:none;touch-action:pan-y}.row{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:.45em .3em;border-top:1px solid var(--edge)}.row small{display:block}.row.bad b{color:var(--alarm)}#notice{color:var(--alarm)}#notice:empty{display:none}
-@media(max-height:240px){.storage,.traffic{padding:.4em .65em;gap:calc(2px*var(--px-scale,1))}.rack{padding:.2em .4em;gap:calc(2px*var(--px-scale,1))}.rates{margin-top:0}.services button{padding:.35em .55em}}
 @media(prefers-reduced-motion:no-preference){body[data-live=true] #live:before{animation:signal 3s ease-in-out infinite}body[data-live=true] .alarm strong{animation:signal 4s ease-in-out infinite}@keyframes signal{50%{opacity:.7}}}
 .brand-logo{width:2em;height:2em;object-fit:contain;flex:none}
 main{grid-template-columns:minmax(0,1fr) minmax(0,1.45fr) minmax(0,.72fr)}
@@ -28,7 +27,6 @@ main{grid-template-columns:minmax(0,1fr) minmax(0,1.45fr) minmax(0,.72fr)}
 .legend span:nth-child(2),#memory{color:#ffa675}.legend span:first-child:not(#memory){color:#a4e2cf}
 #apps{display:flex;gap:.24em}.appicon{width:1.45em;height:1.45em;object-fit:contain;background:#172026;border-radius:.25em;padding:.12em}
 .container-row{display:grid;grid-template-columns:2em minmax(0,1fr) auto 9% 9%;gap:.55em}.container-row .appicon{width:2em;height:2em}.container-row svg{width:100%;height:1.5em}
-@media(max-height:240px){.telemetry{padding:.35em .5em;gap:.15em}.charts{gap:calc(3px*var(--px-scale,1))}.metric{padding:.1em .35em}}
 
 /* Graphite shelf, copper storage readout and a selectable telemetry scope. */
 body{--edge:#3a4041;--ground:#101416;background:linear-gradient(115deg,#25221e,#151a1b 43%,#101517);gap:1.3vh}
@@ -57,7 +55,6 @@ main{grid-template-columns:minmax(0,1.06fr) minmax(0,1.46fr) minmax(0,.77fr)}
 .app-line{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.38em;min-height:0;font-size:.82em}
 .app-line>span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}.app-line>b{font:500 .9em ui-monospace,monospace;color:#c4d5ce}.app-line .appicon{width:1.5em;height:1.5em;max-height:100%;padding:.06em}
 #hot{font-size:.7em}#notice:empty{display:none}
-@media(max-height:260px){.storage,.telemetry{padding:.35em .55em}.capacity b{font-size:clamp(calc(22px*var(--px-scale,1)),12vh,calc(36px*var(--px-scale,1)))}.rack{gap:calc(2px*var(--px-scale,1));padding:.25em .35em}.services button{padding:.32em .55em}.app-line:nth-child(3){display:none}.metric[aria-pressed=true]{padding:.16em .4em}}
 .charts{grid-template-columns:repeat(4,minmax(0,1fr))}
 #poolWrite,#poolWritepath{color:#ffa675;stroke:var(--orange)}
 .services{grid-template-rows:minmax(calc(55px*var(--px-scale,1)),.58fr) minmax(calc(88px*var(--px-scale,1)),1.55fr)}
@@ -74,3 +71,51 @@ main{grid-template-columns:minmax(0,1.06fr) minmax(0,1.46fr) minmax(0,.77fr)}
 .app-columns{font-size:.74em;color:var(--sub)}.app-columns span:first-child{grid-column:span 2}
 #apps .app-line .appicon{width:1.65em;height:1.65em}
 .group-label{position:sticky;top:0;background:#23292c;padding:.35em .4em;color:var(--mint);font-size:.9em;margin:0}
+
+/* Section sizes (model.js → html[data-layout]). full and wide keep the three columns above.
+   Smaller sections drop the bay rack, the Docker list and the unselected charts before they shrink
+   the capacity reading; the inspector stays the way to every disk and container. */
+[data-layout=tall] main{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}
+[data-layout=tall] .storage{order:0}
+[data-layout=tall] .services{order:1}
+[data-layout=tall] .telemetry{order:2}
+[data-layout=tall] .capacity b,[data-layout=strip] .capacity b{font-size:clamp(calc(34px*var(--px-scale,1)),min(11vw,9vh),calc(64px*var(--px-scale,1)))}
+[data-layout=tall] #bays,[data-layout=tall] .app-columns,[data-layout=tall] #apps,[data-layout=tall] #hot{display:none}
+[data-layout=tall] .rack{flex:none;grid-template-rows:auto auto;min-height:calc(44px*var(--px-scale,1))}
+[data-layout=tall] .shelf-foot{flex-wrap:wrap}
+[data-layout=tall] .services{grid-template-rows:auto;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
+[data-layout=tall] .services #alerts-open{min-height:calc(66px*var(--px-scale,1))}
+[data-layout=tall] .docker-list{justify-content:center;border-left:1px solid var(--edge)}
+[data-layout=tall] .services #docker-open{flex-wrap:wrap;gap:0 .4em}
+[data-layout=tall] .charts{grid-template-rows:minmax(0,1fr) calc(44px*var(--px-scale,1))}
+[data-layout=tall] .metric:not([aria-pressed=true]){justify-content:center;align-items:center;padding:0 .2em}
+[data-layout=tall] .metric:not([aria-pressed=true]) svg{display:none}
+[data-layout=tall] .metric:not([aria-pressed=true]) .metric-name{white-space:nowrap;font-size:.8em}
+
+[data-layout=strip] main,[data-layout=tiny] main{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+[data-layout=strip] .telemetry,[data-layout=tiny] .telemetry,[data-layout=strip] .docker-list,[data-layout=tiny] .docker-list,[data-layout=strip] .rack,[data-layout=tiny] .rack{display:none}
+[data-layout=strip] .storage,[data-layout=tiny] .storage{justify-content:center;padding:.4em .7em}
+[data-layout=strip] .services,[data-layout=tiny] .services{grid-template-rows:minmax(0,1fr)}
+[data-layout=strip] .services #alerts-open,[data-layout=tiny] .services #alerts-open{min-height:calc(44px*var(--px-scale,1));padding:.4em .7em}
+[data-layout=strip] #alerts-open strong{font-size:clamp(calc(18px*var(--px-scale,1)),min(3.4vw,9vh),calc(32px*var(--px-scale,1)))}
+[data-layout=strip] #version,[data-layout=strip] #uptime{display:none}
+[data-layout=strip] #live{margin-left:auto}
+
+[data-layout=tiny] body{grid-template-rows:minmax(0,1fr) auto;padding:.4em}
+[data-layout=tiny] header{display:none}
+[data-layout=tiny] main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:.35em}
+[data-layout=tiny] main .heading,[data-layout=tiny] .caption,[data-layout=tiny] #issue{display:none}
+[data-layout=tiny] .storage{padding:.25em .5em;gap:.25em}
+[data-layout=tiny] .capacity{flex-wrap:wrap;gap:0 .3em}
+[data-layout=tiny] .capacity b{font-size:clamp(calc(22px*var(--px-scale,1)),min(14vw,22vh),calc(44px*var(--px-scale,1)))}
+[data-layout=tiny] .services #alerts-open{padding:.3em .5em}
+[data-layout=tiny] #alerts-open strong{font-size:clamp(calc(13px*var(--px-scale,1)),min(7vw,12vh),calc(22px*var(--px-scale,1)))}
+@media(min-aspect-ratio:2/1){[data-layout=tiny] main{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}}
+header{min-width:0}
+#host{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#version,#uptime,#live{white-space:nowrap;flex:none}
+[data-layout=tall] #version{display:none}
+@media(max-height:100px){[data-layout=tiny] main{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr)}[data-layout=tiny] .meter{display:none}[data-layout=tiny] body{padding:.2em}[data-layout=tiny] .capacity b{font-size:clamp(calc(16px*var(--px-scale,1)),12vw,calc(22px*var(--px-scale,1)))}}
+[data-layout=tiny] #alerts-open strong{overflow-wrap:anywhere}
+[data-layout=strip] #notice,[data-layout=tiny] #notice{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.72em}
+[data-layout=tiny] #inspector{padding:.3em .5em}
