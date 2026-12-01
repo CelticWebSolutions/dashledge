@@ -63,7 +63,7 @@ Every view runs isolated. It can't reach the network, other widgets, Dashledge's
 - **`homepage`** (optional, https) and **`license`** (optional, such as `MIT`) appear on the install sheet.
 - **`view.theme`**: which of Dashledge's text and highlight colors your view follows (`state.theme`, also the CSS variables `--text` and `--accent`). `true` is both; a list names only the ones it shows, `["accent"]` or `["text"]` (needs Dashledge 0.24.0, so set `minAppVersion`); `false`, the default, is neither. Pages & layouts then lets each placement choose its own colors for what you listed, and your view receives them in the same theme.
 - **`view.viewport`**: `native` renders at the Edge's real size (2560 × 720) when the widget fills a page; `reference` uses the scaled 1920 × 540 canvas. Size type with `clamp()` and viewport units so the widget reads well in a narrow tile too.
-- **`sources`** asks for connections. `test` lists routes the Test button reads. Each must answer 2xx with JSON, so pick routes the server refuses without a valid credential. Omit `sources` for a widget that needs no connection, like this example. `auth` says how Dashledge sends the saved credential to the connection, and only to it:
+- **`sources`** asks for connections. `test` lists routes the Test button reads, with `Accept: application/json`. Each must answer 2xx with JSON, so pick routes the server refuses without a valid credential. Omit `sources` for a widget that needs no connection, like this example. `auth` says how Dashledge sends the saved credential to the connection, and only to it:
 
   | `auth` | Sends | For example |
   | --- | --- | --- |
