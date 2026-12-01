@@ -1,8 +1,8 @@
 # Build a Dashledge widget package
 
-This ZIP is a working package: a weather widget that shows current conditions and today's temperatures from Open-Meteo. Install it as it is from **Settings → Studio → Install package…**, then add **Weather (example)** to a page. Edit the files to make your own widget.
+This ZIP is a working package: a weather widget that shows current conditions and today's temperatures from Open-Meteo. Install it as it is from **Studio → Install package…** (in Settings, Studio is in the version menu at the top right, or choose **Widgets → Build a widget**), then add **Weather (example)** to a page. Edit the files to make your own widget.
 
-This file is the reference for the manifest and the APIs. For a step-by-step walkthrough, see "Build widgets for Dashledge" in the `widgets` folder of the Dashledge repository on GitHub (github.com/dgruhin-hrizn/dashledge).
+This file is the reference for the manifest and the APIs. For a step-by-step walkthrough, see "Build widgets for Dashledge" in the `widgets` folder of the Dashledge repository on GitHub, or on dashledge.com/docs.
 
 ## What's in a package
 
@@ -266,7 +266,7 @@ With `"sources": {"min": 1, "max": 4}` a placement holds up to four connections:
 
 ## Develop with an unpacked folder
 
-In **Settings → Studio**, choose **Load unpacked package** and pick the folder that holds `widget.json`. Dashledge checks it like an install and runs it from that folder. When a file in it changes, open views reload and the connector restarts. After editing `widget.json`, choose **Reload** on the widget's page to pick up new settings or permissions. An unpacked folder takes the place of an installed package with the same ID. Removing it unlinks the folder and leaves your files where they are.
+In **Studio**, choose **Load unpacked package** and pick the folder that holds `widget.json`. Dashledge checks it like an install and runs it from that folder. When a file in it changes, open views reload and the connector restarts. After editing `widget.json`, choose **Reload** on the widget's page to pick up new settings or permissions. An unpacked folder takes the place of an installed package with the same ID. Removing it unlinks the folder and leaves your files where they are.
 
 A connector widget's page has **Connector log**, with the last 50 lines it wrote with `console` and any error that stopped it.
 

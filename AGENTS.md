@@ -34,7 +34,7 @@ Merge every widget PR intended for a release before signing. Sync a clean `main`
 
 Every widget with its own view is a package. The host reads all of its per-widget details from the package’s `widget.json`, which `src-tauri/package-core/src/manifest.rs` validates as the only validator.
 
-Read [`docs/widget-packages.md`](docs/widget-packages.md) before building a widget or changing how packages load, talk to Dashledge or store placement state. It maps the code, the data flow, the trust tiers, the bridge and per-placement state, and lists the rules and recipes. For widget authors outside the project, [`widgets/README.md`](widgets/README.md) walks through building a package, and [`widgets/example/README.md`](widgets/example/README.md) is the reference that ships in the downloadable example. Keep both current when the manifest, the SDK or a capability changes.
+Read [`docs/widget-packages.md`](docs/widget-packages.md) before building a widget or changing how packages load, talk to Dashledge or store placement state. It maps the code, the data flow, the trust tiers, the bridge and per-placement state, and lists the rules and recipes. For widget authors outside the project, [`widgets/README.md`](widgets/README.md) walks through building a package, and [`widgets/example/README.md`](widgets/example/README.md) is the reference that ships in the downloadable example. Keep both current when the manifest, the SDK or a capability changes. dashledge.com publishes both at `/docs` and `/docs/reference`, rebuilt from each release by `.github/workflows/site-rebuild.yml`, and `tests/author-docs.test.mjs` keeps their links and anchors working there and on GitHub.
 
 ### Plugins first
 

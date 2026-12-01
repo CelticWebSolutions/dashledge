@@ -1,9 +1,12 @@
 name: Rebuild dashledge.com
 
-# dashledge.com (dgruhin-hrizn/dashledge-site) builds the version in its metadata and
-# the app it demos from this repository's latest release, so publishing a release
-# rebuilds it. VERCEL_SITE_DEPLOY_HOOK is that Vercel project's deploy hook for `main`.
-# The hook only starts a build of the site's own `main`; it takes no input from here.
+# dashledge.com (dgruhin-hrizn/dashledge-site) builds the version in its metadata, the
+# app it demos and its plugin docs (/docs, /docs/reference, from widgets/README.md and
+# widgets/example/README.md) from this repository's latest release, so publishing a
+# release rebuilds it, and the site's docs move in lock step with the released guides.
+# VERCEL_SITE_DEPLOY_HOOK is that Vercel project's deploy hook for `main`. The hook only
+# starts a build of the site's own `main`; it takes no input from here. The run then
+# waits for the live site to show the release, so a failed site build fails this run.
 on:
   release:
     types: [published]
@@ -18,7 +21,7 @@ concurrency:
 jobs:
   rebuild:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - name: Trigger the Vercel deploy hook
         env:
@@ -30,3 +33,27 @@ jobs:
           fi
           curl --fail --silent --show-error --max-time 30 --retry 3 -X POST "$HOOK" -o /dev/null
           echo "Started a dashledge.com production build."
+
+      - name: Wait for dashledge.com to show this release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          # A manual run checks the latest release.
+          if [ -z "$TAG" ]; then
+            TAG=$(curl --fail --silent --max-time 30 https://api.github.com/repos/${{ github.repository }}/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
+          fi
+          VERSION=${TAG#v}
+          echo "Waiting for dashledge.com to show Dashledge $VERSION"
+          for i in $(seq 1 30); do
+            HOME_OK=$(curl --silent --max-time 20 "https://dashledge.com/?check=$i" | grep -c "\"softwareVersion\":\"$VERSION\"" || true)
+            DOCS_STATUS=$(curl --silent --max-time 20 -o docs.html -w '%{http_code}' "https://dashledge.com/docs?check=$i" || true)
+            DOCS_OK=1
+            if [ "$DOCS_STATUS" = 200 ]; then DOCS_OK=$(grep -c "For Dashledge $VERSION\." docs.html || true); fi
+            if [ "$HOME_OK" -gt 0 ] && [ "$DOCS_OK" -gt 0 ]; then
+              echo "dashledge.com shows Dashledge $VERSION, and its plugin docs describe it."
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::After 15 minutes dashledge.com still doesn't show Dashledge $VERSION. The site build probably failed: check the dashledge project's latest production deployment on Vercel. A broken anchor or the account name shown as text in the author guides fails it (tests/author-docs.test.mjs checks both)."
+          exit 1
