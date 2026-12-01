@@ -153,24 +153,27 @@
 .settings .back-link,.settings .placement-link {background:transparent;border:0;color:#d9d3c3}
 .settings .back-link {padding-left:0;margin-bottom:10px}
 .detail-description {margin-bottom:16px}.admin-heading:has(>.kind-icon) {justify-content:flex-start;margin-bottom:7px}
-.settings .service-panel>.row:first-child {justify-content:space-between;margin-bottom:12px}.service-panel>.row>h2 {margin:0}
+.settings .service-panel>.row:first-child {justify-content:space-between;margin-bottom:16px}.service-panel>.row>h2 {margin:0}
 .service-panel>.row:first-child>.row {margin:0}
 /* A widget page's connections: one compact line each, Test's result on a line under it. */
-.connection-line {min-height:52px;gap:12px}.connection-line>.kind-icon {width:28px;height:28px}
+.connection-line {min-height:62px;gap:14px}.connection-line .service-actions {gap:8px}.connection-line>.kind-icon {width:28px;height:28px}
 /* Name, tags and address sit in columns, so addresses line up from row to row. */
-.connection-line .service-identity {display:grid;grid-template-columns:minmax(0,15em) 11em minmax(0,1fr);align-items:center;column-gap:12px;row-gap:2px;padding:8px 0}
+.connection-line .service-identity {display:grid;grid-template-columns:minmax(0,15em) 11em minmax(0,1fr);align-items:center;column-gap:14px;row-gap:6px;padding:12px 0}
 .service-tags {display:flex;gap:6px;min-width:0}
 .service-label {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.service-label.auto {font-weight:600;color:#d9d3c3}
 .service-type,.service-default {flex:none;padding:2px 7px;border:1px solid var(--border);border-radius:999px;color:var(--sub);font-size:12px;line-height:1.3;white-space:nowrap}
 .service-default {border-color:#5b6b47;color:var(--lime)}
 .connection-line .endpoint {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal}
 .connection-line .service-identity>small {grid-column:1/-1}
-@media(max-width:920px){.connection-line .service-identity {display:flex;flex-wrap:wrap;align-items:center;column-gap:8px}.connection-line .endpoint {flex-basis:100%}}
-.connection-line>.service-health {grid-column:2/-1;margin:-6px 0 8px;overflow-wrap:anywhere}
+@media(max-width:920px){.connection-line .service-identity {display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;row-gap:6px}.connection-line .endpoint {flex-basis:100%}}
+.connection-line>.service-health {grid-column:2/-1;margin:-4px 0 12px;overflow-wrap:anywhere}
 /* An unpacked package's author tools, under its badges at the top of its page. */
-.author-bar {display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;margin:0 0 14px;padding:10px 12px 10px 14px;border:1px dashed #4a473f;border-radius:11px;background:#1f1e1b}
-.author-folder {flex:1 1 18em;min-width:0;display:grid;gap:2px}.author-folder code {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}
-.settings .author-bar>.row {margin:0}
+.author-bar {display:flex;align-items:center;flex-wrap:wrap;gap:14px 20px;margin:6px 0 18px;padding:14px 16px 14px 18px;border:1px dashed #4a473f;border-radius:11px;background:#1f1e1b}
+.author-folder {flex:1 1 18em;min-width:0;display:grid;gap:6px}.author-folder small {line-height:1.4}.author-folder code {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}
+.settings .author-bar>.row {margin:0;gap:10px}
+/* A widget page's defaults: room between the intro, each setting and Save. */
+.defaults-panel>p.sub {margin-bottom:16px}.defaults-panel .package-settings-form {gap:20px}
+.defaults-panel .package-settings-form .field,.defaults-panel .package-settings-group {gap:8px}.settings .defaults-panel>.row {margin:20px 0 0}
 .connection-tools,.restore-widgets {padding-top:10px}
 .restore-widgets summary {cursor:pointer;color:var(--sub)}
 .settings .connection-tools-toggle {display:inline-flex;align-items:center}

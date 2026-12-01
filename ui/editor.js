@@ -1173,7 +1173,7 @@ function connections(widget){
 // next placement; Apply to every placement also overwrites existing ones, after asking.
 function defaultsPanel(kind,pkg){
   const schema=pkg.settings,draft=defaultValues(config,kind,schema),saved=savedDefaults(config,kind);
-  const box=panel('Defaults for new placements');
+  const box=panel('Defaults for new placements');box.classList.add('defaults-panel');
   box.querySelector('h2').append(el('span','scope-tag','Every new placement'));
   const uses=placements(config,kind).length,status=el('small','sub');
   const save=button('Save defaults',()=>{
