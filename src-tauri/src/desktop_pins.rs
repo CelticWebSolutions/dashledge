@@ -328,6 +328,20 @@ pub fn desktop_pin_reset(window: WebviewWindow, id: String) -> Result<(), String
     reset_windows(&id);
     Ok(())
 }
+/// Whether a canvas a desktop window reports is a shape worth locking to.
+fn aspect_ok(w: f64, h: f64) -> bool {
+    (1.0..=10000.0).contains(&w) && (1.0..=10000.0).contains(&h) && (w / h).clamp(0.05, 20.0) == w / h
+}
+/// From a desktop window: the canvas its page or section draws at. The window keeps that
+/// shape from now on, so resizing it scales the widget with no bars.
+#[tauri::command]
+pub fn desktop_window_aspect(window: WebviewWindow, w: f64, h: f64) -> Result<(), String> {
+    pin_of(window.label()).ok_or("Only a desktop window can report this")?;
+    if !aspect_ok(w, h) {
+        return Err("Invalid size".into());
+    }
+    crate::spaces::lock_aspect(&window, w, h)
+}
 /// From a desktop window whose page or section is gone from the layout.
 #[tauri::command]
 pub fn desktop_pin_orphaned(window: WebviewWindow) -> Result<(), String> {
@@ -793,6 +807,16 @@ mod tests {
         assert_eq!(start_frame(&p, A, &monitors, 0).x, 700.);
         assert_eq!(display_at(&monitors, 10., 10.), "M");
         assert_eq!(display_at(&monitors, -10., 10.), "");
+    }
+
+    #[test]
+    fn only_sane_shapes_lock_a_window() {
+        assert!(aspect_ok(1920., 540.));
+        assert!(aspect_ok(480., 540.));
+        assert!(!aspect_ok(0., 540.));
+        assert!(!aspect_ok(f64::NAN, 540.));
+        assert!(!aspect_ok(5000., 10.));
+        assert!(!aspect_ok(1e6, 1e6));
     }
 
     #[test]

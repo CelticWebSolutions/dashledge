@@ -208,3 +208,18 @@ void ew_desktop_window(void *pointer, bool every_space, bool above) {
     window.collectionBehavior=behavior;
     window.hasShadow=NO;
 }
+
+// Keeps a pinned window at its widget's shape, so resizing scales the widget instead of
+// leaving bars, and fixes the current size now, keeping the width and the top edge.
+void ew_window_aspect(void *pointer, double w, double h) {
+    NSWindow *window=(__bridge NSWindow *)pointer;
+    if(!(w>0&&h>0))return;
+    window.contentAspectRatio=NSMakeSize(w,h);
+    NSRect content=[window contentRectForFrameRect:window.frame];
+    CGFloat height=round(content.size.width*h/w);
+    if(fabs(height-content.size.height)<1)return;
+    CGFloat top=NSMaxY(content);
+    content.size.height=height;
+    content.origin.y=top-height;
+    [window setFrame:[window frameRectForContentRect:content] display:YES];
+}

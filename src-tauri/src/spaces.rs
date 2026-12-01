@@ -13,6 +13,7 @@ extern "C" {
     fn ew_spaces_json() -> *mut c_char;
     fn ew_watch_spaces(changed: extern "C" fn());
     fn ew_desktop_window(window: *mut c_void, every_space: bool, above: bool);
+    fn ew_window_aspect(window: *mut c_void, w: f64, h: f64);
     fn free(ptr: *mut c_void);
 }
 
@@ -108,6 +109,17 @@ pub fn place_window(win: &tauri::WebviewWindow, every_space: bool, above: bool) 
     win.run_on_main_thread(move || {
         if let Ok(ptr) = native.ns_window() {
             unsafe { ew_desktop_window(ptr, every_space, above) }
+        }
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// Locks a pinned window to its widget's shape (`w` by `h`) and fixes its size now.
+pub fn lock_aspect(win: &tauri::WebviewWindow, w: f64, h: f64) -> Result<(), String> {
+    let native = win.clone();
+    win.run_on_main_thread(move || {
+        if let Ok(ptr) = native.ns_window() {
+            unsafe { ew_window_aspect(ptr, w, h) }
         }
     })
     .map_err(|e| e.to_string())
