@@ -21,10 +21,14 @@ import {blurFrames,deliverMetrics} from './package-bridge.js';
 import {editPackageSettings,settingValues} from './package-settings.js';
 import {applyTileColors,readPreview,PREVIEW_KEY} from './placement-colors.js';
 import {openSettingsAt} from './settings-route.js';
+import {desktopParams,desktopTarget,MISSING} from './desktop-host.js';
 import {TOUCH_TEST_KEY,TOUCH_RESULT_KEY,readRequest,placeTarget,judge} from './touch-test.js';
 const $=s=>document.querySelector(s);
 await loadPackages();
 let config=ensure();
+// A window pinned to the Mac desktop shows one page or section, never the Edge's current page.
+const desktop=desktopParams(location.search);
+if(desktop)document.body.classList.add('desktop-host');
 syncInstalled(config,[...installedPackages.values()]);
 let page,tiles=[],timer,metrics={},sample=0;
 const history=new Map(),feeds=new Map();
@@ -198,11 +202,20 @@ function pxScale(){
 }
 addEventListener('resize',pxScale);
 function mount(){
-  config=state();page=current(config);
+  config=state();
+  const target=desktop&&desktopTarget(desktop,config,prefs.vertical);
+  if(target?.missing)return showMissing(target.missing);
+  $('#tiles .desktop-missing')?.remove();
+  page=target?target.view:current(config);
   $('#tiles').setAttribute('aria-label',page.name);
-  const soloKind=page.slots.length===1?page.slots[0].kind:null;
+  // A pinned section draws as the tile it is on the Edge, not as a full-screen page.
+  const soloKind=!target?.single&&page.slots.length===1?page.slots[0].kind:null;
   document.body.classList.toggle('full-widget',['spotify','applemusic','googledesk','shortcuts','photos','markets'].includes(soloKind)||!!slackWidgets[soloKind]||soloKind==='rundmd'||originalKinds.includes(soloKind)||config.plugins.some(p=>p.id===soloKind&&p.apiVersion===2));
   const frame=window.frameElement;
+  if(frame&&target){
+    const canvas=target.single?target.canvas.join('x'):'';
+    if((frame.dataset.canvas||'')!==canvas){if(canvas)frame.dataset.canvas=canvas;else delete frame.dataset.canvas;frame.dispatchEvent(new Event('dashboardfit'))}
+  }
   if(frame){
     const music=['spotify','applemusic'].includes(soloKind),native=['applemusic','googledesk','shortcuts','photos','markets','clock','world','rundmd'].includes(soloKind)||instrumentKinds.includes(soloKind)||!!slackWidgets[soloKind]||nativeViewport(soloKind)||config.plugins.some(p=>p.id===soloKind&&p.viewport==='native');
     if(frame.hasAttribute('data-full-spotify')!==music||frame.hasAttribute('data-native-viewport')!==native){
@@ -212,11 +225,12 @@ function mount(){
     }
   }
   pxScale();
+  // A desktop window mounts only its own page; the Edge also warms the others.
+  const shownPages=target?[page]:[page,...config.pages.filter(p=>p.id!==page.id)];
   for(const [id,view] of mountedPages){
-    if(!config.pages.some(p=>p.id===id)){removePage(view);mountedPages.delete(id)}
+    if(!shownPages.some(p=>p.id===id)){removePage(view);mountedPages.delete(id)}
   }
-  // Start the displayed page first, then warm the other configured dashboards.
-  for(const p of [page,...config.pages.filter(p=>p.id!==page.id)]){
+  for(const p of shownPages){
     let view=mountedPages.get(p.id);
     // Package settings reach a live view by message, so they don't rebuild the page.
     const signature=JSON.stringify([p.slots.map(({packageSettings,colors,...slot})=>slot),p.slots.map(s=>originalKinds.includes(s.kind)
@@ -243,6 +257,15 @@ function mount(){
   if($('#picker')?.open)renderPages();
   const usedFeeds=new Set([...mountedPages.values()].flatMap(v=>v.tiles.map(t=>t.feed)));
   for(const key of feeds.keys())if(!usedFeeds.has(key))feeds.delete(key);
+}
+// The pinned page or section is gone: say so once and tell Dashledge, which flags the
+// pin in Settings.
+function showMissing(what){
+  for(const view of mountedPages.values())removePage(view);
+  mountedPages.clear();tiles=[];
+  if($('#tiles .desktop-missing'))return;
+  $('#tiles').replaceChildren(el('p','desktop-missing',MISSING[what]));
+  invoke('desktop_pin_orphaned').catch(()=>{});
 }
 function switchPage(next){activate(next);mount();if($('#picker').open)$('#picker').close()}
 // A bundled widget whose manifest asks for a connection shows nothing until it has one.
@@ -274,12 +297,13 @@ $('#widget-pages').onclick=openPages;
 $('#picker-settings').onclick=()=>{$('#picker').close();openSettingsAt({tab:'Layouts',page:page.id}).catch(()=>{})};
 $('#dismiss').onclick=()=>$('#picker').close();
 window.addEventListener('edgepageswipe',({detail:step})=>{
+  if(desktop)return;
   if(document.querySelector('dialog[open]')||config.pages.length<2)return;
   const index=config.pages.findIndex(p=>p.id===page.id);
   switchPage(config.pages[(index+step+config.pages.length)%config.pages.length]);
 });
-window.addEventListener('edgepagepicker',openPages);
-window.addEventListener('storage',e=>{if(['edge-workbench.layout.v1','edge.current'].includes(e.key))mount()});
+window.addEventListener('edgepagepicker',()=>{if(!desktop)openPages()});
+window.addEventListener('storage',e=>{if(e.key==='edge-workbench.layout.v1'||(!desktop&&e.key==='edge.current'))mount()});
 // Touch test from Settings › Display & touch: only the Edge shows it, not the preview
 // window or the Pages & layouts stage. The first tap is judged and reported back.
 const onEdge=()=>{try{return window.parent!==window&&window.parent.document.body.classList.contains('edge-output')}catch{return false}};

@@ -25,6 +25,9 @@
 .full-widget .original-widget {border-radius:0;animation:none}
 #widget-pages {position:fixed;left:0;top:50%;transform:translateY(-50%);z-index:2;pointer-events:none;width:14px;height:60px;min-height:44px;padding:0;border:0;border-radius:0 7px 7px 0;background:#353a38;color:white;font:18px system-ui;opacity:0}
 #widget-pages:focus-visible {opacity:1;width:24px}
+/* A page or section pinned to the Mac desktop has no page selector (desktop-host.js). */
+.desktop-host #widget-pages {display:none}
+.desktop-missing {margin:auto;max-width:36em;padding:24px;color:#c9ccc4;font:500 20px/1.4 -apple-system,BlinkMacSystemFont,sans-serif;text-align:center}
 
 #tiles {display:grid;grid-template: minmax(0,1fr) / minmax(0,1fr)}
 .tile-grid {display:grid;grid-area:1/1;min-height:0;min-width:0;gap:.6em}

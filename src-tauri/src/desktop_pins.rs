@@ -370,8 +370,8 @@ pub fn label(pin: &str, space: &str) -> String {
 }
 fn url(pin: &Pin) -> String {
     match &pin.slot {
-        Some(slot) => format!("index.html?host=desktop&page={}&slot={slot}", pin.page),
-        None => format!("index.html?host=desktop&page={}", pin.page),
+        Some(slot) => format!("desktop.html?host=desktop&page={}&slot={slot}", pin.page),
+        None => format!("desktop.html?host=desktop&page={}", pin.page),
     }
 }
 

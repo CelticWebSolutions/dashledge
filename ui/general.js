@@ -37,7 +37,10 @@ export function onGeneral(callback){
 export function dimensions(vertical){return vertical?[540,1920]:[1920,540]}
 export function fitDashboard(screen,frame,fillWindow=false){
   function fit(){
-    const vertical=general().vertical,[w,h]=dimensions(vertical);
+    const vertical=general().vertical;
+    // A pinned desktop section sets its own canvas: the size it has on the Edge's page.
+    const canvas=frame.dataset?.canvas?.split('x').map(Number);
+    const [w,h]=canvas?.length===2&&canvas.every(v=>v>0)?canvas:dimensions(vertical);
     screen.dataset.vertical=String(vertical);
     if(!fillWindow)screen.style.aspectRatio=w+'/'+h;
     // Lay native-viewport pages out at the destination size so text is rasterized there.
