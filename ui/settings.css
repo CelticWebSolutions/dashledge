@@ -772,8 +772,8 @@ body.box-moving,body.box-moving * {cursor:grabbing!important}
 .pin-sheet .segments button.selected {background:#ece6d6;color:#191a18}
 .settings button.layouts-pinned {min-height:32px;padding:4px 12px;border-radius:999px;font-size:13px}
 
-/* A tray tile being dragged onto a Desktop (editor.js tileDrag). */
+/* A tray tile being dragged onto a section or a Desktop (editor.js trayDrag). */
 .settings .drag-layer {position:fixed;inset:0;z-index:1000;display:block;padding:0;pointer-events:none}
 .settings .drag-layer .drag-ghost {position:absolute;left:0;top:0;opacity:.94;box-shadow:0 14px 34px #000b;border-color:var(--lime)}
-.desk-tray .tray-tile {touch-action:none;user-select:none;-webkit-user-select:none}
-.desk-tray .tray-tile img {-webkit-user-drag:none}
+.tray .tray-tile {touch-action:none;user-select:none;-webkit-user-select:none}
+.tray .tray-tile img {-webkit-user-drag:none}
