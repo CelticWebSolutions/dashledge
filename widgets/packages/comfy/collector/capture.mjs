@@ -111,6 +111,9 @@ async function worker(config,index){
     const u=new URL('ws',base);u.protocol=base.protocol==='https:'?'wss:':'ws:';
     const socket=new WebSocket(u, {headers:config.key ? {Authorization:'Bearer '+config.key} : {}});ws=socket;
     socket.binaryType='arraybuffer';
+    // Ask to observe: with the Dashledge observer node installed, ComfyUI shares every job's progress
+    // and previews, including jobs queued from its web page. Without it the flag is ignored.
+    socket.onopen=()=>{try{socket.send(JSON.stringify({type:'feature_flags',data:{observer:true,supports_preview_metadata:true}}));}catch{}};
     socket.onclose=()=>{if(ws===socket)ws=null;};
     socket.onerror=()=>socket.close();
     socket.onmessage=e=>{

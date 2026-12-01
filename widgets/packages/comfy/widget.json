@@ -72,7 +72,8 @@
         "Enter the address you open ComfyUI at, usually on port 8188.",
         "If ComfyUI runs on another machine, start it with --listen so this Mac can reach it.",
         "For live previews while an image generates, start ComfyUI with --preview-method auto.",
-        "Add a second worker as another connection."
+        "Add a second worker as another connection.",
+        "To also see previews of jobs queued from ComfyUI’s web page, add the Dashledge observer node to ComfyUI’s custom_nodes."
       ],
       "address": {
         "label": "Worker URL",
@@ -82,6 +83,10 @@
         "label": "Bearer token",
         "optional": true,
         "hint": "Only when a proxy in front of ComfyUI asks for one."
+      },
+      "link": {
+        "label": "Dashledge observer for ComfyUI",
+        "url": "https://github.com/dgruhin-hrizn/dashledge/tree/main/integrations/comfyui-observer"
       }
     }
   },
