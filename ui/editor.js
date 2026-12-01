@@ -1618,8 +1618,20 @@ function desktopCard(){
   const actions=el('div','desk-end');
   actions.append(badge,button('Pin a widget…',()=>openPinSheet({},()=>draw(true)),'primary'));
   const grid=el('div','desk-spaces'),unreadable=el('p','sub');
-  const tip=el('p','sub desk-tip');tip.append('Hold ',el('kbd','','⌥ Option'),' and drag a pinned widget to move it. Drag an edge to resize. Moving it on one Space leaves the others where they were.');
-  section.append(el('p','sub desk-pins-lead','Widgets and pages that sit on your Mac’s desktop. Each Space keeps its own set, and a widget pinned to several Spaces remembers where it sits on each. Pin from here, or from Page options and the section panel in Edge.'),unreadable,grid,tip);
+  section.append(unreadable,grid);
+  // The cream card on top: what this is, and how to move a pin, big enough to find.
+  const hero=el('section','panel desk-hero pins-hero'),about=el('div','pins-about'),move=el('div','pins-move');
+  about.append(el('h2','','Your widgets, on your Mac’s desktop'),
+    el('p','pins-lead','Pin any widget from your Edge, or a whole page, to your Mac’s desktop. It sits behind your windows, stays live and clickable, and keeps working with the Edge off.'),
+    el('p','pins-lead','Each Desktop (Space) keeps its own set. Pin a widget to one Desktop, several, or every one. Pin from here, or from Page options and the section panel in Edge.'));
+  const keys=el('div','pins-keys');keys.setAttribute('aria-label','Hold Option and drag');
+  keys.append(el('kbd','pins-key','⌥ Option'),el('span','pins-plus','+'),el('span','pins-drag','drag'));
+  const steps=el('ul','pins-steps');
+  for(const [strong,rest] of [['Move it:',' hold ⌥ Option, then drag the widget anywhere.'],['Resize it:',' drag any of its edges.'],['Each Desktop',' remembers its own spot, so moving it here leaves the others.'],['Lost one?',' Choose ⋯ › Reset position.']]){
+    const li=el('li');li.append(el('strong','',strong),rest);steps.append(li);
+  }
+  move.append(el('h3','','Move a pinned widget'),keys,steps);
+  hero.append(about,move);
   let signature='';
   const act=async(work)=>{try{await work();await reloadPins();draw(true)}catch(e){notice(String(e.message||e))}};
   const rowFor=(pin,column,list)=>{
@@ -1672,7 +1684,7 @@ function desktopCard(){
       col.append(name,thumb(column,monitors),rows);return col;
     }));
   }
-  return {section,actions,draw};
+  return {hero,section,actions,draw};
 }
 // Outlines on Display & touch's map: what's pinned to the Space in front.
 function outlinePins(box,shown){
@@ -1690,7 +1702,7 @@ function outlinePins(box,shown){
 }
 function desktopTab(){
   const card=desktopCard();
-  main.append(heading('Desktop',card.actions),card.section);
+  main.append(heading('Desktop',card.actions),card.hero,card.section);
   const refresh=()=>Promise.all([invoke('display_info').catch(()=>signals.display),reloadPins().catch(()=>desktopPins)])
     .then(([d])=>{signals.display=d;card.draw()}).catch(e=>notice(String(e.message||e)));
   if(signals.display)card.draw();

@@ -668,7 +668,20 @@
 /* This Mac → Display & touch → On the desktop: pages and widgets pinned to the Mac's
    desktop, one column per Desktop (ui/editor.js desktopCard, ui/desktop-pins-view.js). */
 .settings .desk-pins {padding:20px 22px;border-radius:18px}
-.desk-pins-lead {margin:0;max-width:62em;font-size:15px}
+/* Desktop: the cream card explaining pins, with the move gesture large (editor.js desktopCard). */
+.settings .pins-hero {grid-template-columns:minmax(0,1.25fr) minmax(320px,1fr);align-items:stretch}
+.pins-about {display:flex;flex-direction:column;justify-content:center;gap:12px;min-width:0}
+.pins-about h2 {margin:0!important;font-size:34px!important;font-weight:700;letter-spacing:-.04em;line-height:1.05}
+.pins-lead {margin:0;color:var(--sub);font-size:17px;line-height:1.45;max-width:36em}
+.pins-move {display:flex;flex-direction:column;gap:12px;padding:18px 20px;border-radius:14px;background:#e2dbc8;min-width:0}
+.pins-move h3 {margin:0;font-size:15px;font-weight:650;text-transform:uppercase;letter-spacing:.08em;color:var(--sub)}
+.pins-keys {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.pins-key {display:inline-flex;align-items:center;min-height:56px;padding:0 20px;border:2px solid var(--ink);border-bottom-width:5px;border-radius:12px;background:#f7f3e8;color:var(--ink);font:700 26px/1 -apple-system,BlinkMacSystemFont,sans-serif}
+.pins-plus {font-size:28px;font-weight:600;color:var(--sub)}
+.pins-drag {display:inline-flex;align-items:center;min-height:56px;padding:0 20px;border-radius:12px;background:var(--ink);color:#ece6d6;font:700 26px/1 -apple-system,BlinkMacSystemFont,sans-serif}
+.pins-steps {margin:0;padding:0;list-style:none;display:grid;gap:8px;font-size:16px;line-height:1.4;color:var(--fg)}
+.pins-steps strong {font-weight:650}
+@media(max-width:980px){.settings .pins-hero{grid-template-columns:minmax(0,1fr)}}
 .admin-heading .desk-end {display:flex;gap:10px;align-items:center;margin-left:auto}
 .desk-pins-head {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:2px}
 .desk-pins-head h2 {margin:0!important;font-size:19px!important}
