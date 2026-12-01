@@ -713,3 +713,4 @@
 .pin-sheet .segments {display:inline-flex;padding:3px;border:1px solid var(--border);border-radius:10px;gap:2px}
 .pin-sheet .segments button {min-height:36px;border:0;border-radius:7px;background:transparent;color:var(--sub)}
 .pin-sheet .segments button.selected {background:#ece6d6;color:#191a18}
+.settings button.layouts-pinned {min-height:32px;padding:4px 12px;border-radius:999px;font-size:13px}

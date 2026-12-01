@@ -169,11 +169,26 @@ function pageControls(p){
     button('Rename',()=>nameDialog('Rename page',p.name,name=>change(()=>p.name=name))),
     button('Move left',()=>move(-1)),button('Move right',()=>move(1)),
     button('Duplicate',()=>change(()=>{const copy=duplicatePage(config,p);chosen=copy.id;index=0;activate(copy)})),
+    button('Pin to desktop…',()=>pinFrom({page:p.id,slot:''})),
     button('Delete',()=>{if(config.pages.length===1)return notice('Keep at least one page.');formDialog('Delete '+p.name+'?',[el('p','sub','Undo can restore this page.')],()=>change(()=>{config.pages.splice(config.pages.indexOf(p),1);chosen=config.pages[0].id;index=0;activate(page())}))}),
     ));
   const undoButton=decorated('Undo',()=>{config=JSON.parse(undo.pop());save(config);chosen=page().id;index=0;activate(page());render()},'undo');
   undoButton.disabled=!undo.length;
-  return row(options,undoButton);
+  // Where this page, or a widget on it, is pinned to the Mac desktop.
+  const pinned=pagePinned(p,desktopPins.pins||[],pinDesktops());
+  if(!pinsLoaded){pinsLoaded=true;reloadPins().then(()=>{if(tab==='Layouts')render()}).catch(()=>{})}
+  const r=row(options,undoButton);
+  if(pinned){const b=button(pinned,()=>go('Display'),'market-badge ok layouts-pinned');b.title='Manage in This Mac › Display & touch';r.append(b)}
+  return r;
+}
+let pinsLoaded=false;
+// Pin a page or section from Pages & layouts: the same sheet as Display & touch.
+async function pinFrom(preset){
+  try{
+    await reloadPins();
+    if(!signals.display)signals.display=await invoke('display_info');
+  }catch(e){return notice(String(e.message||e))}
+  openPinSheet(preset,()=>render());
 }
 function configureWidget(kind,slot,save,title){
   if(kind==='photos')editPhotos(slot.photoDisplay,photoDisplay=>save({photoDisplay}),{title});
@@ -241,6 +256,7 @@ function placementPanel(p,i,s,assign,vertical){
   }
   if(options.length)box.append(group('Options',...options));
   const edits=row(decorated('Split',()=>change(()=>split(p,i,vertical?'row':'column')),'split'),decorated('Stack',()=>change(()=>split(p,i,vertical?'column':'row')),'stack'));
+  if(s.kind!=='empty')edits.append(button('Pin to desktop…',()=>pinFrom({page:p.id,slot:s.id})));
   box.append(group('Section',edits));
 
   // A draft that previews on the Edge.
