@@ -1,7 +1,7 @@
 import {leapAddress,leapShown,pairingText,bridgeLabel,findText} from './leap-pairing.js';
 import {slackSettings,slackAccount} from './slack.js';
 import {slackWidgets,slackTarget} from './slack-catalog.js';
-import {googleSettings} from './google-desk.js';
+import {googleSettings,mailSummary} from './google-desk.js';
 import {mountDmd} from './rundmd/player.js';
 import {editWatchlist} from './market-watchlist.js';
 import {marketConnection,marketPicker} from './markets.js';
@@ -932,13 +932,26 @@ function connectionsTab(){
   for(const t of tests)if(!sourcesStatus.has(t.key))t.test();
   // Accounts several widgets share.
   // Accounts several widgets share: a row of cards under Servers and Mac access, side by side.
-  // Every card flows into balanced columns, so a short Servers list leaves no hole.
-  const accountGrid=[];
-  const account=(title,uses,node)=>{const b=el('section','panel account-card');b.append(el('h2','',title),el('small','sub','Shared account · used by '+uses+'.'),node);accountGrid.push(b);return b};
-  if(Object.keys(slackWidgets).some(k=>installed(config,k)))account('Slack workspace','every Slack widget',slackSettings());
-  if(installed(config,'markets'))account('Alpaca market data','Market Watch',marketConnection());
-  if(installed(config,'googledesk'))account('Mail & Calendar','Mail & Calendar',googleSettings());
-  if(!accountGrid.length)accountGrid.push(panel('Accounts',el('p','empty-info','No installed widget uses a shared account.')));
+  const accountGrid=[],accountPaints=[];
+  // Each account is one row: its brand, who uses it and whether it's connected. Its
+  // form waits behind Connect or Manage, so the page shows state, not instructions.
+  const account=(title,uses,node,kind,status)=>{
+    const card=el('details','panel account-card'),head=el('summary','account-row'),text=el('div','account-text'),state=el('span','market-badge'),action=el('span','account-action');
+    text.append(el('strong','',title),el('small','sub','Used by '+uses));
+    head.append(tag(kind),text,state,action);card.append(head,el('div','account-body'));card.lastChild.append(node);
+    const paint=async()=>{
+      const [label,tone,ok]=await Promise.resolve(status()).catch(()=>['Couldn’t check','danger',false]);
+      state.textContent=label;state.className='market-badge '+tone;action.textContent=card.open?'Done':ok?'Manage':'Connect';
+      card.classList.toggle('connected',!!ok);
+    };
+    card.addEventListener('toggle',paint);card.addEventListener('click',e=>{if(!head.contains(e.target))setTimeout(paint,900)});
+    accountPaints.push(paint);
+    paint();accountGrid.push(card);return card;
+  };
+  if(Object.keys(slackWidgets).some(k=>installed(config,k)))account('Slack workspace','every Slack widget',slackSettings(),Object.keys(slackWidgets).find(k=>installed(config,k)),()=>slackAccount()?['Connected','ok',true]:['Not connected','',false]);
+  if(installed(config,'markets'))account('Alpaca market data','Market Watch',marketConnection(),'markets',()=>invoke('markets_status').then(s=>s==='connected'?['Connected','ok',true]:['Not connected','',false]));
+  if(installed(config,'googledesk'))account('Mail & Calendar','Mail & Calendar',googleSettings(),'googledesk',()=>[mailSummary(),'',true]);
+  if(!accountGrid.length)accountGrid.push(el('p','sub','No installed widget uses a shared account.'));
   // Mac access: what macOS refused comes first, each with its fix; then what's allowed,
   // in one line; then what macOS hasn't answered for yet. A permission for a setting
   // that's off isn't needed, and says so.
@@ -985,8 +998,12 @@ function connectionsTab(){
     list.replaceChildren(...parts);
   };
   const load=()=>invoke('mac_access').then(answer=>{if(list.isConnected)draw(answer)}).catch(e=>list.replaceChildren(el('p','sub',String(e))));
-  window.addEventListener('focus',load);cleanupTab=()=>window.removeEventListener('focus',load);
-  const flow=el('div','connections-flow');flow.append(servers,access,...accountGrid);main.append(flow);
+  const refocus=()=>{load();for(const paint of accountPaints)paint()};
+  window.addEventListener('focus',refocus);cleanupTab=()=>window.removeEventListener('focus',refocus);
+  // Servers and the shared accounts on the left, Mac access on the right.
+  const shared=el('section','shared-accounts');shared.append(el('h2','shared-title','Shared accounts'),...accountGrid);
+  const grid=el('div','connections-grid'),left=el('div','connections-column');
+  left.append(servers,shared);grid.append(left,access);main.append(grid);
   load();
 }
 // Add a connection from the Connections tab: first which widget it's for, since each
