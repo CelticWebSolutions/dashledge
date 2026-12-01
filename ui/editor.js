@@ -931,11 +931,14 @@ function connectionsTab(){
   // Test what hasn't been tested while Settings has been open, so every host says how it is.
   for(const t of tests)if(!sourcesStatus.has(t.key))t.test();
   // Accounts several widgets share.
-  const accounts=panel('Accounts'),account=(title,uses,node)=>{const b=el('section','account-block');b.append(el('h3','',title),el('small','sub','Used by '+uses+'.'),node);return b};
-  if(Object.keys(slackWidgets).some(k=>installed(config,k)))accounts.append(account('Slack workspace','every Slack widget',slackSettings()));
-  if(installed(config,'markets'))accounts.append(account('Alpaca market data','Market Watch',marketConnection()));
-  if(installed(config,'googledesk'))accounts.append(account('Mail & Calendar','Mail & Calendar',googleSettings()));
-  if(!accounts.querySelector('.account-block'))accounts.append(el('p','empty-info','No installed widget uses a shared account.'));
+  // Accounts several widgets share: a row of cards under Servers and Mac access, side by side.
+  // Every card flows into balanced columns, so a short Servers list leaves no hole.
+  const accountGrid=[];
+  const account=(title,uses,node)=>{const b=el('section','panel account-card');b.append(el('h2','',title),el('small','sub','Shared account · used by '+uses+'.'),node);accountGrid.push(b);return b};
+  if(Object.keys(slackWidgets).some(k=>installed(config,k)))account('Slack workspace','every Slack widget',slackSettings());
+  if(installed(config,'markets'))account('Alpaca market data','Market Watch',marketConnection());
+  if(installed(config,'googledesk'))account('Mail & Calendar','Mail & Calendar',googleSettings());
+  if(!accountGrid.length)accountGrid.push(panel('Accounts',el('p','empty-info','No installed widget uses a shared account.')));
   // Mac access: what macOS refused comes first, each with its fix; then what's allowed,
   // in one line; then what macOS hasn't answered for yet. A permission for a setting
   // that's off isn't needed, and says so.
@@ -983,8 +986,7 @@ function connectionsTab(){
   };
   const load=()=>invoke('mac_access').then(answer=>{if(list.isConnected)draw(answer)}).catch(e=>list.replaceChildren(el('p','sub',String(e))));
   window.addEventListener('focus',load);cleanupTab=()=>window.removeEventListener('focus',load);
-  const grid=el('div','general-grid'),left=el('div','general-column'),right=el('div','general-column');
-  left.append(servers);right.append(access,accounts);grid.append(left,right);main.append(grid);
+  const flow=el('div','connections-flow');flow.append(servers,access,...accountGrid);main.append(flow);
   load();
 }
 // Add a connection from the Connections tab: first which widget it's for, since each

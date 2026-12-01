@@ -576,3 +576,9 @@
 .access-waiting .access-row:first-of-type {border-top:0}
 .access-unused {margin:0;font-size:14px}
 .access-foot {display:block;margin-top:12px;font-size:14px}
+/* Connections: Servers, Mac access and each shared account flow into balanced columns. */
+.connections-flow {columns:3 380px;column-gap:16px}
+.settings .connections-flow>.panel {display:inline-block;width:100%;margin:0 0 16px;break-inside:avoid;border-radius:18px}
+.settings .account-card {display:flex;flex-direction:column;gap:8px;padding:18px 20px}
+.settings .account-card h2 {margin:0!important}
+.settings .account-card>small {margin-top:-4px}
