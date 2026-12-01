@@ -170,7 +170,7 @@ Each CPU, GPU, Memory, Disk and Network placement has two choices in its card un
 
 ### 6. Pin widgets to your Mac’s desktop
 
-Any widget, or a whole page, can also sit on your Mac’s desktop, behind your windows. In **Settings → Edge**, choose **Pin to desktop…** in **Page options** for a page, or in the section panel for one widget. Or use **Pin a widget…** in **Settings → Desktop**, which shows what’s pinned on each Desktop.
+Any widget, or a whole page, can also sit on your Mac’s desktop, behind your windows. In **Settings → Edge**, choose **Pin to desktop…** in **Page options** for a page, or in the section panel for one widget. Or open **Settings → Desktop**: it has a column for each Desktop, with **+ Add** to pin something there and **×** to take it off.
 
 - **Choose the Spaces.** Pin to one or more Desktops, or to **Every Space**. Each Desktop shows its own set, and a widget pinned to several Desktops remembers where it sits on each.
 - **Move it** by holding **⌥ Option** and dragging it. Drag an edge to resize it. Moving it on one Desktop leaves the others as they were.
@@ -293,7 +293,7 @@ Click the menu-bar icon to open Settings. Four tabs run across the top, with **O
 | **Widgets → Marketplace** | Reviewed plugins to install, and updates that need your approval. |
 | **Connections** | Saved connections grouped by server, shared accounts such as Slack, and macOS permissions. |
 | **This Mac → Display & touch** | Which screen is the EDGE, **Show on the Edge**, which touchscreen to take over, direct touch, **Test touch**, **Keep the Dock off the Edge**, **Show Window Preview**. Its map outlines what’s pinned to the Desktop in front. |
-| **Desktop** | Widgets and pages pinned to your Mac’s desktop, Desktop by Desktop: pin, choose Spaces, behind or above windows, reset a position, unpin. |
+| **Desktop** | Widgets and pages pinned to your Mac’s desktop, one column per Desktop: **+ Add** and **×** in each, and **⋯** to choose Desktops, show above windows or reset a position. |
 | **This Mac → Appearance** | Dashledge’s highlight and text colors, from swatches or your own. A placement can override them in its card. |
 | **This Mac → Voice** | Spoken reminders and widget speech with Kokoro, a natural voice that runs entirely on this Mac. Download the voices, pick one, set the volume and quiet hours. Nothing is spoken until you install the voices, and nothing said is sent anywhere. |
 | **Overview** | Anything that needs you, each with the button that fixes it. The button shows a count when something does. |

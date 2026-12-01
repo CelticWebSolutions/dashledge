@@ -111,3 +111,38 @@ export function pagePinned(page, pins, list) {
 export function pinEdit({id = null, page, slot = '', every, keys, above, size}) {
   return {id, page, slot: slot || null, spaces: every ? EVERY : {only: keys}, layer: above ? 'above' : 'behind', size};
 }
+
+// The "+ Add" picker of one Desktop column (`key`, or EVERY): every widget, grouped by
+// its page, then every whole page. Each says whether it's already on this Desktop.
+export function addChoices(config, pins, key, titleOf = k => k) {
+  const state = (page, slot) => {
+    const pin = pins.find(p => p.page === page && (p.slot || '') === slot && !p.orphaned);
+    if (!pin) return {state: 'new', pin: null};
+    if (pin.spaces === EVERY) return {state: key === EVERY ? 'added' : 'everywhere', pin};
+    return {state: key !== EVERY && pin.spaces.only.includes(key) ? 'added' : 'elsewhere', pin};
+  };
+  const groups = [];
+  for (const page of config.pages) {
+    const items = page.slots.filter(s => s.kind !== 'empty')
+      .map(s => ({page: page.id, slot: s.id, label: titleOf(s.kind), kind: s.kind, ...state(page.id, s.id)}));
+    if (items.length) groups.push({title: page.name + ' page', items});
+  }
+  groups.push({title: 'Whole pages', items: config.pages.map(p => ({page: p.id, slot: '', label: p.name, kind: '', ...state(p.id, '')}))});
+  return groups;
+}
+
+// The edit that puts a choice on one Desktop (or every Space): a new pin, or the
+// existing pin of that widget with this Desktop added, never a second copy.
+export function addToSpace(choice, key, size) {
+  const pin = choice.pin;
+  if (!pin) return pinEdit({page: choice.page, slot: choice.slot, every: key === EVERY, keys: key === EVERY ? [] : [key], above: false, size});
+  const every = key === EVERY || pin.spaces === EVERY;
+  const keys = every ? [] : [...new Set([...pin.spaces.only, key])];
+  return pinEdit({id: pin.id, page: pin.page, slot: pin.slot, every, keys, above: pin.layer === 'above', size: pin.size});
+}
+
+// The edit (or removal) that takes a pin off one Desktop column.
+export function removeFromSpace(pin, key) {
+  if (key === EVERY || pin.spaces === EVERY || pin.spaces.only.length < 2 || !pin.spaces.only.includes(key)) return {remove: pin.id};
+  return {remove: pin.id, space: key};
+}

@@ -668,27 +668,41 @@
 /* This Mac → Display & touch → On the desktop: pages and widgets pinned to the Mac's
    desktop, one column per Desktop (ui/editor.js desktopCard, ui/desktop-pins-view.js). */
 .settings .desk-pins {padding:20px 22px;border-radius:18px}
-/* Desktop: the cream card explaining pins, with the move gesture large (editor.js desktopCard). */
-.settings .pins-hero {grid-template-columns:minmax(0,1.25fr) minmax(320px,1fr);align-items:stretch}
-.pins-about {display:flex;flex-direction:column;justify-content:center;gap:12px;min-width:0}
-.pins-about h2 {margin:0!important;font-size:34px!important;font-weight:700;letter-spacing:-.04em;line-height:1.05}
-.pins-lead {margin:0;color:var(--sub);font-size:17px;line-height:1.45;max-width:36em}
-.pins-move {display:flex;flex-direction:column;gap:12px;padding:18px 20px;border-radius:14px;background:#e2dbc8;min-width:0}
-.pins-move h3 {margin:0;font-size:15px;font-weight:650;text-transform:uppercase;letter-spacing:.08em;color:var(--sub)}
-.pins-keys {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-.pins-key {display:inline-flex;align-items:center;min-height:56px;padding:0 20px;border:2px solid var(--ink);border-bottom-width:5px;border-radius:12px;background:#f7f3e8;color:var(--ink);font:700 26px/1 -apple-system,BlinkMacSystemFont,sans-serif}
-.pins-plus {font-size:28px;font-weight:600;color:var(--sub)}
-.pins-drag {display:inline-flex;align-items:center;min-height:56px;padding:0 20px;border-radius:12px;background:var(--ink);color:#ece6d6;font:700 26px/1 -apple-system,BlinkMacSystemFont,sans-serif}
-.pins-steps {margin:0;padding:0;list-style:none;display:grid;gap:8px;font-size:16px;line-height:1.4;color:var(--fg)}
-.pins-steps strong {font-weight:650}
-@media(max-width:980px){.settings .pins-hero{grid-template-columns:minmax(0,1fr)}}
+/* Desktop: a slim cream strip saying what pins are, with the move gesture large, then one
+   column per Desktop that adds and removes in place (editor.js desktopCard). */
+.settings .pins-strip {display:flex;align-items:center;justify-content:space-between;gap:18px 28px;flex-wrap:wrap;margin:0 0 16px;padding:14px 22px;border-radius:16px;background:var(--lime);color:var(--ink)}
+.pins-about {flex:1 1 360px;font-size:16px;line-height:1.4;color:#5d5c55}
+.pins-about strong {color:#191a18;font-weight:650}
+.pins-move {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.pins-keys {display:flex;align-items:center;gap:10px}
+.pins-key {display:inline-flex;align-items:center;min-height:48px;padding:0 16px;border:2px solid var(--ink);border-bottom-width:5px;border-radius:11px;background:#f7f3e8;color:var(--ink);font:700 22px/1 -apple-system,BlinkMacSystemFont,sans-serif}
+.pins-plus {font-size:24px;font-weight:600;color:#5d5c55}
+.pins-drag {display:inline-flex;align-items:center;min-height:48px;padding:0 16px;border-radius:11px;background:var(--ink);color:#ece6d6;font:700 22px/1 -apple-system,BlinkMacSystemFont,sans-serif}
+.pins-move-text {font-size:16px;font-weight:600;color:#191a18}
+.desk-space-title {display:grid;gap:1px;min-width:0}
+.settings .desk-space-add {flex:none;min-height:44px;padding:0 14px;border-radius:10px;font-weight:650}
+.settings .desk-pin-remove {flex:none;width:44px;height:44px;min-height:44px;padding:0;border-radius:9px;font-size:22px;line-height:1}
+.settings .desk-pin-remove:hover {border-color:#e0816a;color:#f2a08b}
+.pin-picker {width:min(560px,92vw);max-height:min(720px,86vh);padding:0;display:flex;flex-direction:column}
+.pin-picker[open] {display:flex}
+.pin-picker-head {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 20px 10px}
+.pin-picker-head h2 {margin:0}
+.pin-picker>input[type=search] {margin:0 20px 10px;min-height:44px;padding:0 14px}
+.pin-picker-list {overflow:auto;padding:0 12px 16px;display:flex;flex-direction:column}
+.pin-picker-list h3 {margin:12px 8px 4px;font-size:13px;font-weight:650;text-transform:uppercase;letter-spacing:.08em;color:var(--sub)}
+.settings .pin-choice {display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:6px 10px;border:0;border-radius:10px;background:transparent;text-align:left;color:inherit}
+.settings .pin-choice:hover:not(:disabled) {background:#ffffff10}
+.settings .pin-choice:disabled {opacity:1;cursor:default}
+.pin-choice-name {flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pin-choice-state {flex:none;font-size:14px;color:var(--lime);font-weight:600}
+.pin-choice.done .pin-choice-state {color:var(--sub);font-weight:500}
 .admin-heading .desk-end {display:flex;gap:10px;align-items:center;margin-left:auto}
 .desk-pins-head {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:2px}
 .desk-pins-head h2 {margin:0!important;font-size:19px!important}
 .desk-pins-head .desk-end {display:flex;gap:8px;align-items:center}
-.desk-spaces {display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px;margin-top:16px}
+.desk-spaces {display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px}
 .desk-space {display:flex;flex-direction:column;gap:8px;min-width:0}
-.desk-space-name {display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+.desk-space-name {display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;min-height:44px}
 .desk-space-name strong {font-size:16px;font-weight:620;white-space:nowrap}
 .desk-space-name small {font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .desk-space-name .here {color:var(--ok);font-weight:600}

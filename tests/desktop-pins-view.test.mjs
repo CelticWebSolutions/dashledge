@@ -92,3 +92,35 @@ test('edits match what desktop_pin_save reads', () => {
     {id: null, page: 'sys', slot: 'cpu1', spaces: {only: ['S2']}, layer: 'behind', size: [320, 360]});
   assert.deepEqual(pinEdit({id: 'a2', page: 'day', every: true, keys: [], above: true, size: [960, 270]}).spaces, 'every');
 });
+
+test('a Desktop’s picker groups widgets by page and says what’s already there', async () => {
+  const {addChoices} = await import('../ui/desktop-pins-view.js');
+  const groups = addChoices(config, [cpu, day], 'S2', titleOf);
+  assert.deepEqual(groups.map(g => g.title), ['System page', 'Everyday page', 'Whole pages']);
+  const find = (label, list = groups) => list.flatMap(g => g.items).find(i => i.label === label);
+  assert.equal(find('CPU').state, 'added');
+  assert.equal(find('GPU').state, 'new');
+  assert.equal(find('Everyday').state, 'everywhere');
+  assert.equal(find('CPU', addChoices(config, [cpu], 'S3', titleOf)).state, 'elsewhere');
+  assert.equal(find('Everyday', addChoices(config, [day], 'every', titleOf)).state, 'added');
+  assert.ok(!groups[0].items.some(i => i.slot === 'e'), 'empty sections are left out');
+});
+
+test('adding to a Desktop extends the widget’s pin instead of copying it', async () => {
+  const {addChoices, addToSpace} = await import('../ui/desktop-pins-view.js');
+  const find = (groups, label) => groups.flatMap(g => g.items).find(i => i.label === label);
+  const elsewhere = find(addChoices(config, [cpu], 'S3', titleOf), 'CPU');
+  assert.deepEqual(addToSpace(elsewhere, 'S3', [1, 1]),
+    {id: 'a1', page: 'sys', slot: 'cpu1', spaces: {only: ['desktop1:STUDIO', 'S2', 'S3']}, layer: 'behind', size: [320, 360]});
+  const fresh = find(addChoices(config, [], 'S3', titleOf), 'GPU');
+  assert.deepEqual(addToSpace(fresh, 'S3', [240, 270]), {id: null, page: 'sys', slot: 'g', spaces: {only: ['S3']}, layer: 'behind', size: [240, 270]});
+  assert.equal(addToSpace(fresh, 'every', [240, 270]).spaces, 'every');
+  assert.equal(addToSpace(elsewhere, 'every', [1, 1]).spaces, 'every');
+});
+
+test('removing takes a pin off one Desktop, or unpins it from its last one', async () => {
+  const {removeFromSpace} = await import('../ui/desktop-pins-view.js');
+  assert.deepEqual(removeFromSpace(cpu, 'S2'), {remove: 'a1', space: 'S2'});
+  assert.deepEqual(removeFromSpace({...cpu, spaces: {only: ['S2']}}, 'S2'), {remove: 'a1'});
+  assert.deepEqual(removeFromSpace(day, 'every'), {remove: 'a2'});
+});
