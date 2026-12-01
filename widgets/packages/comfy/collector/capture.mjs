@@ -1,18 +1,21 @@
 process.umask(0o077);
 import {mkdirSync,writeFileSync,renameSync,unlinkSync,existsSync,readdirSync} from 'node:fs';
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
 const run=promisify(execFile);
 import { context } from '../../_shared/context.mjs';
+import { decodeFrame } from './frames.mjs';
 const root = context.directory;
 import { remote, remoteSampler, sampleThisMac, isThisMac, validTarget } from '../../_shared/gpu-sampler.mjs';
 const sshDir=join(context.directory,'ssh');
 const sampleRemote=remoteSampler(remote(sshDir));
 const configs = context.sources.map(s => ({ name: s.name, url: s.address, key: s.key, gpuGuest:s.gpuGuests?.worker, gpuSsh:s.gpuGuests?.ssh }));
 const thumbs=join(root,'previews');mkdirSync(thumbs,{recursive:true,mode:0o700});
+// Live sampler frames from an earlier run belong to no job now.
+for(const f of readdirSync(thumbs))if(/^live-[01]-[a-f0-9]{16}\.(jpg|png)(\.\d+\.tmp(\.jpg)?)?$/.test(f))try{unlinkSync(join(thumbs,f))}catch{}
 const states=configs.map(({name,url})=>({name,host:new URL(url).host,status:'Connecting',active:null,pending:[],recent:[]}));
 let timer;
 function publish(){
@@ -34,6 +37,39 @@ async function worker(config,index){
   base.pathname=base.pathname.replace(/\/*$/,'/');
   let ws,nodes={},nextStats=0,nextHistory=0,lastJob,failures=0,nextImage=0;
   let streamAt = 0;
+  // Live sampler previews: only the newest frame is held, and one is written at most every second.
+  let liveFrame=null,liveTimer=null,liveWriting=false,liveAt=0;
+  const liveFiles=[];
+  function clearLive(){
+    liveFrame=null;clearTimeout(liveTimer);liveTimer=null;delete state.live;
+    for(const f of liveFiles.splice(0))try{unlinkSync(join(thumbs,f))}catch{}
+  }
+  function scheduleLive(){
+    if(liveTimer||liveWriting)return;
+    liveTimer=setTimeout(()=>{liveTimer=null;writeLive();},Math.max(0,liveAt+1000-Date.now()));
+  }
+  async function writeLive(){
+    const frame=liveFrame,job=state.active?.id;liveFrame=null;
+    if(!frame||!job)return;
+    liveWriting=true;liveAt=Date.now();
+    const filename='live-'+index+'-'+randomBytes(8).toString('hex')+'.jpg',dest=join(thumbs,filename);
+    const tmp=dest+'.'+process.pid+'.tmp',out=tmp+'.jpg';
+    try{
+      writeFileSync(tmp,frame.bytes,{mode:0o600});
+      // The server's JPEG previews are already at most --preview-size (512 px); PNG ones are converted.
+      if(frame.type==='png')await run('/usr/bin/sips',['-s','format','jpeg',tmp,'--out',out],{timeout:5000});
+      renameSync(frame.type==='png'?out:tmp,dest);
+      if(state.active?.id!==job){unlinkSync(dest);return;}
+      liveFiles.push(filename);
+      // Keep the frame the view may still be loading; drop older ones.
+      while(liveFiles.length>2)try{unlinkSync(join(thumbs,liveFiles.shift()))}catch{}
+      state.live={file:filename,id:job,at:Date.now()};publish();
+    }catch{/* A bad frame is skipped; the next one replaces it. */}
+    finally{
+      for(const f of [tmp,out])if(existsSync(f))try{unlinkSync(f)}catch{}
+      liveWriting=false;if(liveFrame)scheduleLive();
+    }
+  }
   function recordGPU(values){
     const loads=values.filter(v=>Number.isFinite(v) && v>=0 && v<=100);
     if(!loads.length)return false;
@@ -74,10 +110,18 @@ async function worker(config,index){
     if(ws)return;
     const u=new URL('ws',base);u.protocol=base.protocol==='https:'?'wss:':'ws:';
     const socket=new WebSocket(u, {headers:config.key ? {Authorization:'Bearer '+config.key} : {}});ws=socket;
+    socket.binaryType='arraybuffer';
     socket.onclose=()=>{if(ws===socket)ws=null;};
     socket.onerror=()=>socket.close();
     socket.onmessage=e=>{
-      if(typeof e.data!=='string')return;
+      if(typeof e.data!=='string'){
+        // A sampler preview. ComfyUI sends them only with --preview-method (or a job's
+        // preview_method), and only to the client that queued the job unless it gave no client_id.
+        if(!state.active)return;
+        const frame=decodeFrame(e.data);
+        if(!frame||(frame.promptId&&frame.promptId!==state.active.id))return;
+        liveFrame=frame;scheduleLive();return;
+      }
       let msg;try{msg=JSON.parse(e.data);}catch{return;}
       const d=msg.data;
       if(msg.type==='crystools.monitor' && Array.isArray(d?.gpus)){
@@ -130,7 +174,7 @@ async function worker(config,index){
       const q=await request(new URL('queue',base),config.key);
       if(!Array.isArray(q.queue_running)||!Array.isArray(q.queue_pending))throw Error('Invalid queue');
       const j=q.queue_running.length?job(q.queue_running[0]):null;
-      if(j?.id!==lastJob){nextHistory=0;nodes=j?.nodes||{};state.active=j?{id:j.id,steps:j.steps}:null;lastJob=j?.id;}
+      if(j?.id!==lastJob){clearLive();nextHistory=0;nodes=j?.nodes||{};state.active=j?{id:j.id,steps:j.steps}:null;lastJob=j?.id;}
       state.pending=q.queue_pending.slice(0,20).map(t=>({id:String(t[1]),steps:Object.keys(t[2]||{}).length}));
       state.queued=q.queue_pending.length;state.at=Date.now();state.status=j?'Rendering':'Idle';failures=0;publish();socket();
       await Promise.all([
@@ -143,7 +187,7 @@ async function worker(config,index){
       ]);
     }catch(e){
       delete state.gpuLoad;streamAt=0;state.status='Offline';state.error=e.message==='fetch failed'?'Unreachable':e.message;
-      state.active=null;lastJob=undefined;state.pending=[];delete state.queued;delete state.devices;delete state.hardware;delete state.preview;nextStats=nextHistory=0;ws?.close();failures++;
+      clearLive();state.active=null;lastJob=undefined;state.pending=[];delete state.queued;delete state.devices;delete state.hardware;delete state.preview;nextStats=nextHistory=0;ws?.close();failures++;
     }
     if(state.status!=='Offline')delete state.error;publish();
     await delay(failures?Math.min(30000,5000*failures):state.active?3000:8000);
