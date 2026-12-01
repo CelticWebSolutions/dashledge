@@ -160,7 +160,7 @@ void ew_watch_spaces(void (*changed)(void)) {
     static id observer;
     if(observer||!changed)return;
     observer=[NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceActiveSpaceDidChangeNotification
-        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){changed();}];
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note){changed();}];
 }
 
 // A pinned page or widget's window: just above the desktop icons (or floating, for
