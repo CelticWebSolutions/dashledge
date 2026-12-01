@@ -86,6 +86,26 @@ function tag(kind){const t=el('span','kind-icon');t.dataset.kind=kind;const info
 // look and work the same. `groups` is [[title, items]]; an item is {key, label, icon,
 // note: {text, tone?}, selected?, match?, aria?, drag?}. A `drag` value makes the tile
 // draggable with that data (`dragType`).
+// Category chips in one row that scrolls sideways, with ‹ and › buttons that show only
+// when there's more that way. The chosen chip is scrolled into view.
+function chipCarousel(chips){
+  const row=el('div','chip-carousel'),go=dir=>chips.scrollBy({left:dir*Math.max(160,chips.clientWidth*.7),behavior:'smooth'});
+  const arrow=(dir,label)=>{const b=button('',()=>go(dir),'chip-arrow '+(dir<0?'prev':'next'));b.append(icon('chevron'));b.setAttribute('aria-label',label);b.tabIndex=-1;return b};
+  const prev=arrow(-1,'Show earlier categories'),next=arrow(1,'Show more categories');
+  const paint=()=>{
+    const max=chips.scrollWidth-chips.clientWidth;
+    prev.hidden=chips.scrollLeft<=1;next.hidden=chips.scrollLeft>=max-1;
+    row.classList.toggle('overflows',max>1);
+  };
+  chips.addEventListener('scroll',paint,{passive:true});
+  new ResizeObserver(paint).observe(chips);
+  // A wheel turned up or down scrolls the row sideways, as a trackpad swipe does.
+  chips.addEventListener('wheel',e=>{if(Math.abs(e.deltaY)>Math.abs(e.deltaX)&&chips.scrollWidth>chips.clientWidth){chips.scrollLeft+=e.deltaY;e.preventDefault()}},{passive:false});
+  chips.addEventListener('click',()=>requestAnimationFrame(()=>chips.querySelector('.selected')?.scrollIntoView({block:'nearest',inline:'nearest',behavior:'smooth'})));
+  requestAnimationFrame(()=>{chips.querySelector('.selected')?.scrollIntoView({block:'nearest',inline:'nearest'});paint()});
+  row.append(prev,chips,next);
+  return row;
+}
 let trayQuery='';
 function widgetTray({title,groups,category,setCategory,onPick,hint,dragType='text/plain',query=''}){
   const lib=el('div','library-list tray-tiles'),search=input();search.type='search';search.placeholder='Find a widget';search.setAttribute('aria-label','Find a widget');
@@ -129,7 +149,7 @@ function widgetTray({title,groups,category,setCategory,onPick,hint,dragType='tex
   fill();
   const trayHead=el('div','tray-head');trayHead.append(el('h2','',title),searchBox);
   const section=el('section','panel library tray');section.setAttribute('aria-label','Widget library');
-  section.append(trayHead,chips,lib);
+  section.append(trayHead,chipCarousel(chips),lib);
   if(hint)section.append(el('p','sub tray-hint',hint));
   return {section,search,fill,onQuery:f=>onQuery=f};
 }

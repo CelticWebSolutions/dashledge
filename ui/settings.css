@@ -507,6 +507,17 @@
 .tray-head .search-box {flex:1;min-width:140px;border-radius:11px;background:#0a0b0a;border-color:var(--border)}
 .settings .tray-head .search-box input {line-height:40px;font-size:16px}
 .tray-chips {display:flex;flex-wrap:wrap;gap:6px}
+/* The chips as one sideways-scrolling row (editor.js chipCarousel). */
+.chip-carousel {position:relative;display:flex;align-items:center;gap:6px;min-width:0;flex:none}
+.chip-carousel .tray-chips {flex:1;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;scroll-padding-inline:4px}
+.chip-carousel .tray-chips::-webkit-scrollbar {display:none}
+.chip-carousel .tray-chips button {flex:none;white-space:nowrap}
+.settings .chip-arrow {flex:none;display:grid;place-items:center;width:36px;height:36px;min-height:36px;padding:0;border-radius:50%;border-color:var(--border);background:var(--panel2);color:var(--fg)}
+.settings .chip-arrow:hover {border-color:var(--lime);color:var(--lime)}
+.settings .chip-arrow[hidden] {display:grid;visibility:hidden}
+.chip-carousel:not(.overflows) .chip-arrow {display:none!important}
+.chip-arrow .admin-icon {width:16px;height:16px}
+.chip-arrow.prev .admin-icon {transform:rotate(90deg)}.chip-arrow.next .admin-icon {transform:rotate(-90deg)}
 .settings .tray-chips button {min-height:36px;padding:0 13px;border-radius:999px;border-color:transparent;background:transparent;color:var(--sub);font-size:15px}
 .settings .tray-chips button.selected {border-color:var(--line);background:var(--panel2);color:var(--fg)}
 .settings .tray-tiles {display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:10px;align-content:start;padding:2px}
