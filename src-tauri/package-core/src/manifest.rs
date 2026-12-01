@@ -230,10 +230,88 @@ pub struct View {
     pub entry: String,
     #[serde(default)]
     pub viewport: Viewport,
-    /// The view follows Dashledge's text and highlight colours (the SDK theme), so
-    /// each placement may override them.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub theme: bool,
+    /// Which of Dashledge's colours the view follows (the SDK theme), so each placement
+    /// may override them. `true` is both, `false` (the default) neither, or a list drawn
+    /// from `"accent"` and `"text"`.
+    #[serde(default, skip_serializing_if = "Theme::is_none")]
+    pub theme: Theme,
+}
+
+/// One of the two colours a view can follow: the highlight or the text.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeColor {
+    Accent,
+    Text,
+}
+
+/// The colours a view follows, sorted and without repeats. In widget.json it is `true`
+/// (both), `false` (neither) or a list such as `["accent"]`; it is written back the same
+/// way, with both colours as `true`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "Value", into = "RawTheme")]
+pub struct Theme(Vec<ThemeColor>);
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum RawTheme {
+    All(bool),
+    Some(Vec<ThemeColor>),
+}
+
+impl Theme {
+    pub fn both() -> Self {
+        Theme(vec![ThemeColor::Accent, ThemeColor::Text])
+    }
+    pub fn is_none(&self) -> bool {
+        self.0.is_empty()
+    }
+    pub fn has(&self, color: ThemeColor) -> bool {
+        self.0.contains(&color)
+    }
+    pub fn colors(&self) -> &[ThemeColor] {
+        &self.0
+    }
+}
+
+impl TryFrom<Value> for Theme {
+    type Error = String;
+    fn try_from(raw: Value) -> Result<Self, String> {
+        const SHAPE: &str = "view.theme must be true, false, or a list drawn from \"accent\" and \"text\".";
+        let list = match raw {
+            Value::Bool(true) => return Ok(Theme::both()),
+            Value::Bool(false) => return Ok(Theme::default()),
+            Value::Array(list) => list,
+            _ => return Err(SHAPE.into()),
+        };
+        if list.is_empty() {
+            return Err("view.theme lists no colours; use false for a view that follows neither.".into());
+        }
+        let mut colors = Vec::with_capacity(list.len());
+        for item in list {
+            let color = match item.as_str() {
+                Some("accent") => ThemeColor::Accent,
+                Some("text") => ThemeColor::Text,
+                _ => return Err(SHAPE.into()),
+            };
+            if colors.contains(&color) {
+                return Err("view.theme names a colour twice.".into());
+            }
+            colors.push(color);
+        }
+        colors.sort();
+        Ok(Theme(colors))
+    }
+}
+
+impl From<Theme> for RawTheme {
+    fn from(theme: Theme) -> Self {
+        match theme.0.len() {
+            0 => RawTheme::All(false),
+            2 => RawTheme::All(true),
+            _ => RawTheme::Some(theme.0),
+        }
+    }
 }
 
 /// How a connection's saved credential goes on each request. Dashledge adds it; package
@@ -1904,12 +1982,32 @@ mod tests {
     #[test]
     fn a_view_may_follow_the_dashledge_theme() {
         let themed = validate(&view_only(json!({"view": {"entry": "index.html", "theme": true}})), Origin::Installed).unwrap();
-        assert!(themed.view.theme);
+        assert_eq!(themed.view.theme, Theme::both());
         assert_eq!(serde_json::to_value(&themed).unwrap()["view"]["theme"], json!(true));
         let plain = validate(&view_only(json!({})), Origin::Installed).unwrap();
-        assert!(!plain.view.theme);
+        assert!(plain.view.theme.is_none());
         assert!(serde_json::to_value(&plain).unwrap()["view"].get("theme").is_none());
+        let off = validate(&view_only(json!({"view": {"entry": "index.html", "theme": false}})), Origin::Installed).unwrap();
+        assert!(off.view.theme.is_none());
+        assert!(serde_json::to_value(&off).unwrap()["view"].get("theme").is_none());
         assert!(validate(&view_only(json!({"view": {"entry": "index.html", "theme": "yes"}})), Origin::Installed).is_err());
+    }
+
+    #[test]
+    fn a_view_may_follow_only_some_theme_colours() {
+        let theme = |value: Value| validate(&view_only(json!({"view": {"entry": "index.html", "theme": value}})), Origin::Installed);
+        let accent = theme(json!(["accent"])).unwrap();
+        assert!(accent.view.theme.has(ThemeColor::Accent));
+        assert!(!accent.view.theme.has(ThemeColor::Text));
+        assert_eq!(serde_json::to_value(&accent).unwrap()["view"]["theme"], json!(["accent"]));
+        let text = theme(json!(["text"])).unwrap();
+        assert_eq!(text.view.theme.colors(), &[ThemeColor::Text]);
+        let both = theme(json!(["text", "accent"])).unwrap();
+        assert_eq!(both.view.theme, Theme::both());
+        assert_eq!(serde_json::to_value(&both).unwrap()["view"]["theme"], json!(true), "both colours write back as true");
+        for bad in [json!([]), json!(["accent", "accent"]), json!(["primary"]), json!(["Accent"]), json!([true]), json!({"accent": true}), json!(1)] {
+            assert!(theme(bad.clone()).is_err(), "{bad}");
+        }
     }
 
     #[test]

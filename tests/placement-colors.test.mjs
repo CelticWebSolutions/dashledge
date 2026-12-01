@@ -47,6 +47,25 @@ test('a placement offers only the colors its widget shows', () => {
   assert.deepEqual(colorKeys('emby', {bundled: packageInfo.get('emby')}), []);
 });
 
+test('a package offers only the colors its manifest lists', () => {
+  const bundled = theme => ({view: {entry: 'index.html', ...(theme === undefined ? {} : {theme})}});
+  assert.deepEqual(colorKeys('w', {bundled: bundled(true)}), ['accent', 'primary']);
+  assert.deepEqual(colorKeys('w', {bundled: bundled(['accent'])}), ['accent']);
+  assert.deepEqual(colorKeys('w', {bundled: bundled(['text'])}), ['primary'], 'the manifest\'s text is the Text picker');
+  assert.deepEqual(colorKeys('w', {bundled: bundled(['text', 'accent'])}), ['accent', 'primary']);
+  assert.deepEqual(colorKeys('w', {bundled: bundled(false)}), []);
+  assert.deepEqual(colorKeys('w', {bundled: bundled()}), []);
+  const plugin = theme => packageEntry({id: 'plugin.t', title: 'T', tier: 'view', view: {entry: 'index.html', theme}});
+  assert.deepEqual(plugin(['accent']).theme, ['accent']);
+  assert.deepEqual(colorKeys('plugin.t', {custom: plugin(['accent'])}), ['accent']);
+  assert.deepEqual(colorKeys('plugin.t', {custom: plugin(['text'])}), ['primary']);
+  assert.deepEqual(colorKeys('plugin.t', {custom: plugin(true)}), ['accent', 'primary']);
+  assert.deepEqual(colorKeys('plugin.t', {custom: plugin(false)}), []);
+  assert.ok(!('theme' in plugin(false)));
+  assert.ok(followsColors('plugin.t', {custom: plugin(['text'])}));
+  assert.deepEqual(colorKeys('plugin.old', {custom: {apiVersion: 2, theme: true}}), ['accent', 'primary'], 'a saved catalog entry from before the list still offers both');
+});
+
 test('a tile scopes its override and returns to General without one', () => {
   const props = new Map(), attrs = new Set();
   const box = {style: {setProperty: (k, v) => props.set(k, v), removeProperty: k => props.delete(k)},

@@ -19,12 +19,20 @@ export function followsColors(kind, options = {}) {
 // behind them, so only the text color is worth choosing.
 const textOnly = new Set(['clock', 'world', 'focus', 'notes']);
 
+// A package's `view.theme`: `true` (both colors), a list drawn from 'accent' and 'text',
+// or nothing. The manifest's 'text' is the placement's 'primary'.
+function themeKeys(theme) {
+  if (theme === true) return ['accent', 'primary'];
+  if (!Array.isArray(theme)) return [];
+  return [['accent', 'accent'], ['text', 'primary']].filter(([name]) => theme.includes(name)).map(([, key]) => key);
+}
+
 // Which colors a placement of this widget can override: 'accent' (Highlight) and
 // 'primary' (Text). Settings offers a picker only for these.
 export function colorKeys(kind, {slack = false, custom = null, bundled = null} = {}) {
   if (slack) return [];
-  if (bundled) return bundled.view?.theme ? ['accent', 'primary'] : [];
-  if (custom?.apiVersion === 2) return custom.theme ? ['accent', 'primary'] : [];
+  if (bundled) return themeKeys(bundled.view?.theme);
+  if (custom?.apiVersion === 2) return themeKeys(custom.theme);
   if (ownPalette.has(kind)) return [];
   return textOnly.has(kind) ? ['primary'] : ['accent', 'primary'];
 }
