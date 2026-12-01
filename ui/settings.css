@@ -466,3 +466,57 @@
 /* The pager names the page, so the screen title is for assistive tech only. */
 .settings .admin-heading.quiet-heading {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;margin:0}
 .settings .editor-stage {width:min(100%,1120px);margin-inline:auto}
+
+/* Under the Edge: the selected placement as a cream card, and the tray of widgets beside it. */
+.settings .layout-work {grid-template-columns:minmax(380px,1fr) minmax(0,1.15fr);gap:18px;margin-top:18px}
+.settings .placement-panel {
+  --fg:#191a18; --sub:#5d5c55; --border:#cdc6b3; --line:#bdb6a2; --panel:#ece6d6; --panel2:#e2dbc8; --lime:#191a18;
+  background:var(--panel);color:var(--fg);border:0;border-radius:18px;padding:18px 20px;gap:12px}
+.settings .placement-panel .sub,.settings .placement-panel small {color:var(--sub)}
+.settings .placement-panel button {background:transparent;border-color:var(--line);color:var(--fg)}
+.settings .placement-panel button:hover {background:#e2dbc8;border-color:#8d887a;color:var(--fg)}
+.settings .placement-panel button.primary {background:var(--ink);border-color:var(--ink);color:#ece6d6}
+.settings .placement-panel button.primary:hover {background:#2c2d2a;color:#f6f1e4}
+.settings .placement-panel input,.settings .placement-panel select,.settings .placement-panel textarea {background:#f7f3e8;border-color:var(--line);color:var(--fg)}
+.settings .placement-panel .placement-head strong {font-size:24px;letter-spacing:-.035em}
+.settings .placement-panel .placement-head small {font-size:16px}
+.settings .placement-panel .placement-head .kind-icon {width:48px;height:48px;border-radius:12px;background:var(--ink)}
+.settings .placement-group {border-top-color:var(--border);border-bottom:0;padding:12px 0 0}
+.settings .placement-group h3 {font-size:16px;letter-spacing:-.01em;text-transform:none;color:var(--fg);font-weight:650}
+.settings .placement-panel .placement-chips-row .chip {border-color:var(--line);background:transparent;color:var(--fg)}
+.settings .placement-panel .placement-chips-row .chip[aria-checked=true] {background:var(--ink);border-color:var(--ink);color:#ece6d6}
+.settings .placement-panel .chip[aria-checked=true] .chip-dot {background:var(--ok)}
+.settings .placement-panel .chip-dot {background:#a29c8c}
+.settings .placement-panel .placement-chips-row .add-chip {color:var(--sub)}
+.settings .placement-panel button.quiet {color:#6b5a2f;border-color:transparent}
+.settings .placement-panel .placement-label {color:var(--sub);font-size:15px}
+.settings .placement-panel .swatches.highlight .swatch-choice:is([aria-checked=true],.checked) {box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--ink)}
+.settings .placement-panel .swatches.text .swatch-choice {background:#20211e;border-color:#20211e;color:#d9d3c3}
+.settings .placement-panel .swatches.text .swatch-choice:is([aria-checked=true],.checked) {background:#20211e;border-color:var(--ink);box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--ink);color:#f1efe8}
+.settings .placement-panel .scope-tag.here {color:var(--fg);border-color:var(--line)}
+.settings .placement-panel .placement-bar {background:#e2dbc8;border-top:0;margin:4px -20px -18px;padding:12px 20px;border-radius:0 0 18px 18px}
+.settings .placement-panel .placement-bar .bar-note {font-size:15px}
+.settings .placement-panel .placement-bar.dirty {background:#ddd5c0}
+.settings .placement-panel .placement-bar.dirty .bar-note {color:var(--fg)}
+.settings .placement-panel .placement-bar.dirty .bar-note::before {content:"";display:inline-block;width:9px;height:9px;margin-right:9px;border-radius:50%;background:var(--data);box-shadow:0 0 0 4px #f08a4b33}
+/* The tray */
+.settings .library.tray {min-height:380px;padding:18px 20px;gap:12px;border-radius:18px;border-color:var(--border)}
+.tray-head {display:flex;align-items:center;gap:12px}
+.tray-head h2 {margin:0!important;font-size:20px!important;letter-spacing:-.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tray-head .search-box {flex:1;min-width:140px;border-radius:11px;background:#0a0b0a;border-color:var(--border)}
+.settings .tray-head .search-box input {line-height:40px;font-size:16px}
+.tray-chips {display:flex;flex-wrap:wrap;gap:6px}
+.settings .tray-chips button {min-height:36px;padding:0 13px;border-radius:999px;border-color:transparent;background:transparent;color:var(--sub);font-size:15px}
+.settings .tray-chips button.selected {border-color:var(--line);background:var(--panel2);color:var(--fg)}
+.settings .tray-tiles {display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:10px;align-content:start;padding:2px}
+.settings .tray-tiles .tray-tile {display:flex;align-items:center;gap:12px;min-height:64px;padding:10px 12px;border:1px solid var(--border);border-radius:13px;background:var(--panel2);text-align:left;cursor:grab}
+.settings .tray-tiles .tray-tile:hover {border-color:#5d605b;background:#272926}
+.settings .tray-tiles .tray-tile.selected {border-color:var(--lime);box-shadow:inset 0 0 0 1px var(--lime)}
+.tray-tile .kind-icon {width:40px;height:40px;border-radius:10px}
+.tray-text {display:grid;gap:2px;min-width:0}
+.tray-text strong {font-size:16px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tray-note {display:flex;align-items:center;gap:6px;color:var(--sub);font-size:14px;overflow:hidden;white-space:nowrap}
+.tray-note span {overflow:hidden;text-overflow:ellipsis}
+.tray-dot {width:8px;height:8px;border-radius:50%;flex:none;background:var(--sub)}.tray-dot.warning {background:#f2c94c}.tray-dot.danger {background:#ff8f80}
+.tray-hint {margin:0;font-size:14px}
+@media(max-width:900px){.settings .layout-work{grid-template-columns:minmax(0,1fr)}.settings .library.tray{contain:none;height:auto;min-height:0}.settings .tray-tiles{max-height:420px}}

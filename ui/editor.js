@@ -46,7 +46,7 @@ async function syncLayout(){
 }
 function loadMarketIds(){invoke('marketplace_installed').then(ids=>{marketIds=new Set(ids);if(tab==='Widget Studio'||tab==='Studio')render()}).catch(()=>{})}
 loadMarketIds();
-let tab='Overview',chosen=current(config).id,index=0,undo=[],statusTimer;
+let tab='Overview',chosen=current(config).id,index=0,undo=[],statusTimer,trayCategory='All';
 const main=document.querySelector('#editor');
 // Route keys (settings-route.js) name every screen: keep them stable. The top bar maps them (paintNav).
 // Tabs that were split or merged, so an old route or button still lands somewhere.
@@ -201,7 +201,7 @@ function placementPanel(p,i,s,assign,vertical){
   const name=s.kind==='empty'?'Empty section':widgetInfo(config,s.kind)?.title||titles[s.kind]||custom?.title||'Missing widget';
   const box=el('section','panel placement-panel');box.setAttribute('aria-label','Placement: '+name);
   const head=el('header','placement-head'),label=el('div','placement-name');
-  label.append(el('strong','',name),el('small','sub',p.slots.length===1?'Fills the page':'Section '+(i+1)+' of '+p.slots.length));
+  label.append(el('strong','',name),el('small','sub',p.name+' · '+(p.slots.length===1?'fills the page':'section '+(i+1)+' of '+p.slots.length)));
   head.append(tag(s.kind),label,button(s.kind==='empty'?'Add widget':'Change',()=>pickWidget(config,kind=>assign(i,kind),{stateOf})));
   box.append(head);
   const group=(title,...children)=>{const g=el('section','placement-group');g.setAttribute('aria-label',title);g.append(el('h3','',title),...children);return g};
@@ -556,29 +556,43 @@ function layouts(){
   st.caption.replaceChildren(dots);
   const s=p.slots[index],inspector=placementPanel(p,index,s,assign,vertical);
   left.append(inspector);
-  const lib=el('div','library-list'),search=input();search.type='search';search.placeholder='Find a widget';search.setAttribute('aria-label','Find a widget');
+  // The tray: every widget as a tile to drop on a section or click into the selected one,
+  // filtered by category chips and search.
+  const lib=el('div','library-list tray-tiles'),search=input();search.type='search';search.placeholder='Find a widget';search.setAttribute('aria-label','Find a widget');
   const searchBox=el('div','search-box');searchBox.append(icon('find'),search);
-  const groups=catalogGroups(config);
+  const groups=catalogGroups(config),chips=el('div','tray-chips');
+  chips.setAttribute('role','group');chips.setAttribute('aria-label','Categories');
+  if(trayCategory!=='All'&&!groups.some(([g])=>g===trayCategory))trayCategory='All';
+  const total=groups.reduce((n,[,kinds])=>n+kinds.filter(k=>widgetInfo(config,k)?.title).length,0);
+  for(const [name,label] of [['All','All '+total],...groups.map(([g])=>[g,g])]){
+    const chip=button(label,()=>{trayCategory=name;for(const c of chips.children){const on=c===chip;c.classList.toggle('selected',on);c.setAttribute('aria-pressed',String(on))}fill()},name===trayCategory?'selected':'');
+    chip.setAttribute('aria-pressed',String(name===trayCategory));chips.append(chip);
+  }
   const fill=()=>{
     lib.replaceChildren();
     const query=search.value.trim().toLowerCase();
     for(const [group,kinds] of groups){
-      const rows=[];
+      if(trayCategory!=='All'&&group!==trayCategory&&!query)continue;
       for(const k of kinds){
         const label=widgetInfo(config,k)?.title;
         if(!label||!(label.toLowerCase().includes(query)||k.toLowerCase().includes(query)))continue;
-        const b=button('',()=>assign(index,k),s.kind===k?'selected':'');
-        b.append(tag(k),el('span','',label));
-        const st=stateOf(k);if(ATTENTION.has(st.key))b.append(el('span','library-state '+st.tone,st.label));
-        b.append(icon(s.kind===k?'check':'plus'));
-        b.setAttribute('aria-label','Place '+label+' in section '+(index+1));b.draggable=true;b.ondragstart=e=>e.dataTransfer.setData('text/plain',k);rows.push(b);
+        const b=button('',()=>assign(index,k),'tray-tile'+(s.kind===k?' selected':''));
+        const st=stateOf(k),trust=trustOf(k),note=el('small','tray-note');
+        if(ATTENTION.has(st.key))note.append(el('i','tray-dot '+st.tone),el('span','',st.label));
+        else note.append(el('span','',trust.key==='builtin'?group:trust.label));
+        const text=el('span','tray-text');text.append(el('strong','',label),note);
+        b.append(tag(k),text);
+        if(s.kind===k)b.setAttribute('aria-current','true');
+        b.setAttribute('aria-label','Place '+label+' in section '+(index+1));b.draggable=true;b.ondragstart=e=>e.dataTransfer.setData('text/plain',k);
+        lib.append(b);
       }
-      if(rows.length)lib.append(el('h3','group-title',group),...rows);
     }
     if(!lib.childElementCount)lib.append(el('p','sub','No matching widgets'));
   };
   search.oninput=fill;fill();
-  const library=panel('Widget library',searchBox,lib);library.classList.add('library');
+  const trayHead=el('div','tray-head');trayHead.append(el('h2','','Add to '+p.name),searchBox);
+  const library=el('section','panel library tray');library.setAttribute('aria-label','Widget library');
+  library.append(trayHead,chips,lib,el('p','sub tray-hint','Drag a widget onto a section of the Edge, or click it to put it in the selected section.'));
   work.append(left,library);
   // The stage may have survived the redraw (see render()); keep it in place, never move it.
   if(st.panel.isConnected)main.insertBefore(strip,st.panel);else main.append(strip,st.panel);
