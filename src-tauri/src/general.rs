@@ -82,10 +82,14 @@ pub fn init(app: &tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 fn persist(file: &Path, p: &General) -> Result<(), String> {
+    persist_json(file, p)
+}
+/// Writes JSON atomically: a temporary file beside it, then a rename.
+pub(crate) fn persist_json<T: Serialize>(file: &Path, value: &T) -> Result<(), String> {
     let dir = file.parent().ok_or("Settings directory unavailable")?;
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let mut out = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
-    serde_json::to_writer(&mut out, p).map_err(|e| e.to_string())?;
+    serde_json::to_writer(&mut out, value).map_err(|e| e.to_string())?;
     out.flush().map_err(|e| e.to_string())?;
     out.persist(file).map_err(|e| e.to_string())?;
     Ok(())

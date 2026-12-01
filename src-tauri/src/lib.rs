@@ -15,6 +15,7 @@
 
 mod access;
 mod connections;
+mod desktop_pins;
 mod dock_lock;
 mod rundmd;
 mod instruments;
@@ -371,10 +372,12 @@ pub fn run() {
             display_info,
             set_edge_output,
             open_system_pane,
+            desktop_pins::desktop_pins, desktop_pins::desktop_pin_save, desktop_pins::desktop_pin_remove, desktop_pins::desktop_pin_orphaned,
         ])
         .setup(|app| {
             let _ = APP.set(app.handle().clone());
             general::init(app.handle())?;
+            desktop_pins::init(app.handle());
             package_store::init(app.handle())?;
             voice::init(app.handle())?;
             marketplace::start_checks(app.handle().clone());
