@@ -1,6 +1,6 @@
 [package]
 name = "edge-starter"
-version = "0.22.1"
+version = "0.23.0"
 description = "Dashledge touch dashboard for the CORSAIR XENEON EDGE on macOS"
 edition = "2021"
 license = "MIT"
