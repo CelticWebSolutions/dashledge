@@ -48,17 +48,24 @@ function loadMarketIds(){invoke('marketplace_installed').then(ids=>{marketIds=ne
 loadMarketIds();
 let tab='Overview',chosen=current(config).id,index=0,undo=[],statusTimer;
 const main=document.querySelector('#editor');
-// The sidebar, in three groups. Keys are route keys (settings-route.js): keep them stable.
-const navGroups=[
-  ['Your Edge',[['Overview','Overview','overview'],['Layouts','Pages & layouts','pages'],['Widget Studio','Widgets','studio'],['Connections','Connections','connections']]],
-  ['This Mac',[['Display','Display & touch','display'],['Appearance','Appearance','appearance'],['Voice','Voice','voice']]],
-  ['Dashledge',[['Updates','Updates & about','info'],['Studio','Studio','studioFile']]],
-];
+// Route keys (settings-route.js) name every screen: keep them stable. The top bar maps them (paintNav).
 // Tabs that were split or merged, so an old route or button still lands somewhere.
 const tabAlias={General:'Display',About:'Updates'};
 const sourcesStatus=new Map();
 function decorated(label,action,symbol,cls=''){const b=button(label,action,cls);b.prepend(icon(symbol));return b}
 function heading(text,actions){const h=el('header','admin-heading');h.append(el('h1','',text));if(actions)h.append(actions);return h}
+// This Mac: Display & touch, Appearance and Voice, one switch apart. The keys are routes.
+const macTabs=[['Display','Display & touch'],['Appearance','Appearance'],['Voice','Voice']];
+function macHeading(current,actions){
+  const h=heading('This Mac',actions),views=el('div','segments mac-switch');
+  views.setAttribute('role','group');views.setAttribute('aria-label','This Mac');
+  for(const [key,label] of macTabs){
+    const b=button(label,()=>{if(key!==tab)go(key)},key===current?'selected':'');
+    b.setAttribute('aria-pressed',String(key===current));views.append(b);
+  }
+  h.querySelector('h1').after(views);
+  return h;
+}
 // Widgets: what's installed and the Marketplace, one switch apart. The keys are routes.
 function widgetsHeading(current,actions){
   const h=heading('Widgets',actions),views=el('div','segments widgets-switch');
@@ -1404,7 +1411,7 @@ window.addEventListener('storage',e=>{
 // Display & touch: whether Dashledge uses the Edge, which display, its orientation, and
 // direct touch with its macOS permission. The floating window preview works either way.
 function displayTab(){
-  main.append(heading('Display & touch'));
+  main.append(macHeading('Display'));
   const show=panel('Show on the Edge'),touch=panel('Touch');
   const preview=panel('Window preview',el('p','sub','A floating 32:9 window on this Mac. It works whether the Edge is on or off, so you can try pages without the display.'),previewButton());
   const status=el('small','sub'),retry=button('Retry',async()=>{try{await invoke('retry_touch');refresh()}catch(e){notice(String(e))}});
@@ -1521,7 +1528,7 @@ function displayTab(){
 // Appearance: the text and highlight colors every placement follows unless it has its
 // own, and the placements that do.
 function appearanceTab(){
-  main.append(heading('Appearance'));
+  main.append(macHeading('Appearance'));
   const p=general();
   const swatches=(title,key,choices)=>{
     const list=el('div','swatches '+(key==='accent'?'highlight':'text'));
@@ -1655,7 +1662,7 @@ function studioTab(){
 // Voice: Dashledge's natural voice, used by spoken reminders and by any widget with
 // the `speech` permission. Settings apply at once and are the same everywhere.
 function voiceTab(){
-  main.append(heading('Voice'));
+  main.append(macHeading('Voice'));
   const intro=el('section','panel voice-intro');
   intro.append(el('h2','','Dashledge can talk'),
     el('p','','Dashledge can say your reminders out loud when they’re due, and read out what widgets want you to hear. It speaks with Kokoro, a free, natural-sounding voice that runs entirely on this Mac. What it says is never sent anywhere.'),
@@ -1725,23 +1732,35 @@ function voiceTab(){
 let cleanupTab;
 // The sidebar. Overview carries a count of what needs you; answers that arrive later
 // (Mac access, the display, the Marketplace catalog) repaint only this.
+// The top bar: four tabs for the Edge and what feeds it, then what needs you and the app menu.
+// Every route key stays reachable: This Mac's tabs switch inside it, and
+// Overview, Updates & about and Studio sit behind the needs pill and the version menu.
+const topTabs=[['Layouts','Edge',['Layouts']],['Widget Studio','Widgets',['Widget Studio','Marketplace']],['Connections','Connections',['Connections']],['Display','This Mac',macTabs.map(([key])=>key)]];
 function paintNav(){
   const nav=document.querySelector('#nav');nav.replaceChildren();
-  const needs=needsList().length;
-  for(const [group,items] of navGroups){
-    nav.append(el('div','nav-heading',group));
-    for(const [key,label,symbol] of items){
-      // Widgets holds what's installed and the Marketplace, so it's current for both.
-      const here=tab===key||key==='Widget Studio'&&tab==='Marketplace';
-      const b=decorated(label,()=>go(key),symbol,here?'active':'');
-      if(here)b.setAttribute('aria-current','page');
-      if(key==='Overview'&&needs){
-        const badge=el('span','nav-badge',String(needs));badge.setAttribute('aria-hidden','true');b.append(badge);
-        b.setAttribute('aria-label','Overview, '+needs+(needs===1?' item needs':' items need')+' you');
-      }
-      nav.append(b);
-    }
+  nav.setAttribute('role','group');
+  for(const [key,label,covers] of topTabs){
+    const here=covers.includes(tab),b=button(label,()=>go(key),here?'active':'');
+    if(here)b.setAttribute('aria-current','page');
+    nav.append(b);
   }
+  const end=document.querySelector('#topbar-end');end.replaceChildren();
+  const needs=needsList().length;
+  const pill=button('',()=>go('Overview'),'needs-pill'+(tab==='Overview'?' active':'')+(needs?' has-needs':''));
+  if(needs)pill.append(el('span','needs-count',String(needs)),el('span','',needs===1?'needs you':'need you'));
+  else pill.append(el('span','needs-dot'),el('span','','Overview'));
+  pill.setAttribute('aria-label',needs?'Overview, '+needs+(needs===1?' item needs':' items need')+' you':'Overview');
+  if(tab==='Overview')pill.setAttribute('aria-current','page');
+  const menu=el('details','app-menu');menu.dataset.menu='';
+  const summary=el('summary','app-menu-toggle');summary.append(el('span','',appVersion?'Version '+appVersion:'Dashledge'),icon('chevron'));
+  summary.id='app-version';summary.setAttribute('aria-label','Dashledge menu');
+  const items=el('div','app-menu-items');
+  for(const [key,label,symbol] of [['Updates','Updates & about','info'],['Studio','Studio','studioFile']]){
+    const b=decorated(label,()=>go(key),symbol,tab===key?'active':'');if(tab===key)b.setAttribute('aria-current','page');items.append(b);
+  }
+  menu.append(summary,items);
+  if(['Updates','Studio'].includes(tab))summary.classList.add('active');
+  end.append(pill,menu);
 }
 function render(){
   cleanupTab?.();cleanupTab=null;
@@ -1788,7 +1807,7 @@ function followTarget(target){
 }
 window.addEventListener('storage',e=>{if(e.key===ROUTE_KEY&&e.newValue)followRoute()});
 if(!followRoute())render();
-invoke('plugin:app|version').then(version=>{appVersion=version;document.querySelector('#app-version').textContent='Version '+version}).catch(()=>{});
+invoke('plugin:app|version').then(version=>{appVersion=version;paintNav()}).catch(()=>{});
 loadGeneral().then(()=>{if(['Overview','Display','Appearance','Updates','Layouts'].includes(tab))render()}).catch(e=>notice(String(e)));
 refreshSignals().catch(()=>document.querySelector('#device-status').textContent='Status unavailable');
 window.addEventListener('focus',()=>refreshSignals().catch(()=>{}));

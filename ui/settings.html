@@ -9,12 +9,14 @@
   <link rel="stylesheet" href="preview.css">
 <link rel="stylesheet" href="rundmd/widget.css"><link rel="stylesheet" href="photos.css"><link rel="stylesheet" href="mac-shortcuts.css"><link rel="stylesheet" href="markets.css"><link rel="stylesheet" href="scrollbars.css"></head>
 <body class="settings">
-  <aside class="side">
-    <div class="wordmark"><img class="brand-mark" src="dashledge-icon.png" width="30" height="30" alt=""><strong>Dashledge</strong></div>
-    <nav id="nav" aria-label="Settings"></nav>
-    <div class="hardware-status"><span class="lamp"></span><div><strong>XENEON EDGE</strong><small id="device-status">Detecting display…</small></div></div>
-    <small id="app-version"></small>
-  </aside>
+  <header class="topbar">
+    <div class="topbar-start">
+      <div class="wordmark"><img class="brand-mark" src="dashledge-icon.png" width="32" height="32" alt=""><strong>Dashledge</strong></div>
+      <div class="hardware-status" role="status"><span class="lamp"></span><span><span class="device-name">Xeneon Edge</span> · <span id="device-status">Detecting display…</span></span></div>
+    </div>
+    <nav id="nav" class="top-tabs" aria-label="Settings"></nav>
+    <div class="topbar-end" id="topbar-end"></div>
+  </header>
   <main id="editor"></main>
   <template id="about-page">
     <section class="panel about-panel">
