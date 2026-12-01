@@ -434,7 +434,7 @@ function pageStrip(p){
   const step=delta=>{const next=config.pages[(position+delta+config.pages.length)%config.pages.length];choose(next)};
   const prev=button('‹',()=>step(-1),'page-step'),next=button('›',()=>step(1),'page-step');
   prev.setAttribute('aria-label','Previous page');next.setAttribute('aria-label','Next page');prev.title='Previous page';next.title='Next page';
-  const count=el('span','page-count',config.pages.length+' pages');
+  const count=el('span','page-count','page '+(position+1)+' of '+config.pages.length);
   picker.append(toggle);
   if(pageMenuOpen){
     const menu=el('div','page-menu'),search=input(pageQuery),list=el('div','page-menu-list');
@@ -488,7 +488,8 @@ function pageStrip(p){
     document.addEventListener('pointerdown',outside,true);
   }
   const add=button('+ Add page',()=>{pageMenuOpen=false;pageQuery='';change(()=>{const next=appendPage(config);chosen=next.id;index=0;activate(next)})},'primary');
-  strip.append(picker,prev,next,count,add);
+  const tools=el('div','page-tools');tools.append(add);
+  strip.append(prev,picker,next,count,tools);
   return strip;
 }
 function layouts(){
@@ -512,9 +513,13 @@ function layouts(){
     b.ondrop=e=>{e.preventDefault();const k=e.dataTransfer.getData('text/plain');if(installed(config,k))assign(i,k)};
     const label=el('span','stage-label');label.append(empty?icon('plus'):tag(s.kind),el('span','',empty?'Add widget':name));
     hit.append(b,label);
+    if(i===index){
+      const handle=(cls,symbol,text,dir)=>{const h=button('',()=>change(()=>split(live(),i,dir)),'stage-handle '+cls);h.append(icon(symbol));h.title=text;h.setAttribute('aria-label',text+' section '+(i+1));return h};
+      hit.append(handle('split','split','Split',vertical?'row':'column'),handle('stack','stack','Stack',vertical?'column':'row'));
+    }
     if(!empty||p.slots.length>1){
       const text=empty?'Remove empty section '+(i+1):'Remove '+name+' from section '+(i+1);
-      const remove=button('−',()=>{if(empty)change(()=>{const page=live();removeSection(page,i);index=Math.min(i,page.slots.length-1)});else assign(i,'empty')},'cell-remove');
+      const remove=button('✕',()=>{if(empty)change(()=>{const page=live();removeSection(page,i);index=Math.min(i,page.slots.length-1)});else assign(i,'empty')},'cell-remove');
       remove.title=text;remove.setAttribute('aria-label',text);hit.append(remove);
     }
     return hit;
@@ -530,10 +535,27 @@ function layouts(){
     control.prepend(visual);control.setAttribute('aria-pressed',String(p.preset===key&&!p.regions));presetGrid.append(control);
   }
   const work=el('div','layout-work'),left=el('div','layout-stage');
-  const bar=row(el('h2','',p.name),pageControls(p));bar.classList.add('layout-tools');st.bar.replaceChildren(bar);
-  st.caption.replaceChildren(el('small','','LIVE · XENEON EDGE'),el('small','','Click a widget to edit its placement · '+p.slots.length+' '+(p.slots.length===1?'section':'sections')));
+  // The page's tools sit with the pager: its shape, its options and Undo, then Add page.
+  const shape=el('details','shape-menu');shape.dataset.menu='';
+  const shapeName=p.regions?'Custom':p.preset;
+  const shapeToggle=el('summary','shape-toggle');shapeToggle.append(el('span','','Shape · '+shapeName),icon('chevron'));
+  shapeToggle.setAttribute('aria-label','Layout shape: '+shapeName);
+  presetGrid.setAttribute('role','group');presetGrid.setAttribute('aria-label','Layout presets');
+  shape.append(shapeToggle,presetGrid);
+  strip.querySelector('.page-tools').prepend(shape,pageControls(p));
+  const preview=previewButton();preview.classList.remove('primary');strip.querySelector('.page-tools').append(preview);
+  st.bar.replaceChildren();
+  // The shelf under the Edge: a dot for each page, as the Edge's own page indicator.
+  const dots=el('div','shelf-dots');dots.setAttribute('role','group');dots.setAttribute('aria-label','Pages');
+  config.pages.forEach((item,at)=>{
+    const dot=button('',()=>{pageMenuOpen=false;chosen=item.id;index=0;activate(item);render()},'shelf-dot'+(item.id===p.id?' active':''));
+    dot.setAttribute('aria-label','Page '+(at+1)+': '+item.name);dot.title=item.name;
+    if(item.id===p.id)dot.setAttribute('aria-current','page');
+    dots.append(dot);
+  });
+  st.caption.replaceChildren(dots);
   const s=p.slots[index],inspector=placementPanel(p,index,s,assign,vertical);
-  left.append(inspector,panel('Layout preset',presetGrid));
+  left.append(inspector);
   const lib=el('div','library-list'),search=input();search.type='search';search.placeholder='Find a widget';search.setAttribute('aria-label','Find a widget');
   const searchBox=el('div','search-box');searchBox.append(icon('find'),search);
   const groups=catalogGroups(config);
@@ -1769,7 +1791,7 @@ function render(){
   const keep=tab==='Layouts'&&stage?.panel.isConnected?stage.panel:null;
   for(const node of [...main.childNodes])if(node!==keep)node.remove();
 
-  if(tab==='Layouts'){const h=heading('Pages & layouts',previewButton());if(keep)main.insertBefore(h,keep);else main.append(h);layouts()}else discardDraft();
+  if(tab==='Layouts'){const h=heading('Pages & layouts');h.classList.add('quiet-heading');if(keep)main.insertBefore(h,keep);else main.append(h);layouts()}else discardDraft();
   if(tab==='Widget Studio'){if(detail&&installed(config,detail))widgetDetail(detail);else plugins()}
   if(tab==='Studio')studioTab();
   if(tab==='Overview')overviewTab();
