@@ -90,7 +90,7 @@ function tag(kind){const t=el('span','kind-icon');t.dataset.kind=kind;const info
 // when there's more that way. The chosen chip is scrolled into view.
 function chipCarousel(chips){
   const row=el('div','chip-carousel'),go=dir=>chips.scrollBy({left:dir*Math.max(160,chips.clientWidth*.7),behavior:'smooth'});
-  const arrow=(dir,label)=>{const b=button('',()=>go(dir),'chip-arrow '+(dir<0?'prev':'next'));b.append(icon('chevron'));b.setAttribute('aria-label',label);b.tabIndex=-1;return b};
+  const arrow=(dir,label)=>{const b=button('',()=>go(dir),'chip-arrow '+(dir<0?'prev':'next'));b.append(icon(dir<0?'chevron-left':'chevron-right'));b.setAttribute('aria-label',label);b.tabIndex=-1;return b};
   const prev=arrow(-1,'Show earlier categories'),next=arrow(1,'Show more categories');
   const paint=()=>{
     const max=chips.scrollWidth-chips.clientWidth;
