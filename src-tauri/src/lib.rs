@@ -297,7 +297,7 @@ pub fn run() {
             None,
         ))
         .invoke_handler(tauri::generate_handler![
-            general::preview_control, general::open_preview, general::general_settings, general::save_general, updater::check_and_install, updater::update_status,
+            general::preview_control, general::open_preview, general::general_settings, general::save_general, updater::check_and_install, updater::update_status, updater::update_offer, updater::update_choice,
             open_project_link, retry_touch, move_to_display,
             rundmd::rundmd_catalog, rundmd::rundmd_import, rundmd::rundmd_clip, rundmd::rundmd_has_default,
             widget_package::save_widget_example,
@@ -394,7 +394,7 @@ pub fn run() {
                 tray::default_open_at_login(app.handle());
             }
             tray::build(app.handle())?;
-            updater::start();
+            updater::start(app.handle().clone());
 
             sync_touch(app.handle());
             sync_dock_lock(false);
