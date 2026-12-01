@@ -15,6 +15,7 @@
 
 mod access;
 mod connections;
+mod desktop_pins;
 mod dock_lock;
 mod rundmd;
 mod instruments;
@@ -48,6 +49,7 @@ mod package_stream;
 mod vault;
 mod sessions;
 mod snmp;
+mod spaces;
 mod leap;
 
 use std::{path::PathBuf, sync::OnceLock, time::Duration};
@@ -58,7 +60,7 @@ use tauri::{
 /// The Edge is 2560x720 (32:9). Any display at least this wide-to-tall counts.
 pub const EDGE_MIN_ASPECT: f64 = 3.0;
 
-static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+pub(crate) static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 
 fn log_path() -> PathBuf {
     dirs::home_dir()
@@ -254,13 +256,12 @@ pub(crate) fn show_on_edge(app: &tauri::AppHandle) {
     }
 }
 
-/// Bring this app forward with its window focused, so the keyboard types into
-/// the text field the user tapped. Called from ui/touch.js.
+/// Bring this app forward with the calling window focused, so the keyboard types into
+/// the text field the user tapped: the Edge, the preview or a pinned desktop window.
+/// Called from ui/touch.js and the package bridge.
 #[tauri::command]
-fn focus_window() {
-    if let Some(win) = APP.get().and_then(|a| a.get_webview_window("main")) {
-        let _ = win.set_focus();
-    }
+fn focus_window(window: WebviewWindow) {
+    let _ = window.set_focus();
 }
 
 /// "on", "needsPermission", "failed", … for showing touch status in the UI.
@@ -370,10 +371,13 @@ pub fn run() {
             display_info,
             set_edge_output,
             open_system_pane,
+            desktop_pins::desktop_pins, desktop_pins::desktop_pin_save, desktop_pins::desktop_pin_remove, desktop_pins::desktop_pin_reset, desktop_pins::desktop_pin_move, desktop_pins::desktop_pin_orphaned, desktop_pins::desktop_window_aspect,
         ])
         .setup(|app| {
             let _ = APP.set(app.handle().clone());
             general::init(app.handle())?;
+            desktop_pins::init(app.handle());
+            desktop_pins::start();
             package_store::init(app.handle())?;
             voice::init(app.handle())?;
             marketplace::start_checks(app.handle().clone());

@@ -299,3 +299,42 @@ test('views turn pages, open the picker and focus the window only after the user
   window.removeEventListener('edgepageswipe', swipe);
   window.removeEventListener('edgepagepicker', picker);
 });
+
+test('in a desktop window, a click is the only user action, and a covered window refuses', async () => {
+  // Pinned to the Mac desktop (desktop-host.js), no Edge touch ever reaches the frame:
+  // keyboard focus from a click is what counts, and a hidden document (the window
+  // covered or on another Space) refuses everything, in a loop.
+  const {frame, posted} = fakeFrame();
+  const entry = {frame, viewer: 'v-desk', feed: 'f-desk', commands: ['power'], touchCommands: ['power'],
+    permissions: ['links'], linkTouch: null, linkFocusSpent: false};
+  const power = id => handleMessage(entry, {type: 'command', id, name: 'power', args: {}});
+  const open = id => handleMessage(entry, {type: 'command', id, name: 'link.open', args: {url: 'https://github.com/o/r'}});
+  const before = calls.length;
+  try {
+    globalThis.document = {hidden: false, activeElement: null};
+    await power(1);
+    assert.equal(posted.at(-1)[0].error, 'This works only after a tap in the widget');
+    await open(2);
+    assert.equal(posted.at(-1)[0].error, 'Error: Links open only after a tap in the widget');
+    assert.equal(calls.length, before);
+
+    globalThis.document = {hidden: false, activeElement: frame};
+    await power(3);
+    assert.deepEqual(calls.at(-1), ['widget_command', {id: 'f-desk', viewer: 'v-desk', name: 'power', args: {}}]);
+    await open(4);
+    assert.equal(calls.at(-1)[0], 'package_open_link');
+    await open(5);
+    assert.equal(posted.at(-1)[0].error, 'Error: Links open only after a tap in the widget', 'one page per click');
+
+    const count = calls.length;
+    globalThis.document = {hidden: true, activeElement: frame};
+    for (let id = 10; id < 20; id++) await power(id);
+    entry.linkFocusSpent = false;
+    await open(20);
+    await handleMessage(entry, {type: 'focus-window'});
+    assert.equal(calls.length, count);
+    assert.equal(posted.at(-1)[0].error, 'Error: Links open only while the widget is on screen');
+  } finally {
+    delete globalThis.document;
+  }
+});

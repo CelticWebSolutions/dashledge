@@ -6,7 +6,7 @@ import {invoke} from './common.js';
 import {connectionsFor, installed} from './widget-catalog.js';
 
 export const ROUTE_KEY = 'edge.settings.route';
-const TABS = ['Overview', 'Display', 'Appearance', 'Updates', 'General', 'About', 'Layouts', 'Widget Studio', 'Marketplace', 'Connections', 'Voice', 'Studio'];
+const TABS = ['Overview', 'Display', 'Desktop', 'Appearance', 'Updates', 'General', 'About', 'Layouts', 'Widget Studio', 'Marketplace', 'Connections', 'Voice', 'Studio'];
 // A route left by a tap is followed at once; an old one left behind is ignored.
 const FRESH = 30000;
 const text = value => typeof value === 'string' && value && value.length <= 200 ? value : undefined;

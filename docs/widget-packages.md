@@ -97,6 +97,15 @@ The validator refuses a collector in an installed or unpacked package. A view on
 - Touch from the Edge is forwarded into frames. The SDK replays it as pointer events, scrolling and taps, then reports whether a horizontal drag belongs to the page, so page swipes still work. Its scrolls are `scrollBy` with `behavior: 'instant'`, so a view's `scroll-behavior: smooth` can't make the content trail the finger. An upward drag that starts in the home strip (the bottom 6% of the display, middle third; `homeStrip` in `ui/touch.js`) belongs to the host: it stops forwarding the moves, ends the view's gesture with `turned`, and opens the page selector (`ui/page-switcher.js`). A mouse drag inside a view reaches the host as a `lift` message in frame coordinates, which the bridge maps to the dashboard's before `__edgeLift` checks the strip. A view's `swipe` turns the page only while its frame is on screen; its `pagepicker` and `lift` also need a touch the host forwarded to that frame in the last 1.5 seconds (`forward` in `ui/touch.js` stamps `__lastTouch`) or keyboard focus in it, and `focus-window` needs that forwarded touch, so a view can't move the Edge or pull Dashledge to the front on its own.
 - The view CSP names `tauri://localhost` explicitly. `'self'` blocks every script in an opaque-origin frame.
 
+### Views on the Mac desktop
+
+A page, or one section, can be pinned to the Mac's desktop (`src-tauri/src/desktop_pins.rs`). Its window loads `ui/desktop.html?host=desktop&page=<id>[&slot=<id>]`, which frames the ordinary dashboard. `ui/desktop-host.js` makes that dashboard show only the pinned page or section, never read or change the Edge's current page, and draw a section at the size it has on the Edge's page. Views can't tell the difference and need nothing new: the bridge, the CSP and every permission check are the same. Two things differ for a view:
+
+- No Edge touch arrives, so `touchedRecently` is never true. Keyboard focus from a click (`focused`) is the only user action, with the same one-sheet-and-one-link-per-action limits as the preview.
+- The window is often covered by other windows or sits on another Space. Then `document.hidden` is true, so `onScreen` refuses sheets, links, speech and touch commands, and WebKit slows the view's timers. Catch up when the page becomes visible again.
+
+`focus_window` focuses the window that asked, so a view's `focus-window` never pulls the Edge window forward from the desktop. Windows are named `desktop-<pin>-<space>` and are allowed by the `desktop-*` entry in `src-tauri/capabilities/default.json`. Closing one releases its feeds through the same reapers as any other window.
+
 ## Per-placement state
 
 A **placement** is one slot on one page. Keep its choices with it, never in the widget or in an app-wide setting such as Appearance.

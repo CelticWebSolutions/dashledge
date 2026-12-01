@@ -507,6 +507,16 @@
 .tray-head .search-box {flex:1;min-width:140px;border-radius:11px;background:#0a0b0a;border-color:var(--border)}
 .settings .tray-head .search-box input {line-height:40px;font-size:16px}
 .tray-chips {display:flex;flex-wrap:wrap;gap:6px}
+/* The chips as one sideways-scrolling row (editor.js chipCarousel). */
+.chip-carousel {position:relative;display:flex;align-items:center;gap:6px;min-width:0;flex:none}
+.chip-carousel .tray-chips {flex:1;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;scroll-padding-inline:4px}
+.chip-carousel .tray-chips::-webkit-scrollbar {display:none}
+.chip-carousel .tray-chips button {flex:none;white-space:nowrap}
+.settings .chip-arrow {flex:none;display:grid;place-items:center;width:36px;height:36px;min-height:36px;padding:0;line-height:0;font-size:0;border-radius:50%;border-color:var(--border);background:var(--panel2);color:var(--fg)}
+.settings .chip-arrow:hover {border-color:var(--lime);color:var(--lime)}
+.settings .chip-arrow[hidden] {display:grid;visibility:hidden}
+.chip-carousel:not(.overflows) .chip-arrow {display:none!important}
+.settings button.chip-arrow>.admin-icon:first-child {display:block;width:18px;height:18px;margin:0;stroke-width:2}
 .settings .tray-chips button {min-height:36px;padding:0 13px;border-radius:999px;border-color:transparent;background:transparent;color:var(--sub);font-size:15px}
 .settings .tray-chips button.selected {border-color:var(--line);background:var(--panel2);color:var(--fg)}
 .settings .tray-tiles {display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:10px;align-content:start;padding:2px}
@@ -664,3 +674,99 @@
 .account-row:hover .account-action {border-color:#6b6e68}
 .account-body {padding:4px 18px 18px;border-top:1px solid var(--border)}
 .account-body>.fields {margin-top:12px}
+
+/* This Mac → Display & touch → On the desktop: pages and widgets pinned to the Mac's
+   desktop, one column per Desktop (ui/editor.js desktopCard, ui/desktop-pins-view.js). */
+.settings .desk-pins {padding:20px 22px;border-radius:18px}
+/* Desktop: a slim cream strip saying what pins are, with the move gesture large, then one
+   column per Desktop that adds and removes in place (editor.js desktopCard). */
+.settings .pins-strip {display:flex;align-items:center;justify-content:space-between;gap:18px 28px;flex-wrap:wrap;margin:0 0 16px;padding:14px 22px;border-radius:16px;background:var(--lime);color:var(--ink)}
+.pins-about {flex:1 1 360px;font-size:16px;line-height:1.4;color:#5d5c55}
+.pins-about strong {color:#191a18;font-weight:650}
+.pins-move {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.pins-keys {display:flex;align-items:center;gap:10px}
+.pins-key {display:inline-flex;align-items:center;min-height:48px;padding:0 16px;border:2px solid var(--ink);border-bottom-width:5px;border-radius:11px;background:#f7f3e8;color:var(--ink);font:700 22px/1 -apple-system,BlinkMacSystemFont,sans-serif}
+.pins-plus {font-size:24px;font-weight:600;color:#5d5c55}
+.pins-drag {display:inline-flex;align-items:center;min-height:48px;padding:0 16px;border-radius:11px;background:var(--ink);color:#ece6d6;font:700 22px/1 -apple-system,BlinkMacSystemFont,sans-serif}
+.pins-move-text {font-size:16px;font-weight:600;color:#191a18}
+.desk-space-title {display:grid;gap:1px;min-width:0}
+/* Desktop: the columns beside the same tray as Pages & layouts. A column is chosen like a
+   section on the Edge, and takes drops from the tray. */
+.settings .desk-work {grid-template-columns:minmax(0,1.3fr) minmax(340px,1fr);margin-top:0}
+.desk-work .desk-pins {min-width:0}
+.desk-work {align-items:start}
+.desk-tray {display:flex;min-width:0;position:sticky;top:84px;height:max(380px,calc(100vh - 266px))}.desk-tray>.tray {flex:1;min-height:0}
+.desk-work .settings .desk-pins,.desk-work .desk-pins {padding:14px}
+.desk-work .desk-spaces {grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.desk-space {padding:12px;border:1px solid var(--border);border-radius:14px;cursor:pointer;transition:border-color .12s,background-color .12s}
+.desk-space:hover {border-color:#5d605b}
+.desk-space.selected {border-color:var(--lime);box-shadow:inset 0 0 0 1px var(--lime)}
+.desk-space.drop-target {border-color:var(--lime);border-style:dashed;background:#ece6d614}
+.settings .desk-space-pick {flex:none;min-height:36px;padding:0 12px;border-radius:999px;border-color:var(--border);background:transparent;color:var(--sub);font-size:14px}
+.settings .desk-space-pick.selected {border-color:var(--lime);background:var(--lime);color:#191a18;font-weight:650}
+/* A Desktop's preview at its display's real shape (--ar, width/height), fitted to the card. */
+.desk-thumb-wrap {display:flex;align-items:center;justify-content:center;height:118px}
+.desk-thumb-wrap .desk-thumb {width:min(100%,calc(118px * var(--ar,1.78)));aspect-ratio:var(--ar,1.78);height:auto}
+.settings .desk-box {position:absolute;display:grid;place-items:center;min-width:12px;min-height:10px;padding:0;border:1.5px solid #ece6d6;border-radius:5px;background:#2a2d2a;color:#ece6d6;cursor:move;touch-action:none;transition:transform .1s,box-shadow .1s;overflow:hidden;box-shadow:0 2px 6px #0007;min-width:22px;min-height:22px}
+.settings .desk-box.page {border-color:#c9e8a7}
+.settings .desk-box:hover,.settings .desk-box:focus-visible {outline:2px solid var(--lime);outline-offset:1px;color:#ece6d6;transform:scale(1.12);box-shadow:0 4px 12px #000a;z-index:1}
+.settings .desk-box *,.settings .desk-box:hover * {cursor:move}
+.settings .desk-box.dragging,.settings .desk-box.dragging * {cursor:grabbing;outline:2px solid var(--lime);z-index:2;transform:none}
+body.box-moving,body.box-moving * {cursor:grabbing!important}
+.desk-box .kind-icon {width:min(22px,80%);height:auto;aspect-ratio:1;border-radius:4px;background:transparent;color:#ece6d6;pointer-events:none}
+.desk-box .kind-icon .admin-icon,.desk-box>.admin-icon {color:#ece6d6;stroke-width:1.8}
+.desk-box .kind-icon img,.desk-box .kind-icon svg,.desk-box>.admin-icon {width:100%;height:100%;pointer-events:none}
+.desk-box>.admin-icon {width:min(18px,70%);height:auto;aspect-ratio:1}
+.settings .desk-pin-remove {flex:none;width:44px;height:44px;min-height:44px;padding:0;border-radius:9px;font-size:22px;line-height:1}
+.settings .desk-pin-remove:hover {border-color:#e0816a;color:#f2a08b}
+.admin-heading .desk-end {display:flex;gap:10px;align-items:center;margin-left:auto}
+.desk-pins-head {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:2px}
+.desk-pins-head h2 {margin:0!important;font-size:19px!important}
+.desk-pins-head .desk-end {display:flex;gap:8px;align-items:center}
+.desk-spaces {display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px}
+.desk-space {display:flex;flex-direction:column;gap:8px;min-width:0}
+.desk-space-name {display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;min-height:44px}
+.desk-space-name strong {font-size:16px;font-weight:620;white-space:nowrap}
+.desk-space-name small {font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.desk-space-name .here {color:var(--ok);font-weight:600}
+.desk-thumb {position:relative;aspect-ratio:16/9;border-radius:10px;background:#2c2e2b;border:2px solid #3a3d3a;overflow:hidden}
+.desk-space.current .desk-thumb {border-color:var(--lime)}
+.desk-thumb.every {background:#262826;border-style:dashed}
+.desk-pin-list {display:flex;flex-direction:column}
+.desk-pin {display:flex;align-items:center;gap:10px;min-height:52px;border-top:1px solid var(--border);position:relative}
+.desk-pin-icon {flex:none;width:30px;height:30px;border-radius:8px;background:#ece6d6;color:#191a18;display:grid;place-items:center;font-weight:700;font-size:14px}
+.desk-pin-icon.page {background:#c9e8a7}
+.desk-pin .desk-label {display:grid;gap:2px;flex:1 1 auto;min-width:0}
+.desk-pin .desk-label strong {font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.desk-pin .desk-label small {font-size:13px;line-height:1.3}
+.desk-pin-menu {flex:none}
+.desk-pin-menu>summary {list-style:none;display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--border);border-radius:9px;font-size:20px;line-height:1;cursor:pointer}
+.desk-pin-menu>summary::-webkit-details-marker {display:none}
+.desk-pin-menu>summary:focus-visible,.desk-pin-menu[open]>summary {border-color:var(--lime);color:var(--lime)}
+.pin-menu {position:absolute;z-index:20;right:0;top:calc(100% + 4px);min-width:230px;padding:6px;border-radius:12px;background:#262826;border:1px solid #3a3d3a;box-shadow:0 12px 30px #000a;display:flex;flex-direction:column}
+.pin-menu button {justify-content:flex-start;text-align:left;min-height:40px;border:0;background:transparent;border-radius:8px}
+.pin-menu button:hover {background:#ffffff12}
+.pin-menu hr {border:0;border-top:1px solid #3a3d3a;margin:4px 0;width:100%}
+.desk-pins-empty {padding:14px 0;margin:0;color:var(--sub);font-size:14px;border-top:1px solid var(--border)}
+.desk-pins>.desk-tip {margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
+.desk-pins>p.sub:empty {display:none}
+.desk-map .desk-display i.pinned {position:absolute;border:1.5px solid var(--ink);border-radius:3px;background:#ece6d6cc;pointer-events:none}
+.pin-sheet {width:min(640px,92vw)}
+.pin-spaces {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pin-space {display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 12px;border:1px solid var(--border);border-radius:10px;cursor:pointer}
+.pin-space input {width:22px;height:22px;flex:none;accent-color:var(--ok)}
+.pin-space.every {grid-column:1/-1}
+.pin-space span {display:grid;gap:2px;min-width:0}
+.pin-space small {font-size:13px;color:var(--sub)}
+.pin-space:has(input:disabled) {opacity:.55}
+.pin-note {font-size:14px;color:var(--sub);margin:4px 0 0}
+.pin-sheet .segments {display:inline-flex;padding:3px;border:1px solid var(--border);border-radius:10px;gap:2px}
+.pin-sheet .segments button {min-height:36px;border:0;border-radius:7px;background:transparent;color:var(--sub)}
+.pin-sheet .segments button.selected {background:#ece6d6;color:#191a18}
+.settings button.layouts-pinned {min-height:32px;padding:4px 12px;border-radius:999px;font-size:13px}
+
+/* A tray tile being dragged onto a Desktop (editor.js tileDrag). */
+.settings .drag-layer {position:fixed;inset:0;z-index:1000;display:block;padding:0;pointer-events:none}
+.settings .drag-layer .drag-ghost {position:absolute;left:0;top:0;opacity:.94;box-shadow:0 14px 34px #000b;border-color:var(--lime)}
+.desk-tray .tray-tile {touch-action:none;user-select:none;-webkit-user-select:none}
+.desk-tray .tray-tile img {-webkit-user-drag:none}
