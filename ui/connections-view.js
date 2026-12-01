@@ -46,7 +46,7 @@ export function serverHealth(results) {
 // macOS permissions Dashledge uses, the pane that changes each, and what it's for.
 // `kinds` lists the widgets that need it; an item shows when one is installed.
 export const MAC_ACCESS = [
-  {key: 'inputMonitoring', pane: 'inputMonitoring', title: 'Input Monitoring', use: 'Direct touch on the Edge', kinds: null},
+  {key: 'inputMonitoring', pane: 'inputMonitoring', title: 'Input Monitoring', use: 'Direct touch on the Edge', kinds: null, feature: 'directTouch'},
   // An app setting rather than a widget: `feature` names the setting that needs it.
   {key: 'dockControl', pane: 'dockControl', title: 'Accessibility', titleKey: 'dockControlName', use: 'Keeping the Dock off the Edge', kinds: null, feature: 'dockLock'},
   {key: 'photos', pane: 'photos', title: 'Photos', use: 'Apple Photos', kinds: ['photos']},
@@ -75,3 +75,16 @@ export function accessState(state, key = '') {
 
 // The status for one MAC_ACCESS key from the `mac_access` answer.
 export const accessValue = (answer, key) => key.split('.').reduce((value, part) => value?.[part], answer);
+
+// Mac access by what needs doing: permissions macOS refused (each with its fix), those
+// allowed, and those macOS hasn't answered for yet. A permission for an app setting
+// that's off (direct touch, the Dock lock) isn't needed, so it's listed apart.
+export function accessGroups(items, answer, prefs = {}) {
+  const groups = {off: [], allowed: [], waiting: [], unused: []};
+  for (const item of items) {
+    if (item.feature && prefs[item.feature] === false) { groups.unused.push(item); continue; }
+    const state = accessState(accessValue(answer, item.key), item.key);
+    (state.fix ? groups.off : state.tone === 'ok' ? groups.allowed : groups.waiting).push({item, state});
+  }
+  return groups;
+}
