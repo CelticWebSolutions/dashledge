@@ -549,3 +549,8 @@
 .settings .placement-panel .look-picker button,.settings .placement-panel .refresh-picker button {color:var(--fg)}
 .settings .placement-panel .look-picker button span {color:inherit;font-size:15px}
 .settings .placement-panel .look-picker button.selected,.settings .placement-panel .refresh-picker button.selected {background:var(--ink);border-color:var(--ink);color:#ece6d6}
+/* Dragging a widget from the tray: every section shows it takes a drop; the one under it lights up and says what happens. */
+.widget-dragging .stage-hit>.stage-select {border:2px dashed #ece6d699}
+.widget-dragging .stage-hit .stage-handle,.widget-dragging .stage-hit .cell-remove {opacity:0;pointer-events:none}
+.settings .stage-hit.drop-target>.stage-select {border:3px solid var(--lime);background:#ece6d62e}
+.stage-hit.drop-target::after {content:attr(data-drop);position:absolute;inset:0;margin:auto;width:max-content;max-width:calc(100% - 16px);height:max-content;padding:8px 14px;border-radius:10px;background:var(--lime);color:var(--ink);font-size:16px;font-weight:650;text-align:center;pointer-events:none;box-shadow:0 8px 20px #0009}
