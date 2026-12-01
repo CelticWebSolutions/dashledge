@@ -60,7 +60,7 @@
 .settings main {padding:clamp(18px,2.2vw,34px);scrollbar-gutter:stable}
 .admin-heading {display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 16px}
 .settings .admin-heading h1 {font-size:var(--text-title);line-height:1.15;letter-spacing:-.045em;margin:0}
-.settings .row {margin:0;gap:7px}.settings .page-strip {align-items:center;flex-wrap:nowrap;gap:6px;padding:0 0 14px;border:0}
+.settings .row {margin:0;gap:var(--space-s)}.settings .page-strip {align-items:center;flex-wrap:nowrap;gap:6px;padding:0 0 14px;border:0}
 .settings .page-strip>.primary {min-height:36px;margin-left:auto}
 /* The page card and the panels under it keep apart, like every other stack of panels. */
 .settings .editor-stage {margin-bottom:14px}
@@ -427,13 +427,13 @@
 .overview-key {font-size:15px;font-weight:600;color:var(--sub)}
 .overview-value {font-size:var(--text-heading);line-height:var(--leading-heading)}
 .overview-card .market-badge {margin-top:4px}
-.settings .needs-panel {margin:0 0 16px}
+.settings .needs-panel {margin:0 0 var(--space-l)}
 .needs-panel h2 {display:flex;align-items:center;gap:8px}
 .needs-count {display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--lime);color:var(--ink);font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
-.needs-row {display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:12px;min-height:58px;padding:8px 0;border-top:1px solid var(--border)}
+.needs-row {display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:var(--space-m);min-height:62px;padding:var(--space-m) 0;border-top:1px solid var(--border)}
 .needs-panel h2 + .needs-row {border-top:0}
 .needs-text strong,.needs-text small {display:block}
-.needs-text small {margin-top:2px}
+.needs-text small {margin-top:var(--space-xs)}
 .needs-why {font-size:14px;color:var(--sub);white-space:nowrap}
 .needs-row button {min-height:40px;white-space:nowrap}
 @media (max-width:720px) {.needs-row {grid-template-columns:auto minmax(0,1fr)}.needs-why {display:none}.needs-row button {grid-column:2;justify-self:start}}
