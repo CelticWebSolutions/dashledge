@@ -543,3 +543,8 @@
 .settings .studio-card .card-title h3 {font-size:19px}
 .settings .studio-card .card-description {font-size:15px;color:#bdb9ae}
 .settings .studio-card>.row {border-top-color:var(--border)}
+/* System widgets' Look and Refresh pickers (ui/system-look.js) on the cream card. */
+.settings .placement-panel .field>span {color:var(--sub);font-size:15px}
+.settings .placement-panel .look-picker button,.settings .placement-panel .refresh-picker button {color:var(--fg)}
+.settings .placement-panel .look-picker button span {color:inherit;font-size:15px}
+.settings .placement-panel .look-picker button.selected,.settings .placement-panel .refresh-picker button.selected {background:var(--ink);border-color:var(--ink);color:#ece6d6}
