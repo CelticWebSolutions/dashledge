@@ -23,7 +23,7 @@
 
 Dashledge turns the 14.5″, 2560 × 720 CORSAIR XENEON EDGE touchscreen into a dashboard for your Mac. Give Apple Music the whole display, keep a Slack thread beside your calendar, or swipe to a page of live Mac and server metrics. Every tap lands where your finger is: Dashledge reads the EDGE’s touch panel itself, which macOS doesn’t do on its own.
 
-- **Pages you design.** Give one widget the whole panel, or split a page into up to six sections. Swipe between pages from the bezel.
+- **Pages you design.** Give one widget the whole panel, or split a page into up to six sections. Drag widgets onto the Edge in Settings, and swipe between pages from the bezel.
 - **Widgets for your desk, your Mac and your servers.** Music, Mail & Calendar, Reminders, Shortcuts, Photos, weather, stocks, CPU and GPU, AI plan limits, Unraid, Proxmox, Emby, ComfyUI and more.
 - **Plugins anyone can build.** Every widget view runs sandboxed. Credentials stay in the macOS Keychain and never reach plugin code. Reviewed plugins install from the built-in Marketplace.
 - **Native and light.** Rust, Tauri and the system WebKit. Signed, notarized, and it updates itself.
@@ -50,9 +50,17 @@ Dashledge turns the 14.5″, 2560 × 720 CORSAIR XENEON EDGE touchscreen into a 
 
 Each screenshot is one page at the EDGE’s native 2560 × 720. Open [dashledge.com](https://dashledge.com) to tap through the same pages in your browser.
 
-**Mac instruments.** CPU, GPU, memory, disk and network, live from this Mac.
+**Mac instruments.** CPU, GPU, memory, disk and network, live from this Mac, in three looks you choose per tile. **Family** matches the Proxmox, oMLX and Unraid widgets: a per-core heat map, a GPU ring, a memory breakdown, volume slots and mirrored download and upload bars.
 
-<img src="docs/screenshots/system.jpg" width="100%" alt="Five Mac instrument tiles: CPU load, GPU utilization gauge, memory, disk space and network throughput">
+<img src="docs/screenshots/system.jpg" width="100%" alt="Family look: CPU with a per-core heat map, GPU ring and activity trace, memory breakdown, disk volumes as slots, and mirrored network bars">
+
+**Orbit** draws each reading as a clock face, with now at 12 o’clock. Each tile here has its own highlight color.
+
+<img src="docs/screenshots/system-orbit.jpg" width="100%" alt="Orbit look: CPU core ring with history rays, GPU radar, memory and disk rings, and network rays, each tile in its own color">
+
+**Console** is monospace telemetry: block histograms, a row per core, a 128-cell memory map and a volume table.
+
+<img src="docs/screenshots/system-console.jpg" width="100%" alt="Console look: block histograms for CPU and GPU, per-core load rows, a memory map of W, A and C cells, a volume table and download and upload tickers">
 
 **Mail & Calendar.** Your next meetings with a one-tap Join, beside your Apple Mail or Spark inbox.
 
@@ -113,7 +121,7 @@ shasum -a 256 -c Dashledge-v<version>-macOS-arm64.zip.sha256
 
 ### 3. Put it on the EDGE
 
-In **Settings → Display & touch**, turn **Show on the Edge** on. If Dashledge picks another screen, choose the EDGE under **Display**. Turn on direct touch and grant **Input Monitoring** when macOS asks: that’s how Dashledge hears the touch panel. **Test touch** shows a circle on the EDGE and reports where your tap landed. Turn **Show on the Edge** off to release the panel. The window preview keeps working either way.
+In **Settings → This Mac → Display & touch**, turn **Show on the Edge** on. If Dashledge picks another screen, choose the EDGE under **Display**. Turn on direct touch and grant **Input Monitoring** when macOS asks: that’s how Dashledge hears the touch panel. **Test touch** shows a circle on the EDGE and reports where your tap landed. Turn **Show on the Edge** off to release the panel. The window preview keeps working either way.
 
 If the macOS Dock keeps jumping onto the EDGE, turn on **Keep the Dock off the Edge** in the **Dock** panel of the same tab. It holds the pointer a few points short of the EDGE’s Dock-side edge, so the Dock stays on your main display. It needs Accessibility (Device Control and Data Access on macOS 27), and it only works when part of your main display’s Dock-side edge has no display beyond it. The panel explains your arrangement and how to fix it.
 
@@ -122,7 +130,7 @@ If the macOS Dock keeps jumping onto the EDGE, turn on **Keep the Dock off the E
 Dashledge can drive a touch monitor other than the EDGE, such as a portable USB-C panel, if its touch panel connects to your Mac over USB as a standard HID touchscreen.
 
 1. Connect it like the EDGE: one USB-C cable with DisplayPort Alt Mode, or HDMI for the picture plus USB for touch.
-2. In **Settings → Display & touch**, choose its screen under **Show on the Edge → Display**.
+2. In **Settings → This Mac → Display & touch**, choose its screen under **Show on the Edge → Display**.
 3. Under **Touch → Touchscreen**, choose its panel. The list shows each connected touchscreen by name and USB ID. Then turn on direct touch and use **Test touch** to check where taps land.
 
 **Automatic** means the EDGE’s own panel only. Dashledge never takes over another touchscreen unless you choose it, because taking a panel over takes it away from macOS. Changing the choice releases the old panel and takes the new one without a restart.
@@ -131,7 +139,24 @@ Pages are laid out for the EDGE’s wide 32:9 shape. On a display with another s
 
 ### 4. Build a page
 
-Open **Settings → Pages & layouts**, add a page, and choose **Add widget**. Give one widget the whole screen or split the page into sections. The page updates live as you edit it, and **Show Window Preview** opens it in a floating window.
+Open **Settings → Edge**. It shows the current page on a model of the Edge, with the widget tray beside it.
+
+1. Choose **+ Add page**, then a **Shape**: one widget across the whole screen, or a split into up to six sections.
+2. Drag a widget from the tray onto a section. Every section shows an outline while you drag, and the one under the pointer says whether the widget will go there or replace what’s there. You can also select a section and choose **Change**.
+3. Select a section to open its settings card. It holds that placement’s options, its connection, its colors, **Split** and **Stack**.
+
+The Edge updates live as you edit, **Undo** steps back, and **Show Window Preview** opens the page in a floating window.
+
+<p align="center"><img src="docs/screenshots/settings.jpg" width="85%" alt="Settings, Edge tab: the System page on a model of the Edge, the CPU placement card with Look and Refresh choices, and the widget tray"></p>
+
+#### Choose a look and refresh rate
+
+Each CPU, GPU, Memory, Disk and Network placement has two choices in its card under **Options**:
+
+- **Look**: Family, Orbit or Console. Each option shows a small sample.
+- **Refresh**: Live, 2 s, 5 s (the default), 10 s or 30 s. Dashledge still reads the Mac every second, so charts, peaks and the per-core heat map stay complete; only the redraw waits. Each big number shows the average over that window, so it moves with the trend rather than every blip.
+
+**Color** in the same card sets the placement’s own highlight and text colors, and all three looks follow them. A widget that draws in fixed colors offers only the colors it uses.
 
 ### 5. Get around
 
@@ -139,15 +164,15 @@ Open **Settings → Pages & layouts**, add a page, and choose **Add widget**. Gi
 | --- | --- |
 | Change pages | Swipe left or right. Over a carousel, start at either bezel. |
 | Open the page selector | Swipe up from the bottom middle, tap the middle of the left edge, or press **Option-P**. |
-| Edit the current page | Open the page selector and choose **Edit on Mac**. It opens that page in Settings. |
-| Change one placement | Tap the widget’s gear. It edits the same placement as Pages & layouts. |
+| Edit the current page | Open the page selector and choose **Edit on Mac**. It opens that page in **Settings → Edge**. |
+| Change one placement | Tap the widget’s gear. It edits the same placement as **Settings → Edge**. |
 | Reopen Settings | Click the Dashledge icon in the menu bar. |
 
-The page selector marks pages with tiles that need a fix. Settings opens on **Overview**, which lists anything that needs you, such as a widget without a connection, a permission that’s off in macOS or an update waiting for approval. Each item has the button that fixes it.
+The page selector marks pages with tiles that need a fix. In Settings, the **Overview** button at the top right shows how many things need you and lists them, such as a widget without a connection, a permission that’s off in macOS or an update waiting for approval. Each item has the button that fixes it.
 
 ## What goes on the ledge?
 
-**Settings → Widgets** and the layout picker group widgets by purpose. Widgets opens with the first available category expanded. Select a category heading to switch sections. More widgets install from the [Marketplace](https://dashledge.com/marketplace).
+**Settings → Widgets** and the tray on the **Edge** tab group widgets by purpose. Widgets opens with the first available category expanded. Select a category heading to switch sections. More widgets install from **Widgets → Marketplace** or the [Marketplace](https://dashledge.com/marketplace) on the web.
 
 ### Music & media
 
@@ -165,7 +190,7 @@ The page selector marks pages with tiles that need a fix. Settings opens on **Ov
 | --- | --- |
 | Mail & Calendar | Read recent Apple Mail or Spark Desktop inbox headers alongside your upcoming Mac calendar events. Filter individual calendars, swap the panes, and tap a meeting link to join. |
 | Slack Workspace | Read mentions, direct messages, favorite channels, and thread replies in one full-screen view. Ten individual Slack widgets are also available for split layouts. |
-| Reminders | See open Apple Reminders across your lists, by list or by due date, with overdue ones in red. Tap a ring to check one off and **+** to add one with the touch keyboard. Choose which lists each placement shows in **Pages & layouts**; with one list chosen, new reminders go straight to it. macOS asks once for Reminders access. Dashledge can also say reminders out loud when they’re due (see [Settings at a glance](#settings-at-a-glance) → Voice). |
+| Reminders | See open Apple Reminders across your lists, by list or by due date, with overdue ones in red. Tap a ring to check one off and **+** to add one with the touch keyboard. Choose which lists each placement shows in its card on the **Edge** tab; with one list chosen, new reminders go straight to it. macOS asks once for Reminders access. Dashledge can also say reminders out loud when they’re due (see [Settings at a glance](#settings-at-a-glance) → Voice). |
 | Mac Shortcuts | Pin shortcuts from your Mac, choose each button’s color and icon, and arrange them in a different order on each page. Tap to run a shortcut and see when it finishes. |
 | Weather | See the temperature and conditions over a live sky (rain, snow, stars or lightning to match), today’s range, a 24-hour temperature curve with the chance of rain, a 7-day forecast, and sunrise, wind, humidity and UV, from Open-Meteo (no account or key). The full Edge shows it all; smaller placements choose what fits, or what you pick under **Show**. Type each placement’s city in its settings, such as Chicago or Paris, France, and choose °F or °C. |
 | Market Watch | Follow real-time IEX trades for US stocks and ETFs. Use **Edit list** to add or remove US tickers per placement. Stock and ETF logos load automatically from LogoAPI.sh, with ticker initials for missing artwork. Pre-market and after-hours trades carry a session label, and after-hours movement is measured from the last observed regular-session IEX price. Connect an Alpaca paper or live account in **Settings → Connections** using its API key ID and secret. |
@@ -175,13 +200,13 @@ The page selector marks pages with tiles that need a fix. Settings opens on **Ov
 
 | Widget | What you can see or do |
 | --- | --- |
-| Mac instruments | Track CPU, GPU, memory, disk space, network throughput, power and thermals. Inspect individual network interfaces, mounted volumes, and Mac hardware details. Available counters depend on the Mac. |
+| Mac instruments | Track CPU, GPU, memory, disk space, network throughput, power and thermals. CPU, GPU, Memory, Disk and Network each come in three looks (Family, Orbit and Console) with a refresh rate you set per placement. See [Choose a look and refresh rate](#choose-a-look-and-refresh-rate). Disk shows the volume you pick, or the startup volume, alongside the drives you’ve mounted. Separate widgets show individual network interfaces, mounted volumes, and Mac hardware details. Available counters depend on the Mac. |
 
 ### AI & development
 
 | Widget | What you can see or do |
 | --- | --- |
-| AI Plan Monitor | See the tightest Claude or Codex allowance on a dial, when it resets, and whether your current pace runs it out before then. Each account shows its plan (Max, Pro, Plus…), its other windows, a reached limit and any banked Codex resets. An account without a reading says why, such as which profile to sign in to, and a reading that couldn’t be refreshed shows its age. The Edge shows readings only. Choose the accounts each placement shows, and name them, in **Pages & layouts**; one chosen account fills the tile. The list shows each account’s status and offers **Check now**. Sign in to Claude Code or Codex on your Mac. Dashledge bundles Anthropic’s Claude Agent and TypeScript SDKs and OpenAI’s Codex SDK to read subscription windows without sending prompts. It also discovers named profiles in `~/.claude-NAME` and `~/.codex-NAME` with their provider settings file. Provider artwork from LobeHub ships inside the app. |
+| AI Plan Monitor | See the tightest Claude or Codex allowance on a dial, when it resets, and whether your current pace runs it out before then. Each account shows its plan (Max, Pro, Plus…), its other windows, a reached limit and any banked Codex resets. An account without a reading says why, such as which profile to sign in to, and a reading that couldn’t be refreshed shows its age. The Edge shows readings only. Choose the accounts each placement shows, and name them, in its card on the **Edge** tab; one chosen account fills the tile. The list shows each account’s status and offers **Check now**. Sign in to Claude Code or Codex on your Mac. Dashledge bundles Anthropic’s Claude Agent and TypeScript SDKs and OpenAI’s Codex SDK to read subscription windows without sending prompts. It also discovers named profiles in `~/.claude-NAME` and `~/.codex-NAME` with their provider settings file. Provider artwork from LobeHub ships inside the app. |
 | oMLX | Watch live decode speed with request markers, memory split by loaded model, cache hits, and a week of usage. Load, unload and compare models by how they fit in memory. |
 | ComfyUI | Follow render queues and worker activity, and preview generated images. GPU load comes from the Crystools node, this Mac, SSH to the ComfyUI host (NVIDIA, AMD, Intel, Apple or Windows counters), or a Proxmox guest, whichever answers first. |
 | Ember | View local workspaces, chats, plans, and usage. |
@@ -195,7 +220,7 @@ The page selector marks pages with tiles that need a fix. Settings opens on **Ov
 
 ## Connect a service
 
-In **Settings → Widgets**, open the widget’s page, choose **Add connection**, enter the server details, and select **Test**. Pick that connection in the layout inspector. Saved credentials are protected by the macOS Keychain. Existing installations retain their layouts and the Keychain item named **Edge Workbench Connections**.
+In **Settings → Widgets**, open the widget’s page, choose **Add connection**, enter the server details, and select **Test**. Pick that connection in the placement’s card on the **Edge** tab. Saved credentials are protected by the macOS Keychain. Existing installations retain their layouts and the Keychain item named **Edge Workbench Connections**.
 
 The connection name is optional. Left blank, widgets show the name the server reports, such as Emby’s server name, Unraid’s host name or the Proxmox cluster, and otherwise the address’s host. Type a name to rename it everywhere that connection appears.
 
@@ -222,7 +247,7 @@ Use **Slack Workspace** for the full reader. For a split page, choose the widget
 
 ### Set up Mail & Calendar
 
-Add **Mail & Calendar** in Pages & layouts. Tap **Allow calendar access** on the widget. The agenda shows the next seven days from macOS EventKit. For calendars used in Spark, enable the same account under **System Settings → Internet Accounts → Calendars**. You can leave the Mail switch off.
+Add **Mail & Calendar** on the **Edge** tab. Tap **Allow calendar access** on the widget. The agenda shows the next seven days from macOS EventKit. For calendars used in Spark, enable the same account under **System Settings → Internet Accounts → Calendars**. You can leave the Mail switch off.
 
 Use the swap button beside **Calendar** to choose which pane comes first. Each placement remembers its own order. On narrow tiles the panes stack. Tap **Calendars** to show or hide individual calendars grouped by account. Each widget placement remembers its selection. Tap a date to filter the agenda.
 
@@ -250,27 +275,24 @@ Dashledge asks for each permission only when a widget that needs it is in use. *
 
 ## Settings at a glance
 
-Click the menu-bar icon to open Settings.
+Click the menu-bar icon to open Settings. Four tabs run across the top, with **Overview** and the **Dashledge** menu at the right.
 
-| Section | What it’s for |
+| Where | What it’s for |
 | --- | --- |
-| **Your Edge** | |
-| Overview | Anything that needs you, each with the button that fixes it. |
-| Pages & layouts | Add, order and split pages; place widgets and edit each placement’s settings and colors. |
-| Widgets | Every widget by category. A widget’s page holds its named connections and defaults. |
-| Connections | Saved connections grouped by server, shared accounts such as Slack, and macOS permissions. |
-| Marketplace | Reviewed plugins to install, and updates that need your approval. |
-| **This Mac** | |
-| Display & touch | Which screen is the EDGE, **Show on the Edge**, which touchscreen to take over, direct touch, **Test touch**, **Keep the Dock off the Edge** and **Show Window Preview**. |
-| Appearance | Dashledge’s highlight and text colors, from swatches or your own. |
-| Voice | Spoken reminders and widget speech with Kokoro, a natural voice that runs entirely on this Mac. Download the voices, pick one, set the volume and quiet hours. Nothing is spoken until you install the voices, and nothing said is sent anywhere. |
-| **Dashledge** | |
-| Updates & about | Automatic updates, **Check for updates** with a progress bar, version and project links. |
-| Studio | Tools for widget authors: the example package, **Load unpacked package** and **Install package…**. |
+| **Edge** | Pages & layouts: add, order and shape pages, drag widgets from the tray onto the Edge, and edit each placement in its card: options, connection, colors, look and refresh. |
+| **Widgets → Installed** | Every widget by category. A widget’s page holds its named connections and defaults. |
+| **Widgets → Marketplace** | Reviewed plugins to install, and updates that need your approval. |
+| **Connections** | Saved connections grouped by server, shared accounts such as Slack, and macOS permissions. |
+| **This Mac → Display & touch** | Which screen is the EDGE, **Show on the Edge**, which touchscreen to take over, direct touch, **Test touch**, **Keep the Dock off the Edge** and **Show Window Preview**. |
+| **This Mac → Appearance** | Dashledge’s highlight and text colors, from swatches or your own. A placement can override them in its card. |
+| **This Mac → Voice** | Spoken reminders and widget speech with Kokoro, a natural voice that runs entirely on this Mac. Download the voices, pick one, set the volume and quiet hours. Nothing is spoken until you install the voices, and nothing said is sent anywhere. |
+| **Overview** | Anything that needs you, each with the button that fixes it. The button shows a count when something does. |
+| **Dashledge menu → Updates & about** | Automatic updates, **Check for updates** with a progress bar, version and project links. |
+| **Dashledge menu → Studio** | Tools for widget authors: the example package, **Load unpacked package** and **Install package…**. |
 
 ## Add your own widget
 
-Widgets are plugins: a folder with a manifest, an HTML view and, if needed, a small JavaScript connector. You give a plugin a server’s address and its API key or sign-in. **[Build widgets for Dashledge](widgets/README.md)** walks through writing, testing and sharing one, and [`widgets/example/`](widgets/example/README.md) holds the full reference. **Settings → Studio → Download example** gives you the same working package as a ZIP. Edit it and use **Install package…** to add it. Keep its package ID to update an existing widget; its placements stay.
+Widgets are plugins: a folder with a manifest, an HTML view and, if needed, a small JavaScript connector. You give a plugin a server’s address and its API key or sign-in. **[Build widgets for Dashledge](widgets/README.md)** walks through writing, testing and sharing one, and [`widgets/example/`](widgets/example/README.md) holds the full reference. **Settings → Dashledge menu → Studio → Download example** gives you the same working package as a ZIP. Edit it and use **Install package…** to add it. Keep its package ID to update an existing widget; its placements stay.
 
 Every widget view runs in a sandbox. It can’t reach the network, your files, your credentials or other widgets. A package gets its data in one of two ways, and the install sheet says which before you confirm:
 
@@ -287,7 +309,7 @@ The plugin’s code never sees it. One plugin can serve several products, such a
 
 Packages can also ask for Dashledge capabilities, listed at install:
 
-- **settings** for each placement, edited in Pages & layouts or from the widget’s own gear, with choices the widget can discover (**settings.choices**);
+- **settings** for each placement, edited in its card on the **Edge** tab or from the widget’s own gear, with choices the widget can discover (**settings.choices**);
 - the shared on-screen **keyboard**;
 - Dashledge’s **UI** styles;
 - **images** such as posters and camera snapshots from the connection;
@@ -296,7 +318,7 @@ Packages can also ask for Dashledge capabilities, listed at install:
 
 ### The Marketplace
 
-**Settings → Marketplace** lists plugins that passed the registry’s checks and a maintainer’s review. Browse them on the web at [dashledge.com/marketplace](https://dashledge.com/marketplace). Updates that ask for nothing new install on their own; the rest wait for your approval. Packages installed from a file show as Unverified. To publish your own, see [Publish to the Marketplace](widgets/README.md#publish-to-the-marketplace).
+**Settings → Widgets → Marketplace** lists plugins that passed the registry’s checks and a maintainer’s review. Browse them on the web at [dashledge.com/marketplace](https://dashledge.com/marketplace). Updates that ask for nothing new install on their own; the rest wait for your approval. Packages installed from a file show as Unverified. To publish your own, see [Publish to the Marketplace](widgets/README.md#publish-to-the-marketplace).
 
 | Label | Who made it |
 | --- | --- |
@@ -305,11 +327,11 @@ Packages can also ask for Dashledge capabilities, listed at install:
 | **Unverified** | Installed from a file |
 | **Unpacked** | Loaded from a folder in Studio while you develop it |
 
-For widget authors, **Settings → Studio** has the example package, **Load unpacked package**, which runs a package straight from its folder and reloads it when files change, and **Install package…** for a ZIP. A connector widget’s page in **Widgets** shows its recent console output. `dashledge.d.ts` in the example declares the view and connector APIs for TypeScript. The architecture and security rules behind packages are in [`docs/widget-packages.md`](docs/widget-packages.md).
+For widget authors, **Studio** in the **Dashledge** menu has the example package, **Load unpacked package**, which runs a package straight from its folder and reloads it when files change, and **Install package…** for a ZIP. A connector widget’s page in **Widgets** shows its recent console output. `dashledge.d.ts` in the example declares the view and connector APIs for TypeScript. The architecture and security rules behind packages are in [`docs/widget-packages.md`](docs/widget-packages.md).
 
 ## Updates
 
-**Updates & about → Install Dashledge updates automatically** checks GitHub at launch and every 24 hours while Dashledge is running. A newer release downloads, verifies its checksum and HORIZN INC signature, replaces the app, and reopens it. Use **Check for updates** to run the same process manually: a progress bar follows the check, download and verification, and Settings tells you when you’re already up to date. Install version 0.6.1 once to receive future updates this way.
+**Dashledge menu → Updates & about → Install Dashledge updates automatically** checks GitHub at launch and every 24 hours while Dashledge is running. A newer release downloads, verifies its checksum and HORIZN INC signature, replaces the app, and reopens it. Use **Check for updates** to run the same process manually: a progress bar follows the check, download and verification, and Settings tells you when you’re already up to date. Install version 0.6.1 once to receive future updates this way.
 
 ## FAQ
 
@@ -326,7 +348,7 @@ Macs with Apple silicon (M1 or later).
 No. **Show Window Preview** runs the dashboard in a resizable window, and [dashledge.com](https://dashledge.com) runs a live demo in your browser.
 
 **Does Dashledge work with other touch monitors?**
-Yes, with a touch monitor whose touch panel connects over USB as a standard HID touchscreen. Choose its screen and its panel in **Settings → Display & touch**. Pages are designed for the EDGE’s 32:9 shape, so on another shape they show smaller, with empty bands. See [Use another touch monitor](#use-another-touch-monitor).
+Yes, with a touch monitor whose touch panel connects over USB as a standard HID touchscreen. Choose its screen and its panel in **Settings → This Mac → Display & touch**. Pages are designed for the EDGE’s 32:9 shape, so on another shape they show smaller, with empty bands. See [Use another touch monitor](#use-another-touch-monitor).
 
 **Can the EDGE stand vertically?**
 Portrait runs, but widgets are designed for the wide landscape panel.
@@ -377,7 +399,7 @@ Bug fixes, widget improvements and docs are all welcome. Read [`CONTRIBUTING.md`
 
 ## Upstream credit
 
-Dashledge began as a fork of **Josh Sorenson’s Edge Starter**. Its macOS HID touch handling and mapping of touch coordinates to the XENEON EDGE display form the basis of Dashledge’s touchscreen controls. The upstream MIT copyright and license are retained. You can also find the project links in **Settings → Updates & about**.
+Dashledge began as a fork of **Josh Sorenson’s Edge Starter**. Its macOS HID touch handling and mapping of touch coordinates to the XENEON EDGE display form the basis of Dashledge’s touchscreen controls. The upstream MIT copyright and license are retained. You can also find the project links in **Settings → Dashledge menu → Updates & about**.
 
 CORSAIR and XENEON EDGE are trademarks of CORSAIR. Mac, macOS and Apple silicon are trademarks of Apple Inc. Dashledge is an independent project, not affiliated with or endorsed by CORSAIR or Apple.
 
