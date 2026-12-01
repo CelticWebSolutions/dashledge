@@ -1,4 +1,4 @@
-// Settings › This Mac › Display & touch › On the desktop: what the pins
+// Settings › Desktop: what the pins
 // (src-tauri/src/desktop_pins.rs) look like as columns of Desktops, rows and
 // thumbnails. Pure, so it can be tested without Settings.
 import {desktopTarget} from './desktop-host.js';

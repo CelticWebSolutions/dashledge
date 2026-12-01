@@ -88,12 +88,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Opens Settings at This Mac › Display & touch, where the On the desktop card is. The
+/// Opens Settings at its Desktop tab. The
 /// route goes through the Edge window's storage, which Settings shares and follows
 /// (ui/settings-route.js); without that window, Settings opens where it was.
 fn open_desktop_settings(app: &AppHandle) {
     if let Some(main) = app.get_webview_window("main") {
-        let _ = main.eval("localStorage.setItem('edge.settings.route',JSON.stringify({tab:'Display',at:Date.now()}))");
+        let _ = main.eval("localStorage.setItem('edge.settings.route',JSON.stringify({tab:'Desktop',at:Date.now()}))");
     }
     let _ = crate::open_settings(app.clone());
 }

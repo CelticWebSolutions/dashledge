@@ -667,11 +667,13 @@
 
 /* This Mac → Display & touch → On the desktop: pages and widgets pinned to the Mac's
    desktop, one column per Desktop (ui/editor.js desktopCard, ui/desktop-pins-view.js). */
-.settings .desk-pins {margin-top:14px;padding:18px 20px;border-radius:18px}
+.settings .desk-pins {padding:20px 22px;border-radius:18px}
+.desk-pins-lead {margin:0;max-width:62em;font-size:15px}
+.admin-heading .desk-end {display:flex;gap:10px;align-items:center;margin-left:auto}
 .desk-pins-head {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:2px}
 .desk-pins-head h2 {margin:0!important;font-size:19px!important}
 .desk-pins-head .desk-end {display:flex;gap:8px;align-items:center}
-.desk-spaces {display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-top:12px}
+.desk-spaces {display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:18px;margin-top:16px}
 .desk-space {display:flex;flex-direction:column;gap:8px;min-width:0}
 .desk-space-name {display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
 .desk-space-name strong {font-size:16px;font-weight:620;white-space:nowrap}

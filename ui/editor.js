@@ -178,7 +178,7 @@ function pageControls(p){
   const pinned=pagePinned(p,desktopPins.pins||[],pinDesktops());
   if(!pinsLoaded){pinsLoaded=true;reloadPins().then(()=>{if(tab==='Layouts')render()}).catch(()=>{})}
   const r=row(options,undoButton);
-  if(pinned){const b=button(pinned,()=>go('Display'),'market-badge ok layouts-pinned');b.title='Manage in This Mac › Display & touch';r.append(b)}
+  if(pinned){const b=button(pinned,()=>go('Desktop'),'market-badge ok layouts-pinned');b.title='Manage in Desktop';r.append(b)}
   return r;
 }
 let pinsLoaded=false;
@@ -1611,14 +1611,15 @@ function openPinSheet(preset={},after=()=>{}){
   dialog.classList.add('pin-sheet');
   paintSpaces();
 }
+// The Desktop tab: everything pinned to the Mac's desktop, one column per Desktop.
+// Its badge and Pin button go in the page heading (`actions`).
 function desktopCard(){
   const section=el('section','panel desk-pins'),badge=el('span','market-badge');
-  const head=el('div','desk-pins-head'),end=el('div','desk-end');
-  end.append(badge,button('Pin a widget…',()=>openPinSheet({},()=>draw(true)),'primary'));
-  head.append(el('h2','','On the desktop'),end);
+  const actions=el('div','desk-end');
+  actions.append(badge,button('Pin a widget…',()=>openPinSheet({},()=>draw(true)),'primary'));
   const grid=el('div','desk-spaces'),unreadable=el('p','sub');
   const tip=el('p','sub desk-tip');tip.append('Hold ',el('kbd','','⌥ Option'),' and drag a pinned widget to move it. Drag an edge to resize. Moving it on one Space leaves the others where they were.');
-  section.append(head,el('p','sub','Widgets and pages that sit on your Mac’s desktop. Each Space keeps its own set, and a widget pinned to several Spaces remembers where it sits on each.'),unreadable,grid,tip);
+  section.append(el('p','sub desk-pins-lead','Widgets and pages that sit on your Mac’s desktop. Each Space keeps its own set, and a widget pinned to several Spaces remembers where it sits on each. Pin from here, or from Page options and the section panel in Edge.'),unreadable,grid,tip);
   let signature='';
   const act=async(work)=>{try{await work();await reloadPins();draw(true)}catch(e){notice(String(e.message||e))}};
   const rowFor=(pin,column,list)=>{
@@ -1671,24 +1672,34 @@ function desktopCard(){
       col.append(name,thumb(column,monitors),rows);return col;
     }));
   }
-  // Outlines on the display map: what's pinned to the Space in front.
-  function outline(box,shown){
-    const list=pinDesktops(),here=list.find(d=>d.current);
-    for(const pin of desktopPins.pins||[]){
-      if(pin.orphaned)continue;
-      const key=pin.spaces==='every'?'every':here&&pin.spaces.only.includes(here.key)?here.key:null;
-      const f=key&&pin.frames?.[key];if(!f)continue;
-      const display=shown.find(x=>x.id===f.display);
-      const target=display&&box.querySelector('.desk-display[data-display="'+CSS.escape(display.id)+'"]');if(!target)continue;
-      const i=el('i','pinned');
-      Object.assign(i.style,{left:(f.x-display.x)/display.width*100+'%',top:(f.y-display.y)/display.height*100+'%',width:f.w/display.width*100+'%',height:f.h/display.height*100+'%'});
-      target.append(i);
-    }
+  return {section,actions,draw};
+}
+// Outlines on Display & touch's map: what's pinned to the Space in front.
+function outlinePins(box,shown){
+  const list=pinDesktops(),here=list.find(d=>d.current);
+  for(const pin of desktopPins.pins||[]){
+    if(pin.orphaned)continue;
+    const key=pin.spaces==='every'?'every':here&&pin.spaces.only.includes(here.key)?here.key:null;
+    const f=key&&pin.frames?.[key];if(!f)continue;
+    const display=shown.find(x=>x.id===f.display);
+    const target=display&&box.querySelector('.desk-display[data-display="'+CSS.escape(display.id)+'"]');if(!target)continue;
+    const i=el('i','pinned');
+    Object.assign(i.style,{left:(f.x-display.x)/display.width*100+'%',top:(f.y-display.y)/display.height*100+'%',width:f.w/display.width*100+'%',height:f.h/display.height*100+'%'});
+    target.append(i);
   }
-  return {section,draw,outline};
+}
+function desktopTab(){
+  const card=desktopCard();
+  main.append(heading('Desktop',card.actions),card.section);
+  const refresh=()=>Promise.all([invoke('display_info').catch(()=>signals.display),reloadPins().catch(()=>desktopPins)])
+    .then(([d])=>{signals.display=d;card.draw()}).catch(e=>notice(String(e.message||e)));
+  if(signals.display)card.draw();
+  refresh();
+  // The Space in front and the windows' spots change from outside Settings.
+  const poll=setInterval(()=>{if(!card.section.isConnected){clearInterval(poll);return}refresh()},3000);
+  cleanupTab=()=>clearInterval(poll);
 }
 function displayTab(){
-  const pinCard=desktopCard();
   main.append(macHeading('Display'));
   const hero=el('section','panel desk-hero'),map=el('div','desk-map'),state=el('div','desk-state');
   map.setAttribute('role','group');map.setAttribute('aria-label','Your displays');
@@ -1798,7 +1809,7 @@ function displayTab(){
     const held=v?.state==='active'&&shown.some(isEdge),mainName=shown.find(x=>x.main)?.name||'your main display';
     const legend=el('p','sub desk-map-legend',held?'The dashed line is where Dashledge holds the pointer back, so the Dock stays on '+mainName+'.':'');
     map.replaceChildren(caption,box,legend);
-    pinCard.outline(box,shown);
+    outlinePins(box,shown);
   };
   const p=general(),orient=el('div','segments');
   for(const [name,v] of [['Horizontal',false],['Vertical',true]]){
@@ -1839,9 +1850,9 @@ function displayTab(){
     state.replaceChildren(head,line('Display',target),line('Orientation',orient),el('small','sub','Rotated the Edge? Also set its rotation in macOS Displays settings.'));
   };
   const refresh=()=>Promise.all([invoke('display_info'),invoke('mac_access').catch(()=>signals.access),reloadPins().catch(()=>desktopPins)])
-    .then(([d,access])=>{signals.display=d;signals.access=access;draw(d);pinCard.draw()}).catch(e=>{status.textContent=String(e)});
+    .then(([d,access])=>{signals.display=d;signals.access=access;draw(d)}).catch(e=>{status.textContent=String(e)});
   const cards=el('div','desk-cards');cards.append(touch,dock,preview);
-  main.append(hero,cards,pinCard.section);
+  main.append(hero,cards);
   if(signals.display)draw(signals.display);
   refresh();
   const poll=setInterval(()=>{if(!hero.isConnected){clearInterval(poll);return}refresh()},3000);
@@ -2057,7 +2068,7 @@ let cleanupTab;
 // The top bar: four tabs for the Edge and what feeds it, then what needs you and the app menu.
 // Every route key stays reachable: This Mac's tabs switch inside it, and
 // Overview, Updates & about and Studio sit behind the needs pill and the version menu.
-const topTabs=[['Layouts','Edge',['Layouts']],['Widget Studio','Widgets',['Widget Studio','Marketplace']],['Connections','Connections',['Connections']],['Display','This Mac',macTabs.map(([key])=>key)]];
+const topTabs=[['Layouts','Edge',['Layouts']],['Desktop','Desktop',['Desktop']],['Widget Studio','Widgets',['Widget Studio','Marketplace']],['Connections','Connections',['Connections']],['Display','This Mac',macTabs.map(([key])=>key)]];
 function paintNav(){
   const nav=document.querySelector('#nav');nav.replaceChildren();
   nav.setAttribute('role','group');
@@ -2096,6 +2107,7 @@ function render(){
   if(tab==='Studio')studioTab();
   if(tab==='Overview')overviewTab();
   if(tab==='Display')displayTab();
+  if(tab==='Desktop')desktopTab();
   if(tab==='Appearance')appearanceTab();
   if(tab==='Updates')updatesTab();
   if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading:(text,actions)=>text==='Marketplace'?widgetsHeading('Marketplace',actions):heading(text,actions),notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()},localState:stateOf,openWidget:widgetSettings,openTab:go},marketState);
@@ -2130,7 +2142,7 @@ function followTarget(target){
 window.addEventListener('storage',e=>{if(e.key===ROUTE_KEY&&e.newValue)followRoute()});
 if(!followRoute())render();
 invoke('plugin:app|version').then(version=>{appVersion=version;paintNav()}).catch(()=>{});
-loadGeneral().then(()=>{if(['Overview','Display','Appearance','Updates','Layouts'].includes(tab))render()}).catch(e=>notice(String(e)));
+loadGeneral().then(()=>{if(['Overview','Display','Desktop','Appearance','Updates','Layouts'].includes(tab))render()}).catch(e=>notice(String(e)));
 refreshSignals().catch(()=>document.querySelector('#device-status').textContent='Status unavailable');
 window.addEventListener('focus',()=>refreshSignals().catch(()=>{}));
 loadCatalogQuietly();

@@ -27,6 +27,6 @@ export function desktopTarget(params, config, vertical = false) {
 }
 
 export const MISSING = {
-  page: 'This page was removed from your layout. Unpin it in Settings › This Mac › Display & touch.',
-  section: 'This widget was removed from its page. Unpin it in Settings › This Mac › Display & touch.',
+  page: 'This page was removed from your layout. Unpin it in Settings › Desktop.',
+  section: 'This widget was removed from its page. Unpin it in Settings › Desktop.',
 };
