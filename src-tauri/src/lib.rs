@@ -256,13 +256,12 @@ pub(crate) fn show_on_edge(app: &tauri::AppHandle) {
     }
 }
 
-/// Bring this app forward with its window focused, so the keyboard types into
-/// the text field the user tapped. Called from ui/touch.js.
+/// Bring this app forward with the calling window focused, so the keyboard types into
+/// the text field the user tapped: the Edge, the preview or a pinned desktop window.
+/// Called from ui/touch.js and the package bridge.
 #[tauri::command]
-fn focus_window() {
-    if let Some(win) = APP.get().and_then(|a| a.get_webview_window("main")) {
-        let _ = win.set_focus();
-    }
+fn focus_window(window: WebviewWindow) {
+    let _ = window.set_focus();
 }
 
 /// "on", "needsPermission", "failed", … for showing touch status in the UI.
