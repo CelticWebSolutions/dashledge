@@ -1101,7 +1101,7 @@ function addConnection(){
 function connections(widget){
   const matching=connectionsFor(config,widget);
   const sources=el('section','panel service-panel');
-  sources.append(row(el('h2','','Connections'),decorated('Add connection',()=>sourceForm(widget),'plus','primary'),button('All connections',()=>go('Connections'),'quiet')));
+  sources.append(row(el('h2','','Connections'),row(button('All connections',()=>go('Connections'),'quiet'),decorated('Add connection',()=>sourceForm(widget),'plus','primary'))));
   const tools=el('div','connection-tools');
   const actions=row(button('Unlock connections',async()=>{
     try{await invoke('unlock_connections');notice('Connections unlocked')}catch(e){notice(String(e))}
@@ -1121,17 +1121,34 @@ function connections(widget){
     })));
   }
   if(!matching.length)sources.append(el('p','empty-info','Add a server to connect this widget.'));
-  if(matching.length>1)sources.append(field('Default connection',select(matching.map(s=>[s.id,connectionLabel(s)]),defaultSource(config,widget),id=>change(()=>useDefault(config,widget,id),false))));
+  // One line per connection: name, type, address, then Test and the menu. With several,
+  // the default wears a tag and the menu makes another one the default.
+  const fallback=matching.length>1?defaultSource(config,widget):'';
+  const types=sourceTypes[widget],title=widgetInfo(config,widget)?.title;
   for(const s of matching){
-    const line=el('div','service-row'),details=el('div','service-identity'),health=el('small','service-health'),actions=el('div','service-actions');
-    const endpointKey=s.kind+'|'+s.address;health.textContent=sourcesStatus.get(endpointKey)||'';
-    details.append(el('strong','',connectionLabel(s)),s.name?.trim()?'':el('small','sub','Name from server'),el('code','endpoint',s.address));
-    if(s.gpuGuests)details.append(el('small','',Object.keys(s.gpuGuests).length+' saved guest SSH mappings'));
+    const line=el('div','service-row connection-line'),details=el('div','service-identity'),health=el('small','service-health'),actions=el('div','service-actions');
+    // Test's result shows on a line of its own under the row, red unless it connected.
+    const endpointKey=s.kind+'|'+s.address,said=text=>{health.textContent=text||'';health.classList.toggle('bad',!!text&&!['Connected','Testing…'].includes(text))};
+    said(sourcesStatus.get(endpointKey));
+    const named=!!s.name?.trim(),name=el('strong','service-label',connectionLabel(s));
+    // An unnamed connection shows its host until the widget reads the server's own name.
+    if(!named){name.classList.add('auto');name.title='Named by the server once the widget connects. Edit to choose a name.'}
+    details.append(name);
+    // The connection's type from sources.types, else the feed's name when it isn't just the widget's title.
+    // A missing or unknown type is the first one, as Rust reads it (Sources::type_of).
+    const kindLabel=types?(types.find(t=>t.id===s.type)||types[0]).label:sourceNames[s.kind]!==title?sourceNames[s.kind]:'';
+    const tags=el('span','service-tags');
+    if(kindLabel)tags.append(el('span','service-type',kindLabel));
+    if(s.id===fallback)tags.append(el('span','service-default','Default'));
+    details.append(tags);
+    details.append(el('code','endpoint',s.address));
+    if(s.gpuGuests)details.append(el('small','sub',Object.keys(s.gpuGuests).length+' saved guest SSH mappings'));
     const test=button('Test',async()=>{
-      test.disabled=true;health.textContent='Testing…';
-      try{await invoke('source_read',{kind:s.kind,address:s.address,sourceType:s.type||null});health.textContent='Connected'}
-      catch(e){health.textContent=String(e)}finally{sourcesStatus.set(endpointKey,health.textContent);test.disabled=false}
+      test.disabled=true;said('Testing…');
+      try{await invoke('source_read',{kind:s.kind,address:s.address,sourceType:s.type||null});said('Connected')}
+      catch(e){said(String(e))}finally{sourcesStatus.set(endpointKey,health.textContent);test.disabled=false}
     });
+    test.setAttribute('aria-label','Test '+connectionLabel(s));
     const menu=el('details','service-menu'),summary=el('summary','','•••');
     menu.dataset.menu='';
     summary.setAttribute('aria-label','Options for '+connectionLabel(s));
@@ -1146,8 +1163,9 @@ function connections(widget){
       try{await invoke('recover_credential',{kind:s.kind,address:s.address});notice('Previous credential recovered')}catch(e){notice(String(e))}
       menu.open=false;
     });
-    menu.append(summary,row(button('Edit',()=>sourceForm(widget,s)),recover,button('Remove',()=>removeConnection(s))));
-    actions.append(test,menu);details.append(health);line.append(tag(s.kind),details,el('small','service-type',sourceNames[s.kind]),actions);sources.append(line);
+    const makeDefault=fallback&&s.id!==fallback?[button('Make default',()=>change(()=>useDefault(config,widget,s.id),false))]:[];
+    menu.append(summary,row(button('Edit',()=>sourceForm(widget,s)),...makeDefault,recover,button('Remove',()=>removeConnection(s))));
+    actions.append(test,menu);line.append(tag(s.kind),details,actions,health);sources.append(line);
   }
   sources.append(tools);main.append(sources);
 }
@@ -1177,6 +1195,35 @@ function defaultsPanel(kind,pkg){
   paint();
   return box;
 }
+// An unpacked package's author tools, under its Unpacked badge at the top of its page:
+// the folder it loads from, Reload for widget.json edits, its connector log and Submit.
+function authorBar(kind,info){
+  const bar=el('div','author-bar'),where=el('div','author-folder');
+  bar.setAttribute('role','group');bar.setAttribute('aria-label','Author tools');
+  const path=el('code','endpoint',info.path||'');path.title=info.path||'';
+  where.append(path,el('small','sub','Views and the connector reload when you save. Reload after editing widget.json.'));
+  const reload=button('Reload',async()=>{
+    reload.disabled=true;reload.textContent='Reloading…';
+    try{
+      const next=await invoke('reload_unpacked_package',{id:kind});
+      installedPackages.set(next.id,next);
+      // Refresh the connection tables before the page redraws, so new types show at once.
+      if(change(()=>{recordPackage(config,next);syncSourceTables()},false)){notice(next.title+' reloaded.');return}
+    }catch(e){notice(e.message||String(e))}
+    reload.disabled=false;reload.textContent='Reload';
+  },'primary');
+  const tools=row(reload);
+  if(info.tier==='connector')tools.append(button('Connector log',()=>connectorLog(kind,info.title)));
+  tools.append(button('Submit to Marketplace…',async()=>{
+    try{
+      const prepared=await invoke('marketplace_prepare_submission',{id:kind});
+      if(!prepared)return;
+      formDialog('Submit '+info.title,submissionFields(el,prepared),()=>invoke('open_registry_page',{url:prepared.newFileUrl}),'Open GitHub');
+    }catch(e){notice(e.message||String(e))}
+  },'quiet'));
+  bar.append(where,tools);
+  return bar;
+}
 function widgetDetail(kind){
   const info=widgetInfo(config,kind),uses=placements(config,kind);
   main.append(button('‹ Widgets',()=>go('Widget Studio'),'back-link'));
@@ -1188,6 +1235,7 @@ function widgetDetail(kind){
   const facts=el('div','card-badges widget-facts');facts.append(badge(trustOf(kind)));
   for(const fact of [info.version?'v'+info.version:null,info.category,market?.license||null])if(fact)facts.append(el('small','card-meta',fact));
   facts.append(badge(state));main.append(facts);
+  if(info.apiVersion===2&&info.unpacked)main.append(authorBar(kind,info));
   if(info.description)main.append(el('p','detail-description',info.description));
   // What it needs now, with the action that fixes it.
   const needs={pulled:'The Marketplace pulled this version: '+(info.disabled||'')+' It stays off until you update or remove it.',
@@ -1211,22 +1259,7 @@ function widgetDetail(kind){
   if(kind==='markets')main.append(account('Alpaca market data','Market Watch reads quotes with your Alpaca account.'));
   if(slackWidgets[kind])main.append(account('Slack workspace','Every Slack widget shares one workspace.'));
   if(kind==='googledesk')main.append(account('Mail and calendar accounts','Mail & Calendar shows the mail and calendar accounts on this Mac.'));
-  if(info.apiVersion===2&&info.unpacked)main.append(panel('Unpacked package',el('p','sub',info.path||''),
-    el('p','sub','Views and the connector reload when files in this folder change. Reload after editing widget.json.'),
-    button('Reload',async()=>{
-      try{
-        const next=await invoke('reload_unpacked_package',{id:kind});
-        installedPackages.set(next.id,next);change(()=>recordPackage(config,next),false);syncSourceTables();notice(next.title+' reloaded.');
-      }catch(e){notice(e.message||String(e))}
-    }),
-    button('Submit to Marketplace…',async()=>{
-      try{
-        const prepared=await invoke('marketplace_prepare_submission',{id:kind});
-        if(!prepared)return;
-        formDialog('Submit '+info.title,submissionFields(el,prepared),()=>invoke('open_registry_page',{url:prepared.newFileUrl}),'Open GitHub');
-      }catch(e){notice(e.message||String(e))}
-    })));
-  if(info.apiVersion===2&&info.tier==='connector')main.append(panel('Connector log',
+  if(info.apiVersion===2&&info.tier==='connector'&&!info.unpacked)main.append(panel('Connector log',
     el('p','sub','The last 50 lines its connector wrote with console, and any error that stopped it.'),
     button('Show log',()=>connectorLog(kind,info.title))));
   if(kind==='rundmd'){
