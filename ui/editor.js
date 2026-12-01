@@ -30,7 +30,6 @@ import {whereText,desktops,pinName,subtitle,columns,thumbBoxes,badgeText,startSi
 import {TOUCH_TEST_KEY,TOUCH_RESULT_KEY,requestTest,describe as describeTap} from './touch-test.js';
 import {ROUTE_KEY,takeSettingsRoute,settingsTarget} from './settings-route.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
-import {openWidgetPicker} from './widget-picker.js';
 import {presets,titles,id,resize,resizePlan,resizeMoving,freeSections,split,removeSection,layout,plugin,movePage,duplicatePage} from './model.js';
 import {dismissMenus} from './menus.js';
 import {addBundledDmdPage,ensure,state,current,activate,save,invoke,el,button,field,select} from './common.js';
@@ -82,6 +81,58 @@ function widgetsHeading(current,actions){
 function tag(kind){const t=el('span','kind-icon');t.dataset.kind=kind;const info=widgetInfo(config,kind);
   if(info?.icon){const image=el('img');image.src=info.icon;image.alt='';t.append(image)}else t.append(icon(kind));
   return t}
+// The widget tray: a titled panel with search, category chips and tiles (icon, name, a
+// note). Pages & layouts puts widgets in sections with it, and Desktop pins them, so both
+// look and work the same. `groups` is [[title, items]]; an item is {key, label, icon,
+// note: {text, tone?}, selected?, match?, aria?, drag?}. A `drag` value makes the tile
+// draggable with that data (`dragType`).
+let trayQuery='';
+function widgetTray({title,groups,category,setCategory,onPick,hint,dragType='text/plain',query=''}){
+  const lib=el('div','library-list tray-tiles'),search=input();search.type='search';search.placeholder='Find a widget';search.setAttribute('aria-label','Find a widget');
+  search.value=query;
+  const searchBox=el('div','search-box');searchBox.append(icon('find'),search);
+  const chips=el('div','tray-chips');
+  chips.setAttribute('role','group');chips.setAttribute('aria-label','Categories');
+  if(category()!=='All'&&!groups.some(([g])=>g===category()))setCategory('All');
+  const total=groups.reduce((n,[,items])=>n+items.length,0);
+  for(const [name,label] of [['All','All '+total],...groups.map(([g])=>[g,g])]){
+    const chip=button(label,()=>{setCategory(name);for(const c of chips.children){const on=c===chip;c.classList.toggle('selected',on);c.setAttribute('aria-pressed',String(on))}fill()},name===category()?'selected':'');
+    chip.setAttribute('aria-pressed',String(name===category()));chips.append(chip);
+  }
+  const fill=()=>{
+    lib.replaceChildren();
+    const q=search.value.trim().toLowerCase();
+    for(const [group,items] of groups){
+      if(category()!=='All'&&group!==category()&&!q)continue;
+      for(const item of items){
+        if(q&&!(item.label.toLowerCase().includes(q)||(item.match||'').toLowerCase().includes(q)))continue;
+        const b=button('',()=>onPick(item),'tray-tile'+(item.selected?' selected':''));
+        const note=el('small','tray-note');
+        if(item.note?.tone)note.append(el('i','tray-dot '+item.note.tone));
+        note.append(el('span','',item.note?.text||''));
+        const text=el('span','tray-text');text.append(el('strong','',item.label),note);
+        b.append(item.icon,text);
+        if(item.selected)b.setAttribute('aria-current','true');
+        b.setAttribute('aria-label',item.aria||item.label);
+        if(item.drag){
+          b.draggable=true;
+          b.ondragstart=e=>{e.dataTransfer.setData(dragType,item.drag);e.dataTransfer.effectAllowed='copy';document.body.classList.add('widget-dragging')};
+          b.ondragend=()=>{document.body.classList.remove('widget-dragging');for(const h of document.querySelectorAll('.drop-target'))h.classList.remove('drop-target')};
+        }
+        lib.append(b);
+      }
+    }
+    if(!lib.childElementCount)lib.append(el('p','sub','No matching widgets'));
+  };
+  search.oninput=()=>{fill();onQuery?.(search.value)};
+  let onQuery=null;
+  fill();
+  const trayHead=el('div','tray-head');trayHead.append(el('h2','',title),searchBox);
+  const section=el('section','panel library tray');section.setAttribute('aria-label','Widget library');
+  section.append(trayHead,chips,lib);
+  if(hint)section.append(el('p','sub tray-hint',hint));
+  return {section,search,fill,onQuery:f=>onQuery=f};
+}
 function panel(title,...children){const p=section(title,...children);p.classList.add('panel');return p}
 let detail=null,studioCategory,studioQuery='';
 function go(next){tab=tabAlias[next]||next;detail=null;render()}
@@ -584,41 +635,13 @@ function layouts(){
   left.append(inspector);
   // The tray: every widget as a tile to drop on a section or click into the selected one,
   // filtered by category chips and search.
-  const lib=el('div','library-list tray-tiles'),search=input();search.type='search';search.placeholder='Find a widget';search.setAttribute('aria-label','Find a widget');
-  const searchBox=el('div','search-box');searchBox.append(icon('find'),search);
-  const groups=catalogGroups(config),chips=el('div','tray-chips');
-  chips.setAttribute('role','group');chips.setAttribute('aria-label','Categories');
-  if(trayCategory!=='All'&&!groups.some(([g])=>g===trayCategory))trayCategory='All';
-  const total=groups.reduce((n,[,kinds])=>n+kinds.filter(k=>widgetInfo(config,k)?.title).length,0);
-  for(const [name,label] of [['All','All '+total],...groups.map(([g])=>[g,g])]){
-    const chip=button(label,()=>{trayCategory=name;for(const c of chips.children){const on=c===chip;c.classList.toggle('selected',on);c.setAttribute('aria-pressed',String(on))}fill()},name===trayCategory?'selected':'');
-    chip.setAttribute('aria-pressed',String(name===trayCategory));chips.append(chip);
-  }
-  const fill=()=>{
-    lib.replaceChildren();
-    const query=search.value.trim().toLowerCase();
-    for(const [group,kinds] of groups){
-      if(trayCategory!=='All'&&group!==trayCategory&&!query)continue;
-      for(const k of kinds){
-        const label=widgetInfo(config,k)?.title;
-        if(!label||!(label.toLowerCase().includes(query)||k.toLowerCase().includes(query)))continue;
-        const b=button('',()=>assign(index,k),'tray-tile'+(s.kind===k?' selected':''));
-        const st=stateOf(k),trust=trustOf(k),note=el('small','tray-note');
-        if(ATTENTION.has(st.key))note.append(el('i','tray-dot '+st.tone),el('span','',st.label));
-        else note.append(el('span','',trust.key==='builtin'?group:trust.label));
-        const text=el('span','tray-text');text.append(el('strong','',label),note);
-        b.append(tag(k),text);
-        if(s.kind===k)b.setAttribute('aria-current','true');
-        b.setAttribute('aria-label','Place '+label+' in section '+(index+1));b.draggable=true;b.ondragstart=e=>{e.dataTransfer.setData('text/plain',k);e.dataTransfer.effectAllowed='copy';document.body.classList.add('widget-dragging')};b.ondragend=()=>{document.body.classList.remove('widget-dragging');for(const h of document.querySelectorAll('.stage-hit.drop-target'))h.classList.remove('drop-target')};
-        lib.append(b);
-      }
-    }
-    if(!lib.childElementCount)lib.append(el('p','sub','No matching widgets'));
-  };
-  search.oninput=fill;fill();
-  const trayHead=el('div','tray-head');trayHead.append(el('h2','','Add to '+p.name),searchBox);
-  const library=el('section','panel library tray');library.setAttribute('aria-label','Widget library');
-  library.append(trayHead,chips,lib,el('p','sub tray-hint','Drag a widget onto a section of the Edge, or click it to put it in the selected section.'));
+  const groups=catalogGroups(config).map(([group,kinds])=>[group,kinds.filter(k=>widgetInfo(config,k)?.title).map(k=>{
+    const label=widgetInfo(config,k).title,st=stateOf(k),trust=trustOf(k);
+    return {key:k,label,match:k,icon:tag(k),selected:s.kind===k,drag:k,aria:'Place '+label+' in section '+(index+1),
+      note:ATTENTION.has(st.key)?{text:st.label,tone:st.tone}:{text:trust.key==='builtin'?group:trust.label}};
+  })]);
+  const {section:library}=widgetTray({title:'Add to '+p.name,groups,category:()=>trayCategory,setCategory:c=>trayCategory=c,
+    onPick:item=>assign(index,item.key),hint:'Drag a widget onto a section of the Edge, or click it to put it in the selected section.'});
   work.append(left,library);
   // The stage may have survived the redraw (see render()); keep it in place, never move it.
   if(st.panel.isConnected)main.insertBefore(strip,st.panel);else main.append(strip,st.panel);
@@ -1543,6 +1566,9 @@ window.addEventListener('storage',e=>{
 // Display & touch › On the desktop: pages and widgets pinned to the Mac's desktop, one
 // column per Desktop (desktop-pins-view.js, src-tauri/src/desktop_pins.rs).
 let desktopPins={pins:[],spaces:null};
+// The Desktop tab's chosen column, tray category and search, kept across redraws.
+let deskTarget='',deskCategory='All',deskQuery='';
+const PIN_DRAG='application/x-dashledge-pin';
 const edgeDisplay=d=>d?.enabled&&d.edgeAt?(d.displays||[]).find(x=>x.x===d.edgeAt[0]&&x.y===d.edgeAt[1])?.id||null:null;
 function pinDesktops(){const d=signals.display;return desktops(desktopPins.spaces,d?.displays||[],edgeDisplay(d))}
 async function reloadPins(){desktopPins=await invoke('desktop_pins');return desktopPins}
@@ -1615,7 +1641,8 @@ function openPinSheet(preset={},after=()=>{}){
 // The Desktop tab: everything pinned to the Mac's desktop, one column per Desktop. Each
 // column adds to and removes from its own Desktop, so nothing is out of reach.
 function desktopCard(){
-  const section=el('section','panel desk-pins'),badge=el('span','market-badge');
+  const section=el('section','panel desk-pins'),badge=el('span','market-badge'),traySlot=el('div','desk-tray');
+  let trayItems=new Map();
   const actions=el('div','desk-end');actions.append(badge);
   const grid=el('div','desk-spaces'),unreadable=el('p','sub');
   section.append(unreadable,grid);
@@ -1662,28 +1689,6 @@ function desktopCard(){
     }
     return t;
   };
-  // The picker of one column, the same dialog as Add widget: one click pins a widget or
-  // page there, or adds this Desktop to that widget's pin. It stays open to add several.
-  function openAddPicker(column){
-    const target=column.key,where=target==='every'?'every Space':column.label,list=pinDesktops();
-    const iconOf=kind=>widgetInfo(config,kind)?.icon||'';
-    const pageIcon=page=>iconOf(config.pages.find(p=>p.id===page)?.slots.find(s=>s.kind!=='empty')?.kind);
-    const state=item=>{
-      if(item.state==='added')return {label:target==='every'?'On every Space':'On this Desktop',tone:'ok'};
-      if(item.state==='everywhere')return {label:'On every Space',tone:'ok'};
-      if(item.state==='elsewhere')return {label:'Also on '+whereText(item.pin,list)};
-      return item.slot?null:{label:'Whole page'};
-    };
-    const picker=openWidgetPicker({title:'Add to '+where,closeOnPick:false,closeLabel:'Done',
-      searchPlaceholder:'Find a widget or page',empty:'Nothing matches',
-      groups:()=>addChoices(config,desktopPins.pins||[],target,kindTitle).map(g=>({title:g.title,
-        items:g.items.map(item=>({...item,key:item.page+'|'+item.slot,name:item.label,match:g.title+' '+(item.kind||''),
-          icon:item.slot?iconOf(item.kind):pageIcon(item.page),state:state(item),done:item.state==='added'||item.state==='everywhere'}))})),
-      onPick:async(key,item)=>{
-        try{await save(addToSpace(item,target,startSize(config,item,.5,general().vertical)));await reloadPins();draw(true);picker.refresh()}
-        catch(e){notice(String(e.message||e))}
-      }});
-  }
   function draw(force=false){
     if(!section.isConnected&&!force)return;
     const list=pinDesktops(),pins=desktopPins.pins||[],monitors=signals.display?.displays||[];
@@ -1692,21 +1697,66 @@ function desktopCard(){
     signature=next;
     badge.textContent=badgeText(pins,list);badge.className='market-badge'+(pins.length?' ok':'');
     unreadable.textContent=desktopPins.spaces?'':'This Mac doesn’t let Dashledge read its Spaces, so pins show on every Space.';
-    grid.replaceChildren(...columns(pins,list).filter(c=>(desktopPins.spaces||c.key==='every'||c.pins.length)&&(c.key!==''||c.pins.length)).map(column=>{
-      const col=el('div','desk-space'+(column.current?' current':'')),name=el('div','desk-space-name'),title=el('div','desk-space-title');
+    const cols=columns(pins,list).filter(c=>(desktopPins.spaces||c.key==='every'||c.pins.length)&&(c.key!==''||c.pins.length));
+    // The Desktop the tray adds to: the one chosen, else the one in front.
+    if(!cols.some(c=>c.key===deskTarget&&c.key!==''))deskTarget=(cols.find(c=>c.current)||cols.find(c=>c.key!==''))?.key||'every';
+    const target=cols.find(c=>c.key===deskTarget);
+    grid.replaceChildren(...cols.map(column=>{
+      const chosen=column.key===deskTarget;
+      const col=el('div','desk-space'+(column.current?' current':'')+(chosen?' selected':'')),name=el('div','desk-space-name'),title=el('div','desk-space-title');
       title.append(el('strong','',column.label),el('small',column.current?'here':'sub',column.sub));
       name.append(title);
       if(column.key!==''){
-        const add=button('+ Add',()=>openAddPicker(column),'desk-space-add');
-        add.setAttribute('aria-label','Add a widget to '+(column.key==='every'?'every Space':column.label));
-        name.append(add);
+        // Choosing a Desktop is like selecting a section on the Edge: the tray adds there.
+        const pick=button(chosen?'Adding here':'Add here',()=>{deskTarget=column.key;draw(true)},'desk-space-pick'+(chosen?' selected':''));
+        pick.setAttribute('aria-pressed',String(chosen));
+        pick.setAttribute('aria-label',(chosen?'Adding to ':'Add to ')+(column.key==='every'?'every Space':column.label));
+        name.append(pick);
+        col.addEventListener('click',e=>{if(!e.target.closest('button,summary,details')&&deskTarget!==column.key){deskTarget=column.key;draw(true)}});
+        col.addEventListener('dragover',e=>{if(!e.dataTransfer.types.includes(PIN_DRAG))return;e.preventDefault();e.dataTransfer.dropEffect='copy';col.classList.add('drop-target')});
+        col.addEventListener('dragleave',e=>{if(!col.contains(e.relatedTarget))col.classList.remove('drop-target')});
+        col.addEventListener('drop',e=>{
+          const key=e.dataTransfer.getData(PIN_DRAG);col.classList.remove('drop-target');document.body.classList.remove('widget-dragging');
+          const item=trayItems.get(key);if(!item)return;e.preventDefault();
+          deskTarget=column.key;addItem(item,column.key);
+        });
       }
       const rows=el('div','desk-pin-list');
-      rows.append(...(column.pins.length?column.pins.map(p=>rowFor(p,column,list)):[el('p','desk-pins-empty','Nothing here yet.')]));
+      rows.append(...(column.pins.length?column.pins.map(p=>rowFor(p,column,list)):[el('p','desk-pins-empty',column.key===''?'':'Nothing here yet. Drag a widget here, or click one in the list.')]));
       col.append(name,thumb(column,monitors),rows);return col;
     }));
+    // The tray: the same one as Pages & layouts, adding to the chosen Desktop.
+    const where=deskTarget==='every'?'every Space':target?.label||'the desktop';
+    trayItems=new Map();
+    const iconOf=item=>{if(item.slot)return tag(item.kind);const first=config.pages.find(p=>p.id===item.page)?.slots.find(x=>x.kind!=='empty');return first?tag(first.kind):icon('pages')};
+    const noteOf=item=>{
+      if(item.state==='added')return {text:deskTarget==='every'?'On every Space':'On '+where,tone:'ok'};
+      if(item.state==='everywhere')return {text:'On every Space',tone:'ok'};
+      if(item.state==='elsewhere')return {text:'Also on '+whereText(item.pin,list)};
+      return {text:item.slot?item.pageName+' page':'Whole page'};
+    };
+    const groups=addChoices(config,pins,deskTarget,kindTitle).map(g=>[g.title.replace(/ page$/,''),g.items.map(item=>{
+      const key=item.page+'|'+item.slot,done=item.state==='added'||item.state==='everywhere';
+      const entry={...item,pageName:config.pages.find(p=>p.id===item.page)?.name||''};
+      trayItems.set(key,entry);
+      return {key,label:item.label,match:g.title+' '+(item.kind||''),icon:iconOf(entry),note:noteOf(entry),selected:done,drag:key,
+        aria:done?item.label+', '+noteOf(entry).text:'Add '+item.label+' to '+where};
+    })]);
+    const t=widgetTray({title:'Add to '+where,groups,category:()=>deskCategory,setCategory:c=>deskCategory=c,dragType:PIN_DRAG,query:deskQuery,
+      onPick:item=>{const entry=trayItems.get(item.key);if(entry&&!item.selected)addItem(entry,deskTarget)},
+      hint:'Click a widget to add it to the chosen Desktop, or drag it onto any Desktop.'});
+    t.onQuery(q=>deskQuery=q);
+    // Keep the user's place in the list across a redraw.
+    const scrolled=traySlot.querySelector('.library-list')?.scrollTop||0;
+    traySlot.replaceChildren(t.section);
+    t.section.querySelector('.library-list').scrollTop=scrolled;
   }
-  return {hero,section,actions,draw};
+  const addItem=async(item,key)=>{
+    if(item.state==='added'&&key===deskTarget)return;
+    try{await save(addToSpace(item,key,startSize(config,item,.5,general().vertical)));await reloadPins();draw(true)}
+    catch(e){notice(String(e.message||e))}
+  };
+  return {hero,section,traySlot,actions,draw};
 }
 // Outlines on Display & touch's map: what's pinned to the Space in front.
 function outlinePins(box,shown){
@@ -1724,7 +1774,8 @@ function outlinePins(box,shown){
 }
 function desktopTab(){
   const card=desktopCard();
-  main.append(heading('Desktop',card.actions),card.hero,card.section);
+  const work=el('div','layout-work desk-work');work.append(card.section,card.traySlot);
+  main.append(heading('Desktop',card.actions),card.hero,work);
   const refresh=()=>Promise.all([invoke('display_info').catch(()=>signals.display),reloadPins().catch(()=>desktopPins)])
     .then(([d])=>{signals.display=d;card.draw()}).catch(e=>notice(String(e.message||e)));
   if(signals.display)card.draw();
