@@ -1635,6 +1635,7 @@ function desktopCard(){
         items.append(button('Also show on '+here.label,()=>act(()=>invoke('desktop_pin_save',{pin:pinEdit({id:pin.id,page:pin.page,slot:pin.slot,every:false,keys:[...pin.spaces.only,here.key],above:pin.layer==='above',size:pin.size})}))));
       items.append(button('Choose Spaces…',()=>openPinSheet(pin,()=>draw(true))),
         button(pin.layer==='above'?'Show behind windows':'Show above windows',()=>act(()=>invoke('desktop_pin_save',{pin:pinEdit({id:pin.id,page:pin.page,slot:pin.slot,every:pin.spaces==='every',keys:pin.spaces==='every'?[]:pin.spaces.only,above:pin.layer!=='above',size:pin.size})}))),
+        button('Reset position',()=>act(()=>invoke('desktop_pin_reset',{id:pin.id}))),
         button('Edit in Pages & layouts',()=>{const p=config.pages.find(x=>x.id===pin.page);if(!p)return;chosen=p.id;index=Math.max(0,p.slots.findIndex(s=>s.id===pin.slot));activate(p);go('Layouts')}),
         el('hr'));
       const d=list.find(x=>x.key===column.key);

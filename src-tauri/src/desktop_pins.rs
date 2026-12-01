@@ -202,6 +202,11 @@ impl Store {
         self.pins.remove(i);
     }
 
+    /// Forgets where a pin's windows were, so they open at its starting size again.
+    pub fn reset_frames(&mut self, id: &str) -> bool {
+        self.pins.iter_mut().find(|p| p.id == id).is_some_and(|p| !std::mem::take(&mut p.frames).is_empty())
+    }
+
     /// Records where the user put a pin's window on one Space. Out-of-range frames are ignored.
     pub fn set_frame(&mut self, id: &str, space: &str, frame: Frame) -> bool {
         let Some(pin) = self.pins.iter_mut().find(|p| p.id == id) else { return false };
@@ -312,6 +317,16 @@ pub fn desktop_pin_save(window: WebviewWindow, pin: PinEdit) -> Result<String, S
 pub fn desktop_pin_remove(window: WebviewWindow, id: String, space: Option<String>) -> Result<(), String> {
     settings_only(&window)?;
     update(|s| Ok(s.remove(&id, space.as_deref())))?;
+    sync();
+    Ok(())
+}
+/// Settings › ⋯ › Reset position: the pin's windows reopen at its starting size and spot,
+/// each on its Space the next time that Space is in front.
+#[tauri::command]
+pub fn desktop_pin_reset(window: WebviewWindow, id: String) -> Result<(), String> {
+    settings_only(&window)?;
+    update(|s| Ok(s.reset_frames(&id)))?;
+    close_pin(&id);
     sync();
     Ok(())
 }
@@ -485,6 +500,21 @@ fn open_window(app: &tauri::AppHandle, label: &str, open: &Open, frame: &Frame, 
     Ok(())
 }
 
+/// Closes every window of one pin; `sync` makes them again where they belong.
+fn close_pin(id: &str) {
+    let Some(app) = crate::APP.get().cloned() else { return };
+    let id = id.to_string();
+    let _ = app.clone().run_on_main_thread(move || {
+        let labels: Vec<String> = OPEN.lock().unwrap().iter().filter(|(_, o)| o.pin == id).map(|(l, _)| l.clone()).collect();
+        for label in labels {
+            OPEN.lock().unwrap().remove(&label);
+            if let Some(win) = app.get_webview_window(&label) {
+                let _ = win.destroy();
+            }
+        }
+    });
+}
+
 /// Brings the windows in line with the pins, the Space in front and the displays.
 pub fn sync() {
     let Some(app) = crate::APP.get().cloned() else { return };
@@ -646,6 +676,21 @@ mod tests {
         // A Space the pin isn't on, or an impossible frame, changes nothing.
         assert!(!s.set_frame(&id, "elsewhere", frame(1.)));
         assert!(!s.set_frame(&id, A, Frame { w: f64::NAN, ..frame(1.) }));
+    }
+
+    #[test]
+    fn reset_forgets_every_frame_of_one_pin() {
+        let mut s = Store::default();
+        let mut next = ids();
+        let a = s.apply(edit(OnSpaces::Only(vec![A.into(), B.into()])), &mut next).unwrap();
+        let b = s.apply(edit(OnSpaces::Every), &mut next).unwrap();
+        s.set_frame(&a, A, frame(10.));
+        s.set_frame(&a, B, frame(20.));
+        s.set_frame(&b, A, frame(30.));
+        assert!(s.reset_frames(&a));
+        assert!(s.pins[0].frames.is_empty());
+        assert_eq!(s.pins[1].frames.len(), 1);
+        assert!(!s.reset_frames(&a));
     }
 
     #[test]
