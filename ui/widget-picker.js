@@ -17,11 +17,20 @@ export function openWidgetPicker({title, groups, onPick, touch = false, closeOnP
     if (closeOnPick) dlg.close();
     onPick(item.key, item);
   };
+  // A tile: the icon in a fixed well (a monogram when there's none), the name and its
+  // state centred as one block beside it, and a + (or ✓ once picked) at the end.
   const tile = (item, onTile = () => pick(item)) => {
-    const b = button('', onTile, 'picker-widget' + (item.done ? ' picked' : '')), image = el('img');
-    image.src = item.icon || ''; image.alt = ''; image.onerror = () => image.style.visibility = 'hidden';
-    b.append(image, el('span', 'picker-name', item.name));
-    if (item.state) b.append(el('span', 'picker-state ' + (item.state.tone || ''), item.state.label));
+    const b = button('', onTile, 'picker-widget' + (item.done ? ' picked' : ''));
+    const well = el('span', 'picker-icon'), monogram = () => well.replaceChildren(el('span', 'picker-monogram', (item.name || '?').trim().slice(0, 1).toUpperCase()));
+    if (item.icon) {
+      const image = el('img'); image.src = item.icon; image.alt = ''; image.onerror = monogram;
+      well.append(image);
+    } else monogram();
+    const text = el('span', 'picker-text');
+    text.append(el('span', 'picker-name', item.name));
+    if (item.state) text.append(el('span', 'picker-state ' + (item.state.tone || ''), item.state.label));
+    const mark = el('span', 'picker-mark', item.done ? '✓' : '+'); mark.setAttribute('aria-hidden', 'true');
+    b.append(well, text, mark);
     b.disabled = !!item.done;
     b.setAttribute('aria-label', item.name + (item.state ? ', ' + item.state.label : ''));
     return b;
@@ -54,8 +63,9 @@ export function openWidgetPicker({title, groups, onPick, touch = false, closeOnP
     search = el('input', 'picker-search'); search.type = 'search'; search.placeholder = searchPlaceholder;
     search.setAttribute('aria-label', searchPlaceholder); search.oninput = () => draw(search.value);
   }
-  const head = el('div', 'picker-head');
-  head.append(el('h2', '', title), search, button(closeLabel, () => dlg.close(), closeOnPick ? '' : 'primary'));
+  const head = el('div', 'picker-head'), top = el('div', 'picker-title');
+  top.append(el('h2', '', title), button(closeLabel, () => dlg.close(), closeOnPick ? '' : 'primary'));
+  head.append(top, search);
   dlg.append(head, body); draw();
   dlg.onclose = () => dlg.remove();
   document.body.append(dlg); dlg.showModal();

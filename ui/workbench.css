@@ -44,16 +44,26 @@
 /* A field the form hides (an unused username, a widget without connection types) takes no space. */
 .field[hidden]{display:none!important}
 /* The widget picker: categories, icons and a state note (page-actions.js). */
-.widget-picker{width:min(880px,94vw)}.widget-picker.touch{width:94vw;max-width:none;max-height:92vh}.widget-picker .picker-head{position:sticky;top:-1.3em;z-index:1;background:inherit;padding:.3em 0 .6em}
-.picker-search{flex:1;min-height:44px;padding:0 .9em;max-width:22em}button.picker-search{text-align:left;color:var(--sub)}
-.picker-group{margin:.9em 0 .4em;font-size:.72em;letter-spacing:.1em;text-transform:uppercase;color:var(--sub)}
-.picker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(13.5em,1fr));gap:.45em}
-.picker-widget{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;align-items:center;column-gap:.6em;text-align:left;min-height:52px;padding:.5em .7em}
-.picker-widget img{grid-row:span 2;width:28px;height:28px;border-radius:7px;object-fit:contain}
-.picker-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.picker-state{font-size:.75em}.picker-state.warning{color:#f0c46a}.picker-state.danger{color:#ff8f84}.picker-state.ok{color:var(--lime)}
-/* Already chosen (the Desktop picker): shown with its state, not pickable again. */
-.picker-widget.picked:disabled{opacity:1;cursor:default;border-style:dashed}.picker-widget.picked .picker-name{color:var(--sub)}
+/* The widget picker (widget-picker.js): Add widget, and Add to Desktop in Settings. */
+.widget-picker{width:min(880px,94vw);padding:0;overflow:hidden;display:flex;flex-direction:column}.widget-picker[open]{display:flex}.widget-picker.touch{width:94vw;max-width:none;max-height:92vh}
+.widget-picker .picker-head{flex:none;display:flex;flex-direction:column;align-items:stretch;gap:12px;margin:0;padding:20px 22px 14px;border-bottom:1px solid var(--border)}
+.picker-title{display:flex;align-items:center;justify-content:space-between;gap:16px}.picker-title h2{font-size:1.35em;letter-spacing:-.02em}
+.picker-search{min-height:44px;padding:0 14px;border-radius:10px;font-size:15px}button.picker-search{text-align:left;color:var(--sub)}
+.picker-body{flex:1;min-height:0;overflow:auto;padding:4px 22px 22px}
+.picker-group{margin:18px 2px 8px;font-size:12px;font-weight:650;letter-spacing:.09em;text-transform:uppercase;color:var(--sub)}
+.picker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.picker-widget{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 12px 10px 10px;border:1px solid #30353a;border-radius:12px;background:#1d2125;text-align:left;transition:border-color .12s,background-color .12s}
+.picker-widget:hover:not(:disabled),.picker-widget:focus-visible{border-color:var(--lime);background:#232930;color:inherit}
+.picker-icon{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:#2a3036;overflow:hidden}
+.picker-icon img{width:26px;height:26px;object-fit:contain}
+.picker-monogram{font-weight:700;font-size:17px;color:#c9ccc4}
+.picker-text{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:2px}
+.picker-name{font-size:15px;font-weight:600;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picker-state{font-size:12.5px;line-height:1.2;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.picker-state.warning{color:#f0c46a}.picker-state.danger{color:#ff8f84}.picker-state.ok{color:var(--lime)}
+.picker-mark{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;font-size:18px;font-weight:600;line-height:1;color:var(--lime);opacity:0;transition:opacity .12s}
+.picker-widget:hover .picker-mark,.picker-widget:focus-visible .picker-mark{opacity:1}
+/* Already picked (Add to Desktop): its state shows, and it can't be picked again. */
+.picker-widget.picked:disabled{opacity:1;cursor:default;background:transparent;border-style:dashed}.picker-widget.picked .picker-name{color:var(--sub)}.picker-widget.picked .picker-mark{opacity:1;background:#2b3a22}
 .sp-search-sheet .picker-group{color:var(--sub)}.sp-search-sheet .picker-grid{grid-template-columns:repeat(auto-fill,minmax(10em,1fr))}
 
 

@@ -1669,8 +1669,8 @@ function desktopCard(){
     const iconOf=kind=>widgetInfo(config,kind)?.icon||'';
     const pageIcon=page=>iconOf(config.pages.find(p=>p.id===page)?.slots.find(s=>s.kind!=='empty')?.kind);
     const state=item=>{
-      if(item.state==='added')return {label:target==='every'?'✓ On every Space':'✓ On this Desktop',tone:'ok'};
-      if(item.state==='everywhere')return {label:'✓ On every Space',tone:'ok'};
+      if(item.state==='added')return {label:target==='every'?'On every Space':'On this Desktop',tone:'ok'};
+      if(item.state==='everywhere')return {label:'On every Space',tone:'ok'};
       if(item.state==='elsewhere')return {label:'Also on '+whereText(item.pin,list)};
       return item.slot?null:{label:'Whole page'};
     };
