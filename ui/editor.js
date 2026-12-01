@@ -84,8 +84,8 @@ function tag(kind){const t=el('span','kind-icon');t.dataset.kind=kind;const info
 // The widget tray: a titled panel with search, category chips and tiles (icon, name, a
 // note). Pages & layouts puts widgets in sections with it, and Desktop pins them, so both
 // look and work the same. `groups` is [[title, items]]; an item is {key, label, icon,
-// note: {text, tone?}, selected?, match?, aria?, drag?}. A `drag` value makes the tile
-// draggable with that data (`dragType`).
+// note: {text, tone?}, selected?, match?, aria?}. With `drop`, a tile can also be dragged
+// onto a target the page names (see trayDrag).
 // Category chips in one row that scrolls sideways, with ‹ and › buttons that show only
 // when there's more that way. The chosen chip is scrolled into view.
 function chipCarousel(chips){
@@ -106,7 +106,45 @@ function chipCarousel(chips){
   row.append(prev,chips,next);
   return row;
 }
-function widgetTray({title,groups,category,setCategory,onPick,hint,dragType='text/plain',query='',pointerDrag=null}){
+// Dragging a tray tile, done with pointer events: the app's WebKit never sees an HTML5
+// drag's dragover or drop, because Tauri's native drag-and-drop handler claims them. A copy
+// of the tile follows the pointer, the target under it gets `drop-target`, and releasing
+// there calls `drop.place(item, target)`. `drop.at(x, y)` finds the target under a point,
+// fresh each time, since a redraw may replace the targets mid-drag. `drop.start`/`drop.end`
+// let the page hold its redraws meanwhile, and `done` runs once a drag ends.
+function trayDrag(item,e,tile,drop,done){
+  if(e.button!==0)return;
+  const sx=e.clientX,sy=e.clientY;let ghost=null,layer=null,over=null;
+  const move=ev=>{
+    if(!ghost){
+      if(Math.hypot(ev.clientX-sx,ev.clientY-sy)<6)return;
+      const r=tile.getBoundingClientRect();
+      ghost=tile.cloneNode(true);ghost.classList.add('drag-ghost');ghost.style.width=r.width+'px';
+      ghost.dataset.dx=String(sx-r.left);ghost.dataset.dy=String(sy-r.top);
+      // Inside a tray-tiles layer, so the copy keeps the tile's look.
+      layer=el('div','tray-tiles drag-layer');layer.append(ghost);
+      document.body.append(layer);document.body.classList.add('widget-dragging');
+      // Keep the pointer's events here even over a frame, such as the live page's.
+      try{tile.setPointerCapture(ev.pointerId)}catch{}
+      drop.start?.();
+    }
+    ghost.style.transform='translate('+(ev.clientX-+ghost.dataset.dx)+'px,'+(ev.clientY-+ghost.dataset.dy)+'px)';
+    const target=drop.at(ev.clientX,ev.clientY);
+    if(target!==over){over?.classList.remove('drop-target');over=target;over?.classList.add('drop-target')}
+  };
+  const end=ev=>{
+    removeEventListener('pointermove',move);removeEventListener('pointerup',end);removeEventListener('pointercancel',end);
+    if(!ghost)return;
+    layer.remove();document.body.classList.remove('widget-dragging');over?.classList.remove('drop-target');
+    drop.end?.();done();
+    const target=ev.type==='pointerup'?drop.at(ev.clientX,ev.clientY):null;
+    if(target)drop.place(item,target);
+  };
+  addEventListener('pointermove',move);addEventListener('pointerup',end);addEventListener('pointercancel',end);
+}
+function widgetTray({title,groups,category,setCategory,onPick,hint,query='',drop=null}){
+  // The click that follows a drag isn't a pick.
+  let dragged=false;
   const lib=el('div','library-list tray-tiles'),search=input();search.type='search';search.placeholder='Find a widget';search.setAttribute('aria-label','Find a widget');
   search.value=query;
   const searchBox=el('div','search-box');searchBox.append(icon('find'),search);
@@ -125,7 +163,7 @@ function widgetTray({title,groups,category,setCategory,onPick,hint,dragType='tex
       if(category()!=='All'&&group!==category()&&!q)continue;
       for(const item of items){
         if(q&&!(item.label.toLowerCase().includes(q)||(item.match||'').toLowerCase().includes(q)))continue;
-        const b=button('',()=>onPick(item),'tray-tile'+(item.selected?' selected':''));
+        const b=button('',()=>{if(!dragged)onPick(item)},'tray-tile'+(item.selected?' selected':''));
         const note=el('small','tray-note');
         if(item.note?.tone)note.append(el('i','tray-dot '+item.note.tone));
         note.append(el('span','',item.note?.text||''));
@@ -133,14 +171,9 @@ function widgetTray({title,groups,category,setCategory,onPick,hint,dragType='tex
         b.append(item.icon,text);
         if(item.selected)b.setAttribute('aria-current','true');
         b.setAttribute('aria-label',item.aria||item.label);
-        if(pointerDrag){
-          // The page runs this drag itself, so it behaves the same in every engine.
+        if(drop){
           b.draggable=false;for(const img of b.querySelectorAll('img'))img.draggable=false;
-          b.addEventListener('pointerdown',e=>pointerDrag(item,e,b));
-        }else if(item.drag){
-          b.draggable=true;
-          b.ondragstart=e=>{e.dataTransfer.setData(dragType,item.drag);e.dataTransfer.effectAllowed='copy';document.body.classList.add('widget-dragging')};
-          b.ondragend=()=>{document.body.classList.remove('widget-dragging');for(const h of document.querySelectorAll('.drop-target'))h.classList.remove('drop-target')};
+          b.addEventListener('pointerdown',e=>trayDrag(item,e,b,drop,()=>{dragged=true;setTimeout(()=>dragged=false,0)}));
         }
         lib.append(b);
       }
@@ -607,10 +640,6 @@ function layouts(){
     b.setAttribute('aria-pressed',String(i===index));b.setAttribute('aria-label',(empty?'Add a widget to':name+',')+' section '+(i+1));
     // A widget dragged from the tray: the section under it lights up and says what a drop does.
     hit.dataset.drop=empty?'Drop to place here':'Drop to replace '+name;
-    const widgetDrag=e=>e.dataTransfer?.types.includes('text/plain');
-    hit.ondragover=e=>{if(!widgetDrag(e))return;e.preventDefault();e.dataTransfer.dropEffect='copy';hit.classList.add('drop-target')};
-    hit.ondragleave=e=>{if(!hit.contains(e.relatedTarget))hit.classList.remove('drop-target')};
-    hit.ondrop=e=>{hit.classList.remove('drop-target');if(!widgetDrag(e))return;e.preventDefault();const k=e.dataTransfer.getData('text/plain');if(installed(config,k))assign(i,k)};
     const label=el('span','stage-label');label.append(empty?icon('plus'):tag(s.kind),el('span','',empty?'Add widget':name));
     hit.append(b,label);
     if(i===index){
@@ -660,11 +689,13 @@ function layouts(){
   // filtered by category chips and search.
   const groups=catalogGroups(config).map(([group,kinds])=>[group,kinds.filter(k=>widgetInfo(config,k)?.title).map(k=>{
     const label=widgetInfo(config,k).title,st=stateOf(k),trust=trustOf(k);
-    return {key:k,label,match:k,icon:tag(k),selected:s.kind===k,drag:k,aria:'Place '+label+' in section '+(index+1),
+    return {key:k,label,match:k,icon:tag(k),selected:s.kind===k,aria:'Place '+label+' in section '+(index+1),
       note:ATTENTION.has(st.key)?{text:st.label,tone:st.tone}:{text:trust.key==='builtin'?group:trust.label}};
   })]);
   const {section:library}=widgetTray({title:'Add to '+p.name,groups,category:()=>trayCategory,setCategory:c=>trayCategory=c,
-    onPick:item=>assign(index,item.key),hint:'Drag a widget onto a section of the Edge, or click it to put it in the selected section.'});
+    onPick:item=>assign(index,item.key),hint:'Drag a widget onto a section of the Edge, or click it to put it in the selected section.',
+    drop:{at:(x,y)=>document.elementFromPoint(x,y)?.closest?.('.stage-hit[data-index]')||null,
+      place:(item,hit)=>{const i=+hit.dataset.index;if(installed(config,item.key)&&live().slots[i])assign(i,item.key)}}});
   work.append(left,library);
   // The stage may have survived the redraw (see render()); keep it in place, never move it.
   if(st.panel.isConnected)main.insertBefore(strip,st.panel);else main.append(strip,st.panel);
@@ -1772,7 +1803,7 @@ function desktopCard(){
         pick.setAttribute('aria-label',(chosen?'Adding to ':'Add to ')+(column.key==='every'?'every Space':column.label));
         name.append(pick);
         col.addEventListener('click',e=>{if(!e.target.closest('button,summary,details')&&deskTarget!==column.key){deskTarget=column.key;draw(true)}});
-        // A drop target for tray tiles dragged with the pointer (tileDrag).
+        // A drop target for tray tiles (trayDrag).
         col.dataset.key=column.key;
       }
       const rows=el('div','desk-pin-list');
@@ -1797,8 +1828,11 @@ function desktopCard(){
         aria:done?item.label+', '+noteOf(entry).text:'Add '+item.label+' to '+where};
     })]);
     const t=widgetTray({title:'Add to '+where,groups,category:()=>deskCategory,setCategory:c=>deskCategory=c,query:deskQuery,
-      onPick:item=>{if(justDragged)return;const entry=trayItems.get(item.key);if(entry&&!item.selected)addItem(entry,deskTarget)},
-      pointerDrag:tileDrag,
+      onPick:item=>{const entry=trayItems.get(item.key);if(entry&&!item.selected)addItem(entry,deskTarget)},
+      // Dragged onto any Desktop's column, the tile adds there.
+      drop:{at:(x,y)=>document.elementFromPoint(x,y)?.closest?.('.desk-space[data-key]')||null,
+        place:(item,col)=>{const entry=trayItems.get(item.key);if(entry){deskTarget=col.dataset.key;addItem(entry,col.dataset.key)}},
+        start:()=>dragging=true,end:()=>dragging=false},
       hint:'Click a widget to add it to the chosen Desktop, or drag it onto any Desktop.'});
     t.onQuery(q=>deskQuery=q);
     // Keep the user's place in the list across a redraw.
@@ -1806,38 +1840,6 @@ function desktopCard(){
     traySlot.replaceChildren(t.section);
     t.section.querySelector('.library-list').scrollTop=scrolled;
   }
-  // Dragging a tray tile onto a Desktop, done with pointer events: a copy of the tile
-  // follows the pointer, the Desktop under it lights up, and releasing there adds it.
-  let justDragged=false;
-  const tileDrag=(item,e,tile)=>{
-    if(e.button!==0)return;
-    const sx=e.clientX,sy=e.clientY;let ghost=null,layer=null,over=null;
-    const columnAt=(x,y)=>document.elementFromPoint(x,y)?.closest?.('.desk-space[data-key]')||null;
-    const move=ev=>{
-      if(!ghost){
-        if(Math.hypot(ev.clientX-sx,ev.clientY-sy)<6)return;
-        const r=tile.getBoundingClientRect();
-        ghost=tile.cloneNode(true);ghost.classList.add('drag-ghost');ghost.style.width=r.width+'px';
-        ghost.dataset.dx=String(sx-r.left);ghost.dataset.dy=String(sy-r.top);
-        // Inside a tray-tiles layer, so the copy keeps the tile's look.
-        layer=el('div','tray-tiles drag-layer');layer.append(ghost);
-        document.body.append(layer);document.body.classList.add('widget-dragging');dragging=true;
-      }
-      ghost.style.transform='translate('+(ev.clientX-+ghost.dataset.dx)+'px,'+(ev.clientY-+ghost.dataset.dy)+'px)';
-      const col=columnAt(ev.clientX,ev.clientY);
-      if(col!==over){over?.classList.remove('drop-target');over=col;over?.classList.add('drop-target')}
-    };
-    const end=ev=>{
-      removeEventListener('pointermove',move);removeEventListener('pointerup',end);removeEventListener('pointercancel',end);
-      if(!ghost)return;
-      layer.remove();document.body.classList.remove('widget-dragging');over?.classList.remove('drop-target');dragging=false;
-      // The click that follows a drag isn't a pick.
-      justDragged=true;setTimeout(()=>justDragged=false,0);
-      const entry=trayItems.get(item.key);
-      if(ev.type==='pointerup'&&over&&entry){deskTarget=over.dataset.key;addItem(entry,over.dataset.key)}
-    };
-    addEventListener('pointermove',move);addEventListener('pointerup',end);addEventListener('pointercancel',end);
-  };
   const addItem=async(item,key)=>{
     if((item.state==='added'&&key===deskTarget)||item.state==='everywhere')return;
     try{await save(addToSpace(item,key,startSize(config,item,.5,general().vertical)));await reloadPins();draw(true)}
