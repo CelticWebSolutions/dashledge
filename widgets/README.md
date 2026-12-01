@@ -48,7 +48,7 @@ The user installs your package, adds a **connection** (the server's address and 
 ## Set up
 
 1. Install Dashledge from the [releases page](https://github.com/dgruhin-hrizn/dashledge/releases/latest). It runs on Apple Silicon Macs, and you don't need a XENEON EDGE to develop: **Show Window Preview** opens the dashboard in a resizable window.
-2. Open **Settings → Studio** and choose **Download example**. You get a ZIP of a working package. Unzip it somewhere you keep code.
+2. Open **Studio** and choose **Download example**. You get a ZIP of a working package. Unzip it somewhere you keep code. Studio is in Settings' version menu at the top right, which reads “Version” and the number, and **Widgets → Build a widget** opens it too.
 3. Optional: if you write TypeScript, add `/// <reference path="./dashledge.d.ts" />` at the top of your files and compile them to `.js`. Dashledge runs only JavaScript.
 
 ## Your first plugin in ten minutes
@@ -266,7 +266,7 @@ Every request Dashledge makes to a connection names it as `User-Agent: Dashledge
 
 For sign-in forms, Dashledge signs in when it first needs to and keeps the session in memory. If the server answers 401 or 403 later, it signs in once more. Test always signs in fresh. The connection form asks for a username on its own when the auth sends one: `basic`, or `{user}` in a header format or sign-in form.
 
-**Tell the user how to connect.** The connection form shows only what your auth uses: no credential field for `"none"`, a username only when the auth sends one. `sources.setup` writes the rest:
+<a id="tell-the-user-how-to-connect"></a>**Tell the user how to connect.** The connection form shows only what your auth uses: no credential field for `"none"`, a username only when the auth sends one. `sources.setup` writes the rest:
 
 ```json
 "setup": {
@@ -359,7 +359,7 @@ Packages are limited to 8 MiB, 4 MiB per file and 256 files. Allowed files are H
 
 ## Publish to the Marketplace
 
-The Marketplace lists plugins that passed the registry's checks and a maintainer's review. Its registry is [dgruhin-hrizn/dashledge-plugins](https://github.com/dgruhin-hrizn/dashledge-plugins). The rules and the reviewers' checklist are in its [CONTRIBUTING.md](https://github.com/dgruhin-hrizn/dashledge-plugins/blob/main/CONTRIBUTING.md).
+The Marketplace lists plugins that passed the registry's checks and a maintainer's review. Its registry is [dashledge-plugins](https://github.com/dgruhin-hrizn/dashledge-plugins). The rules and the reviewers' checklist are in its [CONTRIBUTING.md](https://github.com/dgruhin-hrizn/dashledge-plugins/blob/main/CONTRIBUTING.md).
 
 **Your plugin and Dashledge's own.** Plugins Dashledge builds itself have IDs under `plugin.dashledge.` and show as **by Dashledge** in the Marketplace. Only Dashledge maintainers can publish that namespace. Yours shows your GitHub login. Dashledge's plugins all use the `ui` kit, `view.theme` and the native viewport, and follow [Designing for the Edge](#designing-for-the-edge). Doing the same makes yours look at home next to them.
 
