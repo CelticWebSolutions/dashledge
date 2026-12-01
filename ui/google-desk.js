@@ -3,6 +3,8 @@ import {openSettingsAt} from './settings-route.js';
 
 const clientKey='edge.desk.mailClient', pinsKey='edge.desk.sparkPins', peopleKey='edge.desk.sparkPeople', enableKey='edge.desk.appleMail';
 const mailClient=()=>localStorage.getItem(clientKey)==='spark'?'Spark':'Apple Mail';
+// One line for Settings › Connections: which mail app, and whether the inbox shows.
+export const mailSummary=()=>mailClient()==='Spark'?'Spark Desktop':'Apple Mail · inbox '+(localStorage.getItem(enableKey)==='on'?'on':'off');
 const feeds=new Map(),tiles=new WeakMap();
 const date=(d,options)=>new Intl.DateTimeFormat(undefined,options).format(d);
 const time=d=>date(d,{hour:'numeric',minute:'2-digit'});
