@@ -173,12 +173,32 @@ void ew_desktop_window(void *pointer, bool every_space, bool above) {
     NSWindow *window=(__bridge NSWindow *)pointer;
     if(!desktopWindows){
         desktopWindows=[NSHashTable weakObjectsHashTable];
-        [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown handler:^NSEvent *(NSEvent *event){
-            if((event.modifierFlags&NSEventModifierFlagOption)&&event.window&&[desktopWindows containsObject:event.window]){
-                [event.window performWindowDragWithEvent:event];
-                return nil;
+        // Dashledge moves the window itself. A system window drag (performWindowDrag…)
+        // with ⌥ held is macOS's tiling gesture and snaps the window to half the screen.
+        static __weak NSWindow *dragging;
+        static NSPoint grab;
+        NSEventMask mask=NSEventMaskLeftMouseDown|NSEventMaskLeftMouseDragged|NSEventMaskLeftMouseUp;
+        [NSEvent addLocalMonitorForEventsMatchingMask:mask handler:^NSEvent *(NSEvent *event){
+            NSPoint mouse=NSEvent.mouseLocation;
+            switch(event.type){
+                case NSEventTypeLeftMouseDown:
+                    if((event.modifierFlags&NSEventModifierFlagOption)&&event.window&&[desktopWindows containsObject:event.window]){
+                        dragging=event.window;
+                        grab=NSMakePoint(mouse.x-dragging.frame.origin.x,mouse.y-dragging.frame.origin.y);
+                        return nil;
+                    }
+                    return event;
+                case NSEventTypeLeftMouseDragged:
+                    if(!dragging)return event;
+                    [dragging setFrameOrigin:NSMakePoint(round(mouse.x-grab.x),round(mouse.y-grab.y))];
+                    return nil;
+                case NSEventTypeLeftMouseUp:
+                    if(!dragging)return event;
+                    dragging=nil;
+                    return nil;
+                default:
+                    return event;
             }
-            return event;
         }];
     }
     [desktopWindows addObject:window];
