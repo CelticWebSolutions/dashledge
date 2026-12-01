@@ -5,7 +5,7 @@
 //! macOS tints for light and dark menu bars. Add your own menu items below.
 
 use tauri::image::Image;
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_autostart::ManagerExt;
@@ -29,6 +29,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let preview=MenuItem::with_id(app,"preview","Show Window Preview",true,None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Dashledge", true, None::<&str>)?;
+    // Pages and widgets pinned to the Mac desktop (desktop_pins.rs). Hiding lasts until
+    // Dashledge quits; pins themselves are managed in Settings.
+    let desktop_shown = CheckMenuItem::with_id(app, "desktop-shown", "Show on the Desktop", true, !crate::desktop_pins::hidden(), None::<&str>)?;
+    let desktop_manage = MenuItem::with_id(app, "desktop-manage", "Manage Desktop Widgets…", true, None::<&str>)?;
+    let desktop = Submenu::with_items(app, "Desktop Widgets", true, &[&desktop_shown, &desktop_manage])?;
     let menu = Menu::with_items(
         app,
         &[
@@ -36,6 +41,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             &PredefinedMenuItem::separator(app)?,
             &show,
             &preview,
+            &desktop,
             &PredefinedMenuItem::separator(app)?,
             &settings,
             &login,
@@ -46,6 +52,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let _ = STATUS.set(status);
 
     let login_item = login.clone();
+    let desktop_item = desktop_shown.clone();
     TrayIconBuilder::with_id("edge-starter")
         .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
         .icon_as_template(true)
@@ -68,11 +75,27 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
                 let _ = crate::open_settings(app.clone());
             }
             "preview" => {let handle=app.clone(); tauri::async_runtime::spawn(async move {let _=crate::general::open_preview(handle).await;});}
+            "desktop-shown" => {
+                let hide = !crate::desktop_pins::hidden();
+                crate::desktop_pins::set_hidden(hide);
+                let _ = desktop_item.set_checked(!hide);
+            }
+            "desktop-manage" => open_desktop_settings(app),
             "quit" => app.exit(0),
             _ => {}
         })
         .build(app)?;
     Ok(())
+}
+
+/// Opens Settings at This Mac › Display & touch, where the On the desktop card is. The
+/// route goes through the Edge window's storage, which Settings shares and follows
+/// (ui/settings-route.js); without that window, Settings opens where it was.
+fn open_desktop_settings(app: &AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.eval("localStorage.setItem('edge.settings.route',JSON.stringify({tab:'Display',at:Date.now()}))");
+    }
+    let _ = crate::open_settings(app.clone());
 }
 
 /// Turn "Open at login" on the first time the app runs. Set to false if you'd
