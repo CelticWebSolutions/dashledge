@@ -883,6 +883,23 @@ function certificateField(kind,existing){
 // group the saved connections by host; each keeps its own credential and Test. Shared
 // accounts are the same editors as on their widget pages. Mac access reads what macOS
 // allows without asking it, and opens the pane where each answer changes.
+// Remove a saved connection, from Connections or the widget's page. Its credential leaves
+// the Keychain unless another saved connection reaches the same server; placements that
+// used it move to the widget's default connection, or none.
+function removeConnection(s){
+  const uses=config.pages.reduce((n,p)=>n+p.slots.filter(w=>w.source===s.id).length,0);
+  const what=uses?(uses===1?'1 placement uses it. It switches':uses+' placements use it. They switch')+' to the widget’s default connection, or show “Connect” until you choose one.':'No placement uses it.';
+  formDialog('Remove '+connectionLabel(s)+'?',[el('p','',what),el('p','sub','Its saved credential is deleted from this Mac.')],async()=>{
+    // rules-allow: per-kind-case 'json' is the legacy JSON endpoint type, not a widget; moved unchanged from the widget page
+    const same=x=>x.kind==='json'?x.address:x.address.replace(/\/+$/,'');
+    if(!config.sources.some(other=>other.id!==s.id&&other.kind===s.kind&&same(other)===same(s)))await invoke('set_secret',{kind:s.kind,address:s.address,secret:''});
+    change(()=>{config.sources=config.sources.filter(x=>x.id!==s.id);
+      for(const [kind,id] of Object.entries(config.widgetDefaults||{}))if(id===s.id)delete config.widgetDefaults[kind];
+      for(const p of config.pages)for(const w of p.slots)if(w.source===s.id)w.source=defaultSource(config,w.kind);
+    },false);
+    sourcesStatus.delete(s.kind+'|'+s.address);
+  },'Remove');
+}
 function connectionsTab(){
   const tests=[];
   const testAll=button('Test all',async()=>{testAll.disabled=true;try{await Promise.all(tests.map(t=>t.test()))}finally{testAll.disabled=false}});
@@ -924,6 +941,8 @@ function connectionsTab(){
         const edit=button('Edit',()=>sourceForm(kind,s));edit.setAttribute('aria-label','Edit '+connectionLabel(s));
         actions.append(edit);
       }
+      const remove=button('Remove',()=>removeConnection(s),'quiet');remove.setAttribute('aria-label','Remove '+connectionLabel(s));
+      actions.append(remove);
       line.append(known?tag(kind):el('span','kind-icon'),details,actions);box.append(line);
     }
     paint();servers.append(box);
@@ -1063,13 +1082,7 @@ function connections(widget){
       try{await invoke('recover_credential',{kind:s.kind,address:s.address});notice('Previous credential recovered')}catch(e){notice(String(e))}
       menu.open=false;
     });
-    menu.append(summary,row(button('Edit',()=>sourceForm(widget,s)),recover,button('Remove',()=>formDialog('Remove '+connectionLabel(s)+'?',[el('p','','Widgets using this connection can be reconnected in Pages & layouts.')],async()=>{
-      if(!config.sources.some(other=>other.id!==s.id&&other.kind===s.kind&&((other.kind==='json'?other.address:other.address.replace(/\/+$/,''))===(s.kind==='json'?s.address:s.address.replace(/\/+$/,'')))))await invoke('set_secret',{kind:s.kind,address:s.address,secret:''});
-      change(()=>{config.sources=config.sources.filter(x=>x.id!==s.id);
-        for(const [kind,id] of Object.entries(config.widgetDefaults||{}))if(id===s.id)delete config.widgetDefaults[kind];
-        for(const p of config.pages)for(const w of p.slots)if(w.source===s.id)w.source=defaultSource(config,w.kind);
-      },false);
-    },'Remove'))));
+    menu.append(summary,row(button('Edit',()=>sourceForm(widget,s)),recover,button('Remove',()=>removeConnection(s))));
     actions.append(test,menu);details.append(health);line.append(tag(s.kind),details,el('small','service-type',sourceNames[s.kind]),actions);sources.append(line);
   }
   sources.append(tools);main.append(sources);
