@@ -683,19 +683,6 @@
 .settings .desk-space-add {flex:none;min-height:44px;padding:0 14px;border-radius:10px;font-weight:650}
 .settings .desk-pin-remove {flex:none;width:44px;height:44px;min-height:44px;padding:0;border-radius:9px;font-size:22px;line-height:1}
 .settings .desk-pin-remove:hover {border-color:#e0816a;color:#f2a08b}
-.pin-picker {width:min(560px,92vw);max-height:min(720px,86vh);padding:0;display:flex;flex-direction:column}
-.pin-picker[open] {display:flex}
-.pin-picker-head {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 20px 10px}
-.pin-picker-head h2 {margin:0}
-.pin-picker>input[type=search] {margin:0 20px 10px;min-height:44px;padding:0 14px}
-.pin-picker-list {overflow:auto;padding:0 12px 16px;display:flex;flex-direction:column}
-.pin-picker-list h3 {margin:12px 8px 4px;font-size:13px;font-weight:650;text-transform:uppercase;letter-spacing:.08em;color:var(--sub)}
-.settings .pin-choice {display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:6px 10px;border:0;border-radius:10px;background:transparent;text-align:left;color:inherit}
-.settings .pin-choice:hover:not(:disabled) {background:#ffffff10}
-.settings .pin-choice:disabled {opacity:1;cursor:default}
-.pin-choice-name {flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pin-choice-state {flex:none;font-size:14px;color:var(--lime);font-weight:600}
-.pin-choice.done .pin-choice-state {color:var(--sub);font-weight:500}
 .admin-heading .desk-end {display:flex;gap:10px;align-items:center;margin-left:auto}
 .desk-pins-head {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:2px}
 .desk-pins-head h2 {margin:0!important;font-size:19px!important}

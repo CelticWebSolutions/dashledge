@@ -26,10 +26,11 @@ import {serverGroups,serverHealth,MAC_ACCESS,accessState,accessValue,accessGroup
 import {dockLockView,DOCK_LOCK_ABOUT,DOCK_LOCK_OPTION,dockLockLimits,permissionText} from './dock-lock.js';
 import {needsYou,overviewCounts} from './overview.js';
 import {touchscreenOptions} from './touchscreens.js';
-import {desktops,pinName,subtitle,columns,thumbBoxes,badgeText,startSize,pinChoices,pagePinned,pinEdit,SIZES,addChoices,addToSpace,removeFromSpace} from './desktop-pins-view.js';
+import {whereText,desktops,pinName,subtitle,columns,thumbBoxes,badgeText,startSize,pinChoices,pagePinned,pinEdit,SIZES,addChoices,addToSpace,removeFromSpace} from './desktop-pins-view.js';
 import {TOUCH_TEST_KEY,TOUCH_RESULT_KEY,requestTest,describe as describeTap} from './touch-test.js';
 import {ROUTE_KEY,takeSettingsRoute,settingsTarget} from './settings-route.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
+import {openWidgetPicker} from './widget-picker.js';
 import {presets,titles,id,resize,resizePlan,resizeMoving,freeSections,split,removeSection,layout,plugin,movePage,duplicatePage} from './model.js';
 import {dismissMenus} from './menus.js';
 import {addBundledDmdPage,ensure,state,current,activate,save,invoke,el,button,field,select} from './common.js';
@@ -1661,41 +1662,27 @@ function desktopCard(){
     }
     return t;
   };
-  // The picker of one column: one click pins a widget or page there, or adds this Desktop
-  // to that widget's pin. It stays open, so several can be added in a row.
+  // The picker of one column, the same dialog as Add widget: one click pins a widget or
+  // page there, or adds this Desktop to that widget's pin. It stays open to add several.
   function openAddPicker(column){
-    const target=column.key,where=target==='every'?'every Space':column.label;
-    const d=el('dialog','admin-dialog pin-picker');d.setAttribute('aria-label','Add to '+where);
-    const head=el('div','pin-picker-head');head.append(el('h2','','Add to '+where),button('Done',()=>d.close(),'primary'));
-    const search=el('input');search.type='search';search.placeholder='Find a widget or page';search.setAttribute('aria-label','Find a widget or page');
-    const list=el('div','pin-picker-list');
-    const stateText={added:target==='every'?'On every Space':'On this Desktop',everywhere:'On every Space',elsewhere:'Also add here',new:''};
-    const paint=()=>{
-      const q=search.value.trim().toLowerCase();
-      const parts=[];
-      for(const g of addChoices(config,desktopPins.pins||[],target,kindTitle)){
-        const items=g.items.filter(i=>!q||(i.label+' '+g.title).toLowerCase().includes(q));
-        if(!items.length)continue;
-        parts.push(el('h3','',g.title));
-        for(const item of items){
-          const done=item.state==='added'||item.state==='everywhere';
-          const b=button('',async()=>{
-            b.disabled=true;
-            try{await save(addToSpace(item,target,startSize(config,item,.5,general().vertical)));await reloadPins();draw(true);paint()}
-            catch(e){b.disabled=false;notice(String(e.message||e))}
-          },'pin-choice'+(done?' done':''));
-          b.disabled=done;
-          const glyph=el('span','desk-pin-icon'+(item.slot?'':' page'),item.label.slice(0,1).toUpperCase());glyph.setAttribute('aria-hidden','true');
-          b.append(glyph,el('span','pin-choice-name',item.label),el('small','pin-choice-state',done?'✓ '+stateText[item.state]:stateText[item.state]||'+ Add'));
-          b.setAttribute('aria-label',(done?item.label+', '+stateText[item.state]:'Add '+item.label+' to '+where));
-          parts.push(b);
-        }
-      }
-      list.replaceChildren(...(parts.length?parts:[el('p','sub','Nothing matches.')]));
+    const target=column.key,where=target==='every'?'every Space':column.label,list=pinDesktops();
+    const iconOf=kind=>widgetInfo(config,kind)?.icon||'';
+    const pageIcon=page=>iconOf(config.pages.find(p=>p.id===page)?.slots.find(s=>s.kind!=='empty')?.kind);
+    const state=item=>{
+      if(item.state==='added')return {label:target==='every'?'✓ On every Space':'✓ On this Desktop',tone:'ok'};
+      if(item.state==='everywhere')return {label:'✓ On every Space',tone:'ok'};
+      if(item.state==='elsewhere')return {label:'Also on '+whereText(item.pin,list)};
+      return item.slot?null:{label:'Whole page'};
     };
-    search.addEventListener('input',paint);
-    d.append(head,search,list);document.body.append(d);d.onclose=()=>d.remove();
-    paint();d.showModal();search.focus();
+    const picker=openWidgetPicker({title:'Add to '+where,closeOnPick:false,closeLabel:'Done',
+      searchPlaceholder:'Find a widget or page',empty:'Nothing matches',
+      groups:()=>addChoices(config,desktopPins.pins||[],target,kindTitle).map(g=>({title:g.title,
+        items:g.items.map(item=>({...item,key:item.page+'|'+item.slot,name:item.label,match:g.title+' '+(item.kind||''),
+          icon:item.slot?iconOf(item.kind):pageIcon(item.page),state:state(item),done:item.state==='added'||item.state==='everywhere'}))})),
+      onPick:async(key,item)=>{
+        try{await save(addToSpace(item,target,startSize(config,item,.5,general().vertical)));await reloadPins();draw(true);picker.refresh()}
+        catch(e){notice(String(e.message||e))}
+      }});
   }
   function draw(force=false){
     if(!section.isConnected&&!force)return;

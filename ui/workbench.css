@@ -51,7 +51,9 @@
 .picker-widget{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;align-items:center;column-gap:.6em;text-align:left;min-height:52px;padding:.5em .7em}
 .picker-widget img{grid-row:span 2;width:28px;height:28px;border-radius:7px;object-fit:contain}
 .picker-name{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.picker-state{font-size:.75em}.picker-state.warning{color:#f0c46a}.picker-state.danger{color:#ff8f84}
+.picker-state{font-size:.75em}.picker-state.warning{color:#f0c46a}.picker-state.danger{color:#ff8f84}.picker-state.ok{color:var(--lime)}
+/* Already chosen (the Desktop picker): shown with its state, not pickable again. */
+.picker-widget.picked:disabled{opacity:1;cursor:default;border-style:dashed}.picker-widget.picked .picker-name{color:var(--sub)}
 .sp-search-sheet .picker-group{color:var(--sub)}.sp-search-sheet .picker-grid{grid-template-columns:repeat(auto-fill,minmax(10em,1fr))}
 
 
