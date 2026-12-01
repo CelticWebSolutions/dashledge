@@ -513,8 +513,12 @@ function layouts(){
     const hit=el('div','stage-hit'+(i===index?' selected':'')+(empty?' empty':''));hit.dataset.index=i;hit.hidden=true;
     const b=button('',()=>{index=i;render();if(empty)pickWidget(config,kind=>assign(i,kind),{stateOf})},'stage-select');
     b.setAttribute('aria-pressed',String(i===index));b.setAttribute('aria-label',(empty?'Add a widget to':name+',')+' section '+(i+1));
-    b.ondragover=e=>e.preventDefault();
-    b.ondrop=e=>{e.preventDefault();const k=e.dataTransfer.getData('text/plain');if(installed(config,k))assign(i,k)};
+    // A widget dragged from the tray: the section under it lights up and says what a drop does.
+    hit.dataset.drop=empty?'Drop to place here':'Drop to replace '+name;
+    const widgetDrag=e=>e.dataTransfer?.types.includes('text/plain');
+    hit.ondragover=e=>{if(!widgetDrag(e))return;e.preventDefault();e.dataTransfer.dropEffect='copy';hit.classList.add('drop-target')};
+    hit.ondragleave=e=>{if(!hit.contains(e.relatedTarget))hit.classList.remove('drop-target')};
+    hit.ondrop=e=>{hit.classList.remove('drop-target');if(!widgetDrag(e))return;e.preventDefault();const k=e.dataTransfer.getData('text/plain');if(installed(config,k))assign(i,k)};
     const label=el('span','stage-label');label.append(empty?icon('plus'):tag(s.kind),el('span','',empty?'Add widget':name));
     hit.append(b,label);
     if(i===index){
@@ -587,7 +591,7 @@ function layouts(){
         const text=el('span','tray-text');text.append(el('strong','',label),note);
         b.append(tag(k),text);
         if(s.kind===k)b.setAttribute('aria-current','true');
-        b.setAttribute('aria-label','Place '+label+' in section '+(index+1));b.draggable=true;b.ondragstart=e=>e.dataTransfer.setData('text/plain',k);
+        b.setAttribute('aria-label','Place '+label+' in section '+(index+1));b.draggable=true;b.ondragstart=e=>{e.dataTransfer.setData('text/plain',k);e.dataTransfer.effectAllowed='copy';document.body.classList.add('widget-dragging')};b.ondragend=()=>{document.body.classList.remove('widget-dragging');for(const h of document.querySelectorAll('.stage-hit.drop-target'))h.classList.remove('drop-target')};
         lib.append(b);
       }
     }
