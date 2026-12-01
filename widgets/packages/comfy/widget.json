@@ -2,14 +2,61 @@
   "apiVersion": 2,
   "id": "comfy",
   "title": "ComfyUI",
-  "description": "Live render queues, worker activity and image previews.",
-  "version": "1.3.0",
+  "description": "Live render queues, worker activity, live sampler previews and finished images.",
+  "version": "1.4.0",
   "category": "AI & development",
   "icon": "view/comfy-icon.svg",
   "view": {
     "entry": "view/index.html",
     "viewport": "native"
   },
+  "permissions": [
+    "settings"
+  ],
+  "settings": [
+    {
+      "id": "live",
+      "label": "Image while generating",
+      "type": "choice",
+      "options": [
+        {
+          "value": "show",
+          "label": "Show"
+        },
+        {
+          "value": "reveal",
+          "label": "Tap to reveal"
+        },
+        {
+          "value": "hide",
+          "label": "Hide"
+        }
+      ],
+      "default": "show",
+      "help": "The sampler's preview as the image forms. Needs ComfyUI started with --preview-method auto. Tap to reveal hides it again after 15 seconds."
+    },
+    {
+      "id": "output",
+      "label": "Finished image",
+      "type": "choice",
+      "options": [
+        {
+          "value": "show",
+          "label": "Show"
+        },
+        {
+          "value": "reveal",
+          "label": "Tap to reveal"
+        },
+        {
+          "value": "hide",
+          "label": "Hide"
+        }
+      ],
+      "default": "reveal",
+      "help": "The latest image the worker saved. Tap to reveal hides it again after 15 seconds."
+    }
+  ],
   "sources": {
     "min": 1,
     "max": 2,
@@ -24,7 +71,9 @@
       "steps": [
         "Enter the address you open ComfyUI at, usually on port 8188.",
         "If ComfyUI runs on another machine, start it with --listen so this Mac can reach it.",
-        "Add a second worker as another connection."
+        "For live previews while an image generates, start ComfyUI with --preview-method auto.",
+        "Add a second worker as another connection.",
+        "To also see previews of jobs queued from ComfyUI’s web page, add the Dashledge observer node to ComfyUI’s custom_nodes."
       ],
       "address": {
         "label": "Worker URL",
@@ -34,6 +83,10 @@
         "label": "Bearer token",
         "optional": true,
         "hint": "Only when a proxy in front of ComfyUI asks for one."
+      },
+      "link": {
+        "label": "Dashledge observer for ComfyUI",
+        "url": "https://github.com/dgruhin-hrizn/dashledge/tree/main/integrations/comfyui-observer"
       }
     }
   },

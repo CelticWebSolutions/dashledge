@@ -3,13 +3,13 @@
   const el=(tag,cls='',text='')=>Object.assign(document.createElement(tag),{className:cls,textContent:text});
   const gib=n=>(n/2**30).toFixed(1);
   const M=globalThis.comfyModel,root=document.documentElement;
-  let data,open=null,reveal=null,hideTimer,loading=false,layout='wide';
+  const host=window.Dashledge;
+  let data,open=null,hideTimer,loading=false,layout='wide',settings=M.imageSettings();
+  // Hide every tapped-open image; images set to Show stay.
   function conceal(){
-    clearTimeout(hideTimer);reveal=null;
-    for(const button of wall.querySelectorAll('.preview')){
-      button.querySelector('img')?.remove();button.setAttribute('aria-pressed','false');
-      const caption=button.querySelector('b');if(caption)caption.textContent=button.disabled?'No output yet':'Tap to reveal';
-    }
+    clearTimeout(hideTimer);
+    for(const c of cards||[])c.revealUntil=0;
+    if(cards)draw();
   }
   function go(index){conceal();open=index;wall.hidden=index!==null;detail.hidden=index===null;draw();}
   document.querySelector('#back').onclick=()=>go(null);
@@ -17,7 +17,8 @@
     const item=el('article'),head=el('div','heading'),name=el('h2'),badge=el('span','badge');
     const address=el('small','address');head.append(name,address,badge);const body=el('div','body'),preview=el('button','preview');
     preview.setAttribute('aria-pressed','false');
-    preview.append(el('i','shutter'),el('span','photo-label','LATEST OUTPUT'),el('b','','Tap to reveal'));
+    const label=el('span','photo-label','LATEST OUTPUT'),hint=el('b','','No preview');
+    preview.append(el('i','shutter'),label,hint);
     const readings=el('div','readings'),node=el('strong'),step=el('small'),track=el('div','track');
     track.append(el('i'));const gpu=el('div','gpu'),queue=el('button','queue');
     const load=el('span','gpu-load'),percent=el('b');
@@ -29,18 +30,45 @@
     readings.append(node,step,track,gpu,queue,note);body.append(preview,readings);item.append(head,body);
     queue.onclick=()=>go(i);
     preview.onclick=()=>{
-      const expected=data?.workers?.[i]?.preview;
-      if(reveal?.i===i){conceal();return;}
-      conceal();
-      if(document.hidden||open!==null||!valid(expected,i)||Date.now()-data.at>45000)return;
-      reveal={i,expected};const img=new Image();img.alt='Latest output';img.onerror=()=>{if(reveal?.i===i&&reveal.expected===expected)conceal();};
-      img.src='previews/'+expected;preview.append(img);preview.setAttribute('aria-pressed','true');
-      preview.querySelector('b').textContent='Tap to hide';hideTimer=setTimeout(conceal,15000);
+      const c=cards[i],pick=c.pick;
+      if(!pick?.file)return;
+      if(pick.policy==='show')c.tapHidden=!c.tapHidden;
+      else if(c.revealUntil>Date.now())c.revealUntil=0;
+      else{
+        if(document.hidden||open!==null)return;
+        for(const other of cards)other.revealUntil=0;
+        c.revealUntil=Date.now()+15000;clearTimeout(hideTimer);hideTimer=setTimeout(draw,15000);
+      }
+      draw();
     };
-    return {item,name,address,badge,node,step,track,gpu,queue,preview,head,load,percent,note};
+    return {item,name,address,badge,node,step,track,gpu,queue,preview,label,hint,head,load,percent,note,pick:null,revealUntil:0,tapHidden:false,img:null,want:null};
   }
   const cards=[card(0),card(1)];wall.append(...cards.map(c=>c.item));
-  function valid(file,i){return typeof file==='string'&&new RegExp('^'+i+'-[a-f0-9]{20}\\.jpg$').test(file);}
+  // Swap in a new frame only once it has loaded, so a live preview never blanks between frames.
+  function show(c,file){
+    if(!file){c.want=null;c.img?.remove();c.img=null;return;}
+    if(c.want===file)return;
+    c.want=file;
+    const img=new Image();img.alt=c.pick?.kind==='live'?'Image being generated':'Latest output';
+    img.onload=()=>{if(c.want!==file)return;c.img?.remove();c.img=img;c.preview.append(img);};
+    img.onerror=()=>{if(c.want===file)c.want=null;};
+    img.src='previews/'+file;
+  }
+  function paintImage(c,i,w,stale){
+    const pick=M.pickImage(w,i,settings,stale);
+    // A new kind of image (live frame to finished output) asks again before it shows.
+    if(c.pick?.kind!==pick.kind){c.revealUntil=0;c.tapHidden=false;}
+    c.pick=pick;
+    const visible=!!pick.file&&M.previews(layout)&&(pick.policy==='show'?!c.tapHidden:c.revealUntil>Date.now()&&!document.hidden&&open===null);
+    c.item.dataset.images=settings.live==='hide'&&settings.output==='hide'?'off':'on';
+    c.preview.disabled=!pick.file;
+    c.preview.dataset.kind=pick.kind||'';
+    c.label.textContent=pick.kind==='live'?'GENERATING':'LATEST OUTPUT';
+    c.hint.textContent=!pick.file?'No preview':visible?(pick.kind==='live'?'Generating · tap to hide':'Tap to hide'):pick.policy==='show'?'Tap to show':'Tap to reveal';
+    c.preview.setAttribute('aria-pressed',String(visible));
+    c.preview.setAttribute('aria-label',(pick.kind==='live'?'Image being generated':'Latest output')+', '+c.hint.textContent);
+    show(c,visible?pick.file:null);
+  }
   function memoryRow(label,total,free){
     if(!Number.isFinite(total)||total<=0||!Number.isFinite(free))return null;
     const used=Math.max(0,Math.min(total,total-free)),row=el('div','hw-meter');
@@ -126,9 +154,7 @@
       c.queue.textContent='View queue';
       c.queue.dataset.count=w.queued??'—';
       c.queue.setAttribute('aria-label','View '+c.name.textContent+' queue, '+(w.queued??'unknown')+' pending');
-      c.preview.disabled=stale||!valid(w.preview,i)||w.status==='Offline';
-      if(reveal?.i===i && (reveal.expected!==w.preview||c.preview.disabled))conceal();
-      if(reveal?.i!==i)c.preview.querySelector('b').textContent=c.preview.disabled?'No preview':'Tap to reveal';
+      paintImage(c,i,w,stale);
     });
     if(open!==null){
       const w=workers[open]||{},top=jobs.scrollTop;
@@ -148,11 +174,16 @@
     const s=scale(),next=M.layoutFor(innerWidth/s,innerHeight/s);
     if(next===layout&&root.dataset.layout)return;
     layout=next;root.dataset.layout=next;root.classList.toggle('compact',!M.roomy(next));
-    if(!M.previews(next))conceal();
     draw();
   }
   new ResizeObserver(relayout).observe(root);relayout();
   window.comfySnapshot=s=>{if(Array.isArray(s?.workers)){data=s;draw();}};
+  // This placement's image settings, live; the gear opens the same editor as Pages & layouts.
+  const gear=document.querySelector('#gear');
+  if(host){
+    gear.hidden=false;gear.onclick=()=>host.settings.open().catch(()=>{});
+    host.subscribe(state=>{if(!state.settings)return;settings=M.imageSettings(state.settings);draw();});
+  }
   function refresh(){
     if(document.hidden||loading)return;draw();loading=true;
     const script=document.createElement('script');const done=()=>{clearTimeout(timer);script.remove();loading=false;};

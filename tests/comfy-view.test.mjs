@@ -37,3 +37,26 @@ test('ComfyUI loads its model before the widget and styles every layout', async 
   assert.ok(html.indexOf('src="model.js"') > 0 && html.indexOf('src="model.js"') < html.indexOf('src="widget.js"'));
   for (const layout of ['tall', 'strip', 'tiny']) assert.ok(css.includes(`[data-layout=${layout}]`), layout);
 });
+
+test('ComfyUI image settings default to today’s behaviour and pick live frames first', async () => {
+  const context = {};
+  vm.runInNewContext(await read('view/model.js'), context);
+  const {imageSettings, pickImage} = context.comfyModel;
+  const manifest = JSON.parse(await read('widget.json'));
+  const defaults = Object.fromEntries(manifest.settings.map(s => [s.id, s.default]));
+  assert.ok(manifest.permissions.includes('settings'));
+  assert.deepEqual({...imageSettings(defaults)}, {live: 'show', output: 'reveal'});
+  assert.deepEqual({...imageSettings({live: 'nope', output: 7})}, {live: 'show', output: 'reveal'});
+  const live = 'live-0-0123456789abcdef.jpg', output = '0-0123456789abcdef0123.jpg';
+  const rendering = {status: 'Rendering', active: {id: 'job'}, live: {file: live, id: 'job'}, preview: output};
+  const pick = (w, s, i = 0, stale = false) => ({...pickImage(w, i, imageSettings(s), stale)});
+  assert.deepEqual(pick(rendering, {}), {kind: 'live', file: live, policy: 'show'});
+  assert.deepEqual(pick(rendering, {live: 'hide'}), {kind: 'output', file: output, policy: 'reveal'});
+  assert.deepEqual(pick(rendering, {live: 'hide', output: 'hide'}), {kind: null, file: null, policy: null});
+  assert.equal(pick({...rendering, live: {file: live, id: 'older job'}}, {}).kind, 'output', 'a frame from another job');
+  assert.equal(pick({...rendering, active: null, status: 'Idle'}, {output: 'show'}).policy, 'show');
+  assert.equal(pick(rendering, {}, 1).kind, null, 'another worker’s files');
+  assert.equal(pick({...rendering, live: {file: '../x.jpg', id: 'job'}, preview: 'a.jpg'}, {}).kind, null);
+  assert.equal(pick(rendering, {}, 0, true).kind, null, 'stale');
+  assert.equal(pick({...rendering, status: 'Offline'}, {}).kind, null);
+});

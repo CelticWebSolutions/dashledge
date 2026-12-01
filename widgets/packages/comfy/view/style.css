@@ -14,6 +14,10 @@ h1,h2,p { margin:0 }
 h1 { font-size:1em;font-weight:500;margin-left:.25em;padding-left:.8em;border-left:1px solid #65586b;color:var(--canvas) }
 #summary,.badge,.address,.photo-label,.amount,.row code { font-family:ui-monospace,Menlo,monospace;font-variant-numeric:tabular-nums }
 #summary { margin-left:auto;font-size:.82em;color:var(--canvas) }
+#gear { display:grid;place-items:center;flex:none;width:calc(44px*var(--px-scale,1));padding:0;border-radius:.4em;background:transparent;color:var(--canvas) }
+#gear:active { background:#42344a;color:var(--white) }
+#gear svg { width:60%;height:60% }
+#gear[hidden] { display:none }
 main { display:grid;min-height:0;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75em }
 article,#detail { display:flex;min-width:0;min-height:0;flex-direction:column;overflow:hidden;border:1px solid #534458;border-radius:.75em;background:var(--ink) }
 .heading { padding:.55em .8em;border-bottom:1px solid #534458;background:#302637 }
@@ -143,3 +147,8 @@ meter::-webkit-meter-optimum-value { background:#ad96ef }
 @media(min-aspect-ratio:3/1) { [data-layout=tiny] main { grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1fr) } }
 /* One ComfyUI server: its card takes the whole section in every layout. */
 :root main[data-count="1"] { grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) }
+/* A live sampler frame: the yellow edge says the image is still being generated. */
+.preview[data-kind=live] { border-color:var(--yellow) }
+/* This placement hides both kinds of image: the readings take the whole card. */
+article[data-images=off] .preview { display:none!important }
+article[data-images=off] .body { grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) }
