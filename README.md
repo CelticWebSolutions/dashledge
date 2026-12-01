@@ -121,9 +121,9 @@ shasum -a 256 -c Dashledge-v<version>-macOS-arm64.zip.sha256
 
 ### 3. Put it on the EDGE
 
-In **Settings → This Mac → Display & touch**, turn **Show on the Edge** on. If Dashledge picks another screen, choose the EDGE under **Display**. Turn on direct touch and grant **Input Monitoring** when macOS asks: that’s how Dashledge hears the touch panel. **Test touch** shows a circle on the EDGE and reports where your tap landed. Turn **Show on the Edge** off to release the panel. The window preview keeps working either way.
+In **Settings → This Mac → Display & touch**, turn **Show on the Edge** on with the switch beside the map of your displays. If Dashledge picks another screen, click the EDGE on the map or choose it under **Display**. Turn on direct touch and grant **Input Monitoring** when macOS asks: that’s how Dashledge hears the touch panel. **Test touch** shows a circle on the EDGE and reports where your tap landed. Turn **Show on the Edge** off to release the panel. The window preview keeps working either way.
 
-If the macOS Dock keeps jumping onto the EDGE, turn on **Keep the Dock off the Edge** in the **Dock** panel of the same tab. It holds the pointer a few points short of the EDGE’s Dock-side edge, so the Dock stays on your main display. It needs Accessibility (Device Control and Data Access on macOS 27), and it only works when part of your main display’s Dock-side edge has no display beyond it. The panel explains your arrangement and how to fix it.
+If the macOS Dock keeps jumping onto the EDGE, turn on **Keep the Dock off the Edge** in the **Dock** card of the same tab. While it works, the map outlines the EDGE with a dashed line where the pointer is held back. It holds the pointer a few points short of the EDGE’s Dock-side edge, so the Dock stays on your main display. It needs Accessibility (Device Control and Data Access on macOS 27), and it only works when part of your main display’s Dock-side edge has no display beyond it. The panel explains your arrangement and how to fix it.
 
 #### Use another touch monitor
 

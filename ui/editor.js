@@ -1507,22 +1507,38 @@ window.addEventListener('storage',e=>{
 });
 // Display & touch: whether Dashledge uses the Edge, which display, its orientation, and
 // direct touch with its macOS permission. The floating window preview works either way.
+// Display & touch: a map of the user's displays with the Edge's state beside it, then
+// Touch, Dock and Window preview cards. Each card leads with one status badge.
 function displayTab(){
   main.append(macHeading('Display'));
-  const show=panel('Show on the Edge'),touch=panel('Touch');
-  const preview=panel('Window preview',el('p','sub','A floating 32:9 window on this Mac. It works whether the Edge is on or off, so you can try pages without the display.'),previewButton());
-  const status=el('small','sub'),retry=button('Retry',async()=>{try{await invoke('retry_touch');refresh()}catch(e){notice(String(e))}});
+  const hero=el('section','panel desk-hero'),map=el('div','desk-map'),state=el('div','desk-state');
+  map.setAttribute('role','group');map.setAttribute('aria-label','Your displays');
+  hero.append(map,state);
+  const touch=el('section','panel desk-card'),dock=el('section','panel desk-card'),preview=el('section','panel desk-card');
+  const cardHead=(title,badge)=>{const h=el('div','desk-card-head');h.append(el('h2','',title),badge);return h};
+  const badge=()=>{const b=el('span','market-badge');b.setAttribute('role','status');return b};
+  const paintBadge=(b,text,tone)=>{b.className='market-badge '+(tone==='bad'?'danger':tone||'');b.textContent=text};
+  const permissionRow=(name,why,pane,value)=>{
+    const st=accessState(value,pane),line=el('div','desk-line desk-permission'),label=el('div','desk-label');
+    label.append(el('strong','',name),el('small','sub',why));
+    const open=button('Open',()=>invoke('open_privacy',{pane}).catch(e=>notice(String(e))),st.fix?'primary':'');
+    open.setAttribute('aria-label','Open '+name+' in System Settings');
+    const end=el('div','desk-end');end.append(el('span','market-badge '+(st.tone==='bad'?'danger':st.tone),st.label),open);
+    line.append(label,end);return line;
+  };
+  const line=(label,control,why)=>{const r=el('div','desk-line'),l=el('label','desk-label');l.append(el('strong','',label));if(why)l.append(el('small','sub',why));if(control.id)l.htmlFor=control.id;r.append(l,control);return r};
+
+  // Touch: direct touch, the touchscreen, its permission, and a test tap.
+  const touchBadge=badge(),status=el('small','sub desk-status'),retry=button('Retry',async()=>{try{await invoke('retry_touch');refresh()}catch(e){notice(String(e))}});
   status.setAttribute('role','status');
-  // Touch test: a circle on the Edge, and where the first tap landed.
   const tapLine=el('small','sub tap-result',describeTap(touchTestState.result));tapLine.setAttribute('role','status');
   const tryTouch=button('Test touch',()=>{
     const request=requestTest();touchTestState={pending:request.id,result:null,line:tapLine};
     localStorage.setItem(TOUCH_TEST_KEY,JSON.stringify(request));tapLine.textContent='Tap the circle on the Edge.';
-  });
+  },'primary');
   touchTestState.line=tapLine;
-  const permission=el('div','access-row touch-permission');
+  const touchPick=el('div','desk-slot'),permission=el('div','desk-slot');let touchSignature='';
   // Which touchscreen to take over. Automatic is the Edge's own panel and never another one.
-  const touchPick=el('div','touch-device');let touchSignature='';
   const drawTouchPick=d=>{
     const prefs=general(),next=JSON.stringify([d.touchscreens,prefs.touchVendor,prefs.touchProduct]);
     if(next===touchSignature)return;
@@ -1534,92 +1550,121 @@ function displayTab(){
       try{await updateGeneral({touchVendor:vendor,touchProduct:product})}catch(e){notice(String(e))}
       refresh();
     });pick.id='touch-device';
-    touchPick.replaceChildren(settingRow('Touchscreen',pick),
-      el('small','sub','For a touch monitor other than the Edge, choose its panel here and its display under Show on the Edge. Dashledge’s pages are laid out for the Edge’s wide 32:9 shape, so on another shape they show smaller, with empty bands; full-screen widgets fill the display.'));
+    touchPick.replaceChildren(line('Touchscreen',pick,'Automatic is the Edge’s own panel, never another one.'));
   };
-  touch.append(settingRow('Direct touch · taps go to Dashledge and your Mac’s pointer stays where it is',preference('directTouch','checkbox')),
-    touchPick,row(status,retry),permission,row(tryTouch,tapLine));
-  // Dock: keep the macOS Dock off the Edge. Every state explains itself here.
-  const dock=panel('Dock'),dockStatus=el('p','sub dock-status'),dockLayout=el('div','dock-layout'),dockPermission=el('div','access-row'),dockWhy=el('p','sub');
+  const another=el('details','desk-more');another.append(el('summary','','Using another touch monitor?'),
+    el('p','sub','Choose its screen under Display above and its panel under Touchscreen. Dashledge’s pages are laid out for the Edge’s wide 32:9 shape, so on another shape they show smaller, with empty bands; full-screen widgets fill the display.'));
+  const testRow=el('div','desk-line desk-test');testRow.append(tapLine,tryTouch);
+  const stuck=el('div','desk-stuck');stuck.append(status,retry);
+  touch.append(cardHead('Touch',touchBadge),
+    line('Direct touch',preference('directTouch','checkbox'),'Taps go to Dashledge; your Mac’s pointer stays where it is.'),
+    touchPick,permission,stuck,testRow,another);
+
+  // Dock: keep the macOS Dock off the Edge. One status line; the details sit behind About.
+  const dockBadge=badge(),dockStatus=el('p','desk-status-line'),dockLayout=el('div','dock-layout'),dockPermission=el('div','desk-slot'),dockWhy=el('p','sub');
   dockStatus.setAttribute('role','status');
-  const limits=el('details','dock-about'),limitList=el('ul','dock-limits');
-  limits.append(el('summary','','About Dock lock'),limitList);
+  const limits=el('details','desk-more dock-about'),limitList=el('ul','dock-limits');
+  limits.append(el('summary','','About Dock lock'),el('p','sub',DOCK_LOCK_ABOUT),dockWhy,limitList);
   const lockBox=preference('dockLock','checkbox');lockBox.addEventListener('change',()=>setTimeout(()=>refresh(),400));
-  dock.append(settingRow('Keep the Dock off the Edge',lockBox),el('p','sub',DOCK_LOCK_ABOUT),
-    dockStatus,dockLayout,dockPermission,dockWhy,el('p','sub',DOCK_LOCK_OPTION),limits);
+  const tip=el('p','sub desk-tip');tip.append('Hold ',el('kbd','','⌥ Option'),' while moving the pointer to cross onto the Edge on purpose.');tip.title=DOCK_LOCK_OPTION;
+  dock.append(cardHead('Dock',dockBadge),line('Keep the Dock off the Edge',lockBox,'Stops the Dock jumping onto the Edge when the pointer brushes its edge.'),
+    dockStatus,dockLayout,dockPermission,tip,limits);
   const pane=name=>()=>invoke('open_system_pane',{pane:name}).catch(e=>notice(String(e)));
+  let dockView=null;
   const drawDock=d=>{
-    const v=dockLockView(d.dockLock,general().dockLock);
+    const v=dockLockView(d.dockLock,general().dockLock);dockView=v;
     dock.dataset.state=v.state;
-    dockStatus.replaceChildren(el('span','market-badge '+v.tone,v.badge),document.createTextNode(v.status));
+    paintBadge(dockBadge,v.badge,v.tone);dockStatus.textContent=v.status;
     const parts=[];
     if(v.layout)parts.push(el('p','sub',v.layout));
     if(v.autohide)parts.push(el('p','sub',v.autohide));
     if(v.stale)parts.push(el('p','sub',v.stale));
     if(v.fixes.length)parts.push(row(...v.fixes.map(f=>button(f==='displays'?'Open Displays':'Open Desktop & Dock',pane(f),'primary'))));
     dockLayout.replaceChildren(...parts);
-    const value=accessValue(signals.access||{},'dockControl'),state=accessState(value,'dockControl');
-    const open=button('Open',()=>invoke('open_privacy',{pane:'dockControl'}).catch(e=>notice(String(e))),state.fix||v.needsPermission?'primary':'');
-    open.setAttribute('aria-label','Open '+v.permission+' in System Settings');
-    const label=el('div');label.append(el('strong','',v.permission),el('small','sub','Lets Dashledge hold the pointer back from the Edge’s edge.'));
-    dockPermission.replaceChildren(label,el('span','market-badge '+(state.tone==='bad'?'danger':state.tone),state.label),open);
+    dockPermission.replaceChildren(permissionRow(v.permission,'Lets Dashledge hold the pointer back from the Edge’s edge.','dockControl',accessValue(signals.access||{},'dockControl')));
     dockWhy.textContent=permissionText(v.permission);
     const items=dockLockLimits(v.permission);
     if(limitList.childElementCount!==items.length||limitList.firstChild?.textContent!==items[0])limitList.replaceChildren(...items.map(t=>el('li','',t)));
+  };
+
+  preview.append(cardHead('Window preview',el('span')),el('p','sub','A floating 32:9 window on this Mac. It works whether the Edge is on or off, so you can try pages without the display.'),previewButton());
+
+  // The map: every display where macOS places it. The one Dashledge shows on is dark;
+  // clicking another moves Dashledge there.
+  const output=async on=>{try{await invoke('set_edge_output',{enabled:on});refresh()}catch(e){notice(String(e))}};
+  const choose=async(id,d)=>{try{await updateGeneral({display:id});if(d.enabled)await invoke('move_to_display')}catch(e){notice(String(e))}refresh()};
+  const drawMap=d=>{
+    const shown=(d.displays||[]).filter(x=>Number.isFinite(x.x)&&Number.isFinite(x.y)&&x.width>0&&x.height>0);
+    if(!shown.length){map.hidden=true;hero.classList.add('no-map');return}
+    map.hidden=false;hero.classList.remove('no-map');
+    const minX=Math.min(...shown.map(x=>x.x)),minY=Math.min(...shown.map(x=>x.y));
+    const w=Math.max(...shown.map(x=>x.x+x.width))-minX,h=Math.max(...shown.map(x=>x.y+x.height))-minY;
+    const box=el('div','desk-arrangement');box.style.aspectRatio=w+' / '+h;
+    const pct=(v,of)=>(v/of*100)+'%';
+    const at=d.edgeAt||null,isEdge=x=>at?x.x===at[0]&&x.y===at[1]:false;
+    const v=dockView;
+    for(const x of shown){
+      const edge=isEdge(x),b=button('',()=>{if(!edge)choose(x.id,d)},'desk-display'+(edge?' edge':'')+(x.main?' main':''));
+      Object.assign(b.style,{left:pct(x.x-minX,w),top:pct(x.y-minY,h),width:pct(x.width,w),height:pct(x.height,h)});
+      const name=el('span','desk-display-name',edge&&d.enabled?'Dashledge':x.name),meta=el('small','',x.width+' × '+x.height+(x.main?' · main':''));
+      b.append(name,meta);
+      b.setAttribute('aria-label',x.name+(x.main?', main display':'')+(edge?', Dashledge shows here':', show Dashledge here'));
+      if(edge)b.setAttribute('aria-current','true');
+      // The Dock on the main display, and the line Dashledge holds the pointer back from.
+      if(x.main&&v)b.append(el('i','desk-dock '+v.side));
+      if(edge&&v?.state==='active')b.classList.add('held');
+      box.append(b);
+    }
+    const caption=el('p','sub desk-map-caption','Your displays, as macOS arranges them. Click one to show Dashledge there.');
+    const held=v?.state==='active'&&shown.some(isEdge),mainName=shown.find(x=>x.main)?.name||'your main display';
+    const legend=el('p','sub desk-map-legend',held?'The dashed line is where Dashledge holds the pointer back, so the Dock stays on '+mainName+'.':'');
+    map.replaceChildren(caption,box,legend);
   };
   const p=general(),orient=el('div','segments');
   for(const [name,v] of [['Horizontal',false],['Vertical',true]]){
     const b=button(name,()=>{updateGeneral({vertical:v}).catch(e=>notice(String(e)));render()},p.vertical===v?'selected':'');
     b.setAttribute('aria-pressed',String(p.vertical===v));orient.append(b);
   }
-  const output=async on=>{try{await invoke('set_edge_output',{enabled:on});refresh()}catch(e){notice(String(e))}};
   let signature='';
   const draw=d=>{
-    if(!show.isConnected)return;
+    if(!hero.isConnected)return;
     const prefs=general();
-    const [text]=touchState(d,prefs);status.textContent=d.touch?.state==='failed'&&d.enabled&&prefs.directTouch?d.touch.detail||text:text;
+    const [text,tone]=touchState(d,prefs);paintBadge(touchBadge,text,tone==='muted'?'':tone);
+    status.textContent=d.touch?.state==='failed'&&d.enabled&&prefs.directTouch?d.touch.detail||text:text;
     // Retry only when touch is stuck; while it works, there is nothing to retry.
     retry.hidden=!['failed','needsPermission','starting'].includes(d.touch?.state)||!d.enabled||!prefs.directTouch;
+    stuck.hidden=retry.hidden;
     tryTouch.disabled=!d.enabled||!d.connected||!prefs.directTouch;
     tryTouch.title=tryTouch.disabled?'Turn on Show on the Edge and direct touch first.':'';
     paintDevice(d);
     drawTouchPick(d);
     drawDock(d);
-    const value=accessValue(signals.access||{},'inputMonitoring'),state=accessState(value,'inputMonitoring');
-    const open=button('Open',()=>invoke('open_privacy',{pane:'inputMonitoring'}).catch(e=>notice(String(e))),state.fix?'primary':'');
-    open.setAttribute('aria-label','Open Input Monitoring in System Settings');
-    const label=el('div');label.append(el('strong','','Input Monitoring'),el('small','sub','macOS lets Dashledge read the Edge’s touches.'));
-    permission.replaceChildren(label,el('span','market-badge '+(state.tone==='bad'?'danger':state.tone),state.label),open);
-    const next=JSON.stringify([d.displays,d.enabled,d.connected,d.size,prefs.display]);
+    permission.replaceChildren(permissionRow('Input Monitoring','How macOS lets Dashledge read the touch panel.','inputMonitoring',accessValue(signals.access||{},'inputMonitoring')));
+    const next=JSON.stringify([d.displays,d.edgeAt,d.enabled,d.connected,d.size,prefs.display,dockView?.state,dockView?.side]);
     if(next===signature)return;
     signature=next;
-    const onOff=el('div','segments');onOff.setAttribute('role','group');onOff.setAttribute('aria-label','Show on the Edge');
-    for(const [name,on] of [['On',true],['Off',false]]){
-      const b=button(name,()=>{if(on!==d.enabled)output(on)},d.enabled===on?'selected':'');
-      b.setAttribute('aria-pressed',String(d.enabled===on));onOff.append(b);
-    }
+    drawMap(d);
+    const toggle=button('',()=>output(!d.enabled),'desk-switch'+(d.enabled?' on':''));
+    toggle.setAttribute('role','switch');toggle.setAttribute('aria-checked',String(d.enabled));toggle.setAttribute('aria-label','Show on the Edge');
+    const title=!d.enabled?'Edge off':d.connected?'On the Edge':'Waiting for the Edge';
+    const where=el('p','desk-where',!d.enabled?'Dashledge isn’t using the Edge. The display and its touch are free for macOS. Settings and the window preview keep working.'
+      :d.connected?'Dashledge fills the Edge'+(d.size?' at '+d.size:'')+'.':'Waiting for the display. Connect it, or choose another below.');
+    where.setAttribute('role','status');
+    const head=el('div','desk-title');const words=el('div');words.append(el('h2','',title),where);head.append(words,toggle);
     const options=[['','Automatic · XENEON EDGE'],...d.displays.map(x=>[x.id,x.name+' · '+x.width+' × '+x.height])];
     const selected=general().display;
     if(selected&&!options.some(([id])=>id===selected))options.push([selected,'Disconnected display']);
     // Choosing another display while Dashledge is on it moves there.
-    const target=select(options,selected,async v=>{
-      try{await updateGeneral({display:v});if(d.enabled)await invoke('move_to_display')}catch(e){notice(String(e))}
-      refresh();
-    });target.id='output-screen';
-    const where=el('p','sub',!d.enabled?'Dashledge isn’t using the Edge. The display and its touch are free for macOS. Settings and the window preview keep working.'
-      :d.connected?'Dashledge fills the Edge'+(d.size?' at '+d.size:'')+'.':'Waiting for the display. Connect it, or choose another below.');
-    where.setAttribute('role','status');
-    const display=settingRow('Display',target);display.classList.add('output-screen');
-    show.replaceChildren(el('h2','','Show on the Edge'),row(onOff),where,display,settingRow('Orientation',orient),
-      el('small','sub','For a rotated display, also set its rotation in macOS Displays settings.'));
+    const target=select(options,selected,v=>choose(v,d));target.id='output-screen';
+    state.replaceChildren(head,line('Display',target),line('Orientation',orient),el('small','sub','Rotated the Edge? Also set its rotation in macOS Displays settings.'));
   };
   const refresh=()=>Promise.all([invoke('display_info'),invoke('mac_access').catch(()=>signals.access)])
     .then(([d,access])=>{signals.display=d;signals.access=access;draw(d)}).catch(e=>{status.textContent=String(e)});
-  const grid=el('div','general-grid'),left=el('div','general-column'),right=el('div','general-column');
-  left.append(show,preview);right.append(touch,dock);grid.append(left,right);main.append(grid);
+  const cards=el('div','desk-cards');cards.append(touch,dock,preview);
+  main.append(hero,cards);
   if(signals.display)draw(signals.display);
   refresh();
-  const poll=setInterval(()=>{if(!show.isConnected){clearInterval(poll);return}refresh()},3000);
+  const poll=setInterval(()=>{if(!hero.isConnected){clearInterval(poll);return}refresh()},3000);
   cleanupTab=()=>clearInterval(poll);
 }
 // Appearance: the text and highlight colors every placement follows unless it has its

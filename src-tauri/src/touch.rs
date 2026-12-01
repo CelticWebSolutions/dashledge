@@ -275,9 +275,11 @@ mod mac {
     }
     pub fn monitors()->Vec<serde_json::Value>{
         CGDisplay::active_displays().unwrap_or_default().into_iter().map(|id|{
-            let b=CGDisplay::new(id).bounds();
+            let display=CGDisplay::new(id);let b=display.bounds();
+            // Where macOS arranges it (points, the main display's top-left at 0,0), for the
+            // map of the user's displays in Settings → Display & touch.
             serde_json::json!({"id":unsafe{owned(ew_display_uuid(id))},"name":unsafe{owned(ew_display_name(id))},
-                "width":b.size.width,"height":b.size.height})
+                "width":b.size.width,"height":b.size.height,"x":b.origin.x,"y":b.origin.y,"main":display.is_main()})
         }).collect()
     }
     pub fn edge_rect() -> Option<Rect> {

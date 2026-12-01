@@ -162,6 +162,8 @@ fn display_info(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
         "enabled": output_file(&app)?.exists(),
         "connected": rect.is_some(),
         "size": rect.map(|r| format!("{} × {}", r.w, r.h)),
+        // The display Dashledge shows on, by where macOS places it (matches a display's x, y).
+        "edgeAt": rect.map(|r| [r.x, r.y]),
         "displays": touch::monitors(),
         "touchscreens": touch::touchscreens(),
         "touch": touch::status(),
