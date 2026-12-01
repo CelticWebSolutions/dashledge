@@ -106,7 +106,8 @@ export function packageEntry(info){
   // package list loaded still gets its instructions and fields.
   if(info.connectionForms?.length)entry.connectionForms=JSON.parse(JSON.stringify(info.connectionForms));
   if(info.view?.viewport==='native')entry.viewport='native';
-  if(info.view?.theme)entry.theme=true;
+  if(info.view?.theme===true)entry.theme=true;
+  else if(Array.isArray(info.view?.theme)&&info.view.theme.length)entry.theme=[...info.view.theme];
   if(info.actions?.length)entry.actions=info.actions.map(a=>a.id);
   if(info.displayName?.serverField)entry.serverField=info.displayName.serverField;
   if(info.permissions?.length)entry.permissions=[...info.permissions];

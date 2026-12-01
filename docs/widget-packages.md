@@ -115,7 +115,7 @@ Settings and colors are left out of the dashboard's page signature, so changing 
 
 `package_manifest.rs` is the reference; unknown fields are refused. These are the fields the host acts on:
 - `view.viewport`: `native` renders at the display's real size when the widget fills a page. The SDK sets `--px-scale` (4/3 on the Edge) so px-authored sizes keep their physical size.
-- `view.theme: true`: the view follows Dashledge's colors (`state.theme`, also set as `--text` and `--accent`). Only then does Pages & layouts offer per-placement colors.
+- `view.theme`: which of Dashledge's colors the view follows (`state.theme`, also set as `--text` and `--accent`). `true` is both, `false` (the default) neither, or a list drawn from `"accent"` and `"text"`, such as `["accent"]` for a view that only highlights. Pages & layouts offers a per-placement picker only for the colors listed: Highlight for `accent`, Text for `text` (`colorKeys` in `ui/placement-colors.js`). A list needs Dashledge 0.24.0; older apps refuse it. Every view still receives both colors in `state.theme`.
 - `sources`:
   - `min`/`max`: how many connections a placement takes.
   - `protocol`: `http` (the default) or `snmp`. An `snmp` widget's connections are `host[:port]` agents reached over UDP, its auths are `snmp-community` and `snmp-usm` (the validator refuses any other mix), it declares no Test routes, and it needs the `snmp` permission, `snmp.oids` and a connector. It may not declare `data`, `actions`, `streams`, or `images`/`media` under the connection, which are HTTP; images on a connector host are fine. `Credential::for_auth` returns nothing for both SNMP auths, so an SNMP secret never rides an HTTP request.
@@ -176,7 +176,7 @@ Settings and colors are left out of the dashboard's page signature, so changing 
 1. Create `widgets/packages/<kind>/` with `widget.json`, `view/index.html`, an icon, and `collector/<entry>.mjs` reading `context` from `../../_shared/context.mjs`.
 2. Declare `outputs`, plus `commands` if the view sends any.
 3. Add `view.viewport: "native"` and size type with `calc(Npx*var(--px-scale,1))`.
-4. Add `view.theme: true` if the view uses `state.theme`.
+4. Add `view.theme` if the view uses `state.theme`: `true` when it shows both colors, or `["accent"]` or `["text"]` when it shows one.
 5. Set `displayName.serverField` if the server reports a name.
 6. Add tests under `tests/` for the collector's parsing and anything the view computes.
 
