@@ -320,14 +320,12 @@ pub fn desktop_pin_remove(window: WebviewWindow, id: String, space: Option<Strin
     sync();
     Ok(())
 }
-/// Settings › ⋯ › Reset position: the pin's windows reopen at its starting size and spot,
-/// each on its Space the next time that Space is in front.
+/// Settings › ⋯ › Reset position: the pin's windows go back to its starting size and spot.
 #[tauri::command]
 pub fn desktop_pin_reset(window: WebviewWindow, id: String) -> Result<(), String> {
     settings_only(&window)?;
     update(|s| Ok(s.reset_frames(&id)))?;
-    close_pin(&id);
-    sync();
+    reset_windows(&id);
     Ok(())
 }
 /// From a desktop window whose page or section is gone from the layout.
@@ -500,17 +498,20 @@ fn open_window(app: &tauri::AppHandle, label: &str, open: &Open, frame: &Frame, 
     Ok(())
 }
 
-/// Closes every window of one pin; `sync` makes them again where they belong.
-fn close_pin(id: &str) {
+/// Puts every open window of one pin back at its starting size and spot. The windows
+/// stay open, each on its own Space; closing and remaking one would race its teardown.
+fn reset_windows(id: &str) {
     let Some(app) = crate::APP.get().cloned() else { return };
     let id = id.to_string();
     let _ = app.clone().run_on_main_thread(move || {
-        let labels: Vec<String> = OPEN.lock().unwrap().iter().filter(|(_, o)| o.pin == id).map(|(l, _)| l.clone()).collect();
-        for label in labels {
-            OPEN.lock().unwrap().remove(&label);
-            if let Some(win) = app.get_webview_window(&label) {
-                let _ = win.destroy();
-            }
+        let Some(pin) = pins().into_iter().find(|p| p.id == id) else { return };
+        let monitors = monitors();
+        let open: Vec<(String, Open)> = OPEN.lock().unwrap().iter().filter(|(_, o)| o.pin == id).map(|(l, o)| (l.clone(), o.clone())).collect();
+        for (label, o) in open {
+            let Some(win) = app.get_webview_window(&label) else { continue };
+            let f = start_frame(&pin, pin.frame_key(&o.space), &monitors, 0);
+            let _ = win.set_size(tauri::LogicalSize::new(f.w, f.h));
+            let _ = win.set_position(tauri::LogicalPosition::new(f.x, f.y));
         }
     });
 }
