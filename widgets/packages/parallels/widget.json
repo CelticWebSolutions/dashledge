@@ -9,7 +9,7 @@
   "view": {
     "entry": "view/index.html",
     "viewport": "native",
-    "theme": true
+    "theme": false
   },
   "page": false,
   "collector": {
