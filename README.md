@@ -168,6 +168,15 @@ Each CPU, GPU, Memory, Disk and Network placement has two choices in its card un
 | Change one placement | Tap the widget’s gear. It edits the same placement as **Settings → Edge**. |
 | Reopen Settings | Click the Dashledge icon in the menu bar. |
 
+### 6. Pin widgets to your Mac’s desktop
+
+Any widget, or a whole page, can also sit on your Mac’s desktop, behind your windows. In **Settings → Edge**, choose **Pin to desktop…** in **Page options** for a page, or in the section panel for one widget. Or use **Pin a widget…** under **On the desktop** in **Settings → This Mac → Display & touch**.
+
+- **Choose the Spaces.** Pin to one or more Desktops, or to **Every Space**. Each Desktop shows its own set, and a widget pinned to several Desktops remembers where it sits on each.
+- **Move it** by holding **⌥ Option** and dragging it. Drag an edge to resize it. Moving it on one Desktop leaves the others as they were.
+- **Behind or above windows.** Pins sit just above the desktop icons. Choose **Show above windows** in a pin’s **⋯** menu to keep it in view, like the window preview.
+- A pin keeps working when the Edge is off. Full-screen apps’ Spaces can’t show it. **Desktop Widgets** in the menu bar hides them all until Dashledge quits.
+
 The page selector marks pages with tiles that need a fix. In Settings, the **Overview** button at the top right shows how many things need you and lists them, such as a widget without a connection, a permission that’s off in macOS or an update waiting for approval. Each item has the button that fixes it.
 
 ## What goes on the ledge?
@@ -283,7 +292,7 @@ Click the menu-bar icon to open Settings. Four tabs run across the top, with **O
 | **Widgets → Installed** | Every widget by category. A widget’s page holds its named connections and defaults. |
 | **Widgets → Marketplace** | Reviewed plugins to install, and updates that need your approval. |
 | **Connections** | Saved connections grouped by server, shared accounts such as Slack, and macOS permissions. |
-| **This Mac → Display & touch** | Which screen is the EDGE, **Show on the Edge**, which touchscreen to take over, direct touch, **Test touch**, **Keep the Dock off the Edge** and **Show Window Preview**. |
+| **This Mac → Display & touch** | Which screen is the EDGE, **Show on the Edge**, which touchscreen to take over, direct touch, **Test touch**, **Keep the Dock off the Edge**, **Show Window Preview**, and the widgets and pages pinned to your Mac’s desktop, Desktop by Desktop. |
 | **This Mac → Appearance** | Dashledge’s highlight and text colors, from swatches or your own. A placement can override them in its card. |
 | **This Mac → Voice** | Spoken reminders and widget speech with Kokoro, a natural voice that runs entirely on this Mac. Download the voices, pick one, set the volume and quiet hours. Nothing is spoken until you install the voices, and nothing said is sent anywhere. |
 | **Overview** | Anything that needs you, each with the button that fixes it. The button shows a count when something does. |
