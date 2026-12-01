@@ -173,7 +173,12 @@
 .admin-dialog.wide-dialog {width:min(680px,92vw)}
 .settings .admin-dialog .fields > * {min-width:0}
 .settings .admin-dialog .form-actions {position:sticky;bottom:-22px;z-index:1;margin:8px -22px -22px;padding:12px 22px 22px;background:#262522;border-top:1px solid #ffffff14}
-.settings .field span {font-size:14px;font-weight:580;color:#c8c7c4}.settings input,.settings select {border-radius:6px;background:#1c1b18}
+.settings .field span {font-size:14px;font-weight:580;color:#c8c7c4}.settings input {border-radius:6px;background:#1c1b18}
+/* Selects (base in ui/workbench.css): a warm dark field with a soft chevron; on the cream cards an ink one. */
+.settings {--select-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%23a9aca4' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.settings select:not([multiple]) {border-color:var(--line);background-color:#1c1b18;color:var(--fg);font-weight:500}
+.settings select:not([multiple]):hover {border-color:#6b6e69;background-color:#232521}
+.settings .placement-panel,.settings .desk-state {--select-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%235d5c55' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
 .form-error {color:#f2b28d;overflow-wrap:anywhere}.form-error:empty {display:none}
 .settings #notice {z-index:5;border:1px solid #4a4d49;box-shadow:0 5px 16px #0003}
 @media(max-width:920px){.settings main{padding:18px}.layout-work{grid-template-columns:minmax(0,1fr) 196px;gap:9px}.settings .panel{padding:12px}.layout-tools .page-options summary{padding:5px}.service-type{display:none}.service-row{grid-template-columns:auto minmax(0,1fr) auto}}
@@ -378,7 +383,7 @@
 .preset-move {display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1.3fr);align-items:center;gap:10px;min-height:44px}
 .preset-move>span:nth-child(2) {font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .preset-move .preset-arrow {color:var(--sub)}
-.preset-move select {width:100%;min-height:40px;padding:6px 9px}
+.preset-move select {width:100%}
 .settings .preset-dialog h3 {margin:6px 0 0;font-size:13px;color:var(--sub);font-weight:600}
 /* Overview: three status cards, then what needs you. */
 .overview-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin:0 0 16px}
@@ -477,7 +482,9 @@
 .settings .placement-panel button:hover {background:#e2dbc8;border-color:#8d887a;color:var(--fg)}
 .settings .placement-panel button.primary {background:var(--ink);border-color:var(--ink);color:#ece6d6}
 .settings .placement-panel button.primary:hover {background:#2c2d2a;color:#f6f1e4}
-.settings .placement-panel input,.settings .placement-panel select,.settings .placement-panel textarea {background:#f7f3e8;border-color:var(--line);color:var(--fg)}
+.settings .placement-panel input,.settings .placement-panel textarea {background:#f7f3e8;border-color:var(--line);color:var(--fg)}
+.settings .placement-panel select {background-color:#f7f3e8;border-color:var(--line);color:var(--fg)}
+.settings .placement-panel select:hover,.settings .desk-state select:hover {background-color:#fffbf1;border-color:#8d887a}
 .settings .placement-panel .placement-head strong {font-size:24px;letter-spacing:-.035em}
 .settings .placement-panel .placement-head small {font-size:16px}
 .settings .placement-panel .placement-head .kind-icon {width:48px;height:48px;border-radius:12px;background:var(--ink)}
@@ -596,7 +603,7 @@
 .desk-label strong {font-size:16px;font-weight:600}
 .desk-label small {font-size:14px}
 .desk-end {display:flex;align-items:center;gap:8px;flex:none}
-.settings .desk-state select {max-width:60%;min-height:42px;background:#f7f3e8;border-color:var(--line);color:var(--ink)}
+.settings .desk-state select {max-width:60%;background-color:#f7f3e8;border-color:var(--line);color:var(--ink)}
 .settings .desk-state .segments {padding:3px;border:1px solid var(--line);border-radius:10px}
 .settings .desk-state .segments button {min-height:36px;border:0;border-radius:7px;background:transparent;color:var(--sub)}
 .settings .desk-state .segments button.selected {background:var(--ink);color:#ece6d6}
@@ -610,7 +617,7 @@
 .desk-line input[type=checkbox]{width:46px;height:28px;appearance:none;border-radius:14px;background:#3a3d3a;cursor:pointer;position:relative;flex:none;border:0}
 .desk-line input[type=checkbox]::after{content:'';position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#9a9d96;transition:left .15s}
 .desk-line input[type=checkbox]:checked{background:var(--ok)}.desk-line input[type=checkbox]:checked::after{left:21px;background:#fff}
-.settings .desk-card select {max-width:58%;min-height:42px}
+.settings .desk-card select {max-width:58%}
 .desk-stuck {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0}
 .desk-stuck[hidden] {display:none}
 .desk-test .tap-result {flex:1}
