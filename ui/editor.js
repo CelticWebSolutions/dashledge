@@ -26,6 +26,7 @@ import {serverGroups,serverHealth,MAC_ACCESS,accessState,accessValue,accessGroup
 import {dockLockView,DOCK_LOCK_ABOUT,DOCK_LOCK_OPTION,dockLockLimits,permissionText} from './dock-lock.js';
 import {needsYou,overviewCounts} from './overview.js';
 import {touchscreenOptions} from './touchscreens.js';
+import {desktops,pinName,subtitle,columns,thumbBoxes,badgeText,startSize,pinChoices,pagePinned,pinEdit,SIZES} from './desktop-pins-view.js';
 import {TOUCH_TEST_KEY,TOUCH_RESULT_KEY,requestTest,describe as describeTap} from './touch-test.js';
 import {ROUTE_KEY,takeSettingsRoute,settingsTarget} from './settings-route.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
@@ -1522,7 +1523,155 @@ window.addEventListener('storage',e=>{
 // direct touch with its macOS permission. The floating window preview works either way.
 // Display & touch: a map of the user's displays with the Edge's state beside it, then
 // Touch, Dock and Window preview cards. Each card leads with one status badge.
+// Display & touch › On the desktop: pages and widgets pinned to the Mac's desktop, one
+// column per Desktop (desktop-pins-view.js, src-tauri/src/desktop_pins.rs).
+let desktopPins={pins:[],spaces:null};
+const edgeDisplay=d=>d?.enabled&&d.edgeAt?(d.displays||[]).find(x=>x.x===d.edgeAt[0]&&x.y===d.edgeAt[1])?.id||null:null;
+function pinDesktops(){const d=signals.display;return desktops(desktopPins.spaces,d?.displays||[],edgeDisplay(d))}
+async function reloadPins(){desktopPins=await invoke('desktop_pins');return desktopPins}
+// The pin sheet: what to pin, on which Spaces, behind or above windows, and how big to start.
+// `preset` is {page, slot} from Pages & layouts, or an existing pin to change its Spaces.
+function openPinSheet(preset={},after=()=>{}){
+  const editing=preset.id?preset:null,list=pinDesktops(),readable=!!desktopPins.spaces;
+  const choices=pinChoices(config,kindTitle);
+  let pinning=preset.slot===''||(editing&&!editing.slot)?'page':'widget';
+  const what=el('div','segments'),which=el('select'),size=el('select'),layer=el('div','segments');
+  let above=editing?.layer==='above';
+  const paintWhich=()=>{
+    const items=pinning==='page'?choices.pages:choices.widgets;
+    which.replaceChildren(...items.map(c=>new Option(c.label,c.page+'|'+c.slot)));
+    const want=(preset.page||'')+'|'+(preset.slot||'');
+    if(items.some(c=>c.page+'|'+c.slot===want))which.value=want;
+  };
+  for(const [value,label] of [['widget','A widget'],['page','A whole page']]){
+    const b=button(label,()=>{pinning=value;for(const x of what.children)x.classList.toggle('selected',x===b);paintWhich()},value===pinning?'selected':'');
+    what.append(b);
+  }
+  for(const [value,label] of [[false,'Behind windows'],[true,'Above windows']]){
+    const b=button(label,()=>{above=value;for(const x of layer.children)x.classList.toggle('selected',x===b)},value===above?'selected':'');
+    layer.append(b);
+  }
+  paintWhich();
+  for(const [key,,label] of SIZES)size.add(new Option(label,key));size.value='medium';
+  // Spaces: Every Space, or any of the Desktops. Every Space turns the others off.
+  const spaces=el('div','pin-spaces'),boxes=new Map();
+  const every=Object.assign(el('input'),{type:'checkbox',checked:editing?editing.spaces==='every':!readable});
+  const choice=(input,title,small,cls='')=>{const l=el('label','pin-space'+cls),t=el('span');t.append(title,el('small','',small));l.append(input,t);return l};
+  spaces.append(choice(every,'Every Space','Follows you to each Space and stays in one spot.',' every'));
+  for(const d of list){
+    const on=editing?editing.spaces!=='every'&&editing.spaces.only.includes(d.key):d.current;
+    const box=Object.assign(el('input'),{type:'checkbox',checked:on});boxes.set(d.key,box);
+    spaces.append(choice(box,d.label+(d.current?' · this Space':''),d.displayName));
+  }
+  const ok=()=>dialog.querySelector('.form-actions button.primary');
+  const count=()=>[...boxes.values()].filter(b=>b.checked).length;
+  const paintSpaces=()=>{
+    for(const b of boxes.values())b.disabled=every.checked;
+    const n=count();
+    if(ok())ok().textContent=editing?'Save':every.checked?'Pin to every Space':'Pin to '+n+(n===1?' Space':' Spaces');
+  };
+  spaces.addEventListener('change',paintSpaces);
+  const note=el('p','pin-note',readable?'It starts in the same spot on each Space. Move it with ⌥ Option-drag on any Space, and only that Space changes. Full-screen apps’ Spaces can’t show it.'
+    :'This Mac doesn’t let Dashledge read its Spaces, so a pin shows on every Space.');
+  const spacesField=el('div','field');spacesField.append(el('span','','Spaces'),spaces,note);
+  // Button groups sit in a plain container: inside a <label>, a click on one button
+  // would also click the first.
+  const group=(title,control)=>{const g=el('div','field');g.append(el('span','',title),control);return g};
+  const fields=[];
+  if(!editing)fields.push(group('What',what),field('Which',which));
+  else fields.push(el('p','sub',pinName(editing,config,kindTitle).title+' · '+subtitle(editing,config,kindTitle,list)));
+  fields.push(spacesField,group('Layer',layer));
+  if(!editing)fields.push(field('Size to start',size));
+  const dialog=formDialog(editing?'Choose Spaces':'Pin to the desktop',fields,async()=>{
+    const keys=[...boxes].filter(([,b])=>b.checked).map(([k])=>k);
+    if(!every.checked&&!keys.length)throw Error('Choose at least one Space, or Every Space.');
+    const [page,slot]=editing?[editing.page,editing.slot||'']:which.value.split('|');
+    if(!page)throw Error('Choose what to pin.');
+    const share=SIZES.find(([k])=>k===size.value)?.[1]||.5;
+    const pinSize=editing?editing.size:startSize(config,{page,slot},share,general().vertical);
+    await invoke('desktop_pin_save',{pin:pinEdit({id:editing?.id,page,slot,every:every.checked,keys,above,size:pinSize})});
+    await reloadPins();after();
+  },'Pin');
+  dialog.classList.add('pin-sheet');
+  paintSpaces();
+}
+function desktopCard(){
+  const section=el('section','panel desk-pins'),badge=el('span','market-badge');
+  const head=el('div','desk-pins-head'),end=el('div','desk-end');
+  end.append(badge,button('Pin a widget…',()=>openPinSheet({},()=>draw(true)),'primary'));
+  head.append(el('h2','','On the desktop'),end);
+  const grid=el('div','desk-spaces'),unreadable=el('p','sub');
+  const tip=el('p','sub desk-tip');tip.append('Hold ',el('kbd','','⌥ Option'),' and drag a pinned widget to move it. Drag an edge to resize. Moving it on one Space leaves the others where they were.');
+  section.append(head,el('p','sub','Widgets and pages that sit on your Mac’s desktop. Each Space keeps its own set, and a widget pinned to several Spaces remembers where it sits on each.'),unreadable,grid,tip);
+  let signature='';
+  const act=async(work)=>{try{await work();await reloadPins();draw(true)}catch(e){notice(String(e.message||e))}};
+  const rowFor=(pin,column,list)=>{
+    const r=el('div','desk-pin'),label=el('div','desk-label'),name=pinName(pin,config,kindTitle);
+    label.append(el('strong','',name.title),el('small','sub',subtitle(pin,config,kindTitle,list)));
+    const glyph=el('span','desk-pin-icon'+(name.widget?'':' page'),name.title.slice(0,1).toUpperCase());glyph.setAttribute('aria-hidden','true');
+    const menu=el('details','desk-pin-menu');menu.dataset.menu='';
+    const summary=el('summary','','⋯');summary.setAttribute('aria-label','Options for '+name.title);
+    const items=el('div','pin-menu');
+    const here=list.find(d=>d.current);
+    if(name.missing)items.append(button('Unpin',()=>act(()=>invoke('desktop_pin_remove',{id:pin.id}))));
+    else{
+      if(here&&pin.spaces!=='every'&&!pin.spaces.only.includes(here.key))
+        items.append(button('Also show on '+here.label,()=>act(()=>invoke('desktop_pin_save',{pin:pinEdit({id:pin.id,page:pin.page,slot:pin.slot,every:false,keys:[...pin.spaces.only,here.key],above:pin.layer==='above',size:pin.size})}))));
+      items.append(button('Choose Spaces…',()=>openPinSheet(pin,()=>draw(true))),
+        button(pin.layer==='above'?'Show behind windows':'Show above windows',()=>act(()=>invoke('desktop_pin_save',{pin:pinEdit({id:pin.id,page:pin.page,slot:pin.slot,every:pin.spaces==='every',keys:pin.spaces==='every'?[]:pin.spaces.only,above:pin.layer!=='above',size:pin.size})}))),
+        button('Edit in Pages & layouts',()=>{const p=config.pages.find(x=>x.id===pin.page);if(!p)return;chosen=p.id;index=Math.max(0,p.slots.findIndex(s=>s.id===pin.slot));activate(p);go('Layouts')}),
+        el('hr'));
+      const d=list.find(x=>x.key===column.key);
+      if(d&&pin.spaces!=='every'&&pin.spaces.only.length>1)items.append(button('Unpin from '+d.label,()=>act(()=>invoke('desktop_pin_remove',{id:pin.id,space:d.key}))));
+      items.append(button(pin.spaces==='every'||pin.spaces.only.length<2?'Unpin':'Unpin everywhere',()=>act(()=>invoke('desktop_pin_remove',{id:pin.id}))));
+    }
+    menu.append(summary,items);
+    r.append(glyph,label,menu);return r;
+  };
+  const thumb=(column,monitors)=>{
+    const monitor=monitors.find(m=>m.id===column.display)||monitors.find(m=>m.main)||monitors[0];
+    const t=el('div','desk-thumb'+(column.key==='every'?' every':''));t.setAttribute('aria-hidden','true');
+    if(monitor)t.style.aspectRatio=monitor.width+' / '+monitor.height;
+    for(const b of thumbBoxes(column.pins,column.key,monitor)){
+      const pin=column.pins.find(p=>p.id===b.id),i=el('i',b.page?'page':'',pinName(pin,config,kindTitle).title);
+      Object.assign(i.style,{left:b.x*100+'%',top:b.y*100+'%',width:b.w*100+'%',height:b.h*100+'%'});t.append(i);
+    }
+    return t;
+  };
+  function draw(force=false){
+    if(!section.isConnected&&!force)return;
+    const list=pinDesktops(),pins=desktopPins.pins||[],monitors=signals.display?.displays||[];
+    const next=JSON.stringify([pins,list,monitors.map(m=>[m.id,m.x,m.y,m.width,m.height]),config.pages.map(p=>[p.id,p.name,p.slots.map(s=>s.kind)])]);
+    if(next===signature&&!force)return;
+    signature=next;
+    badge.textContent=badgeText(pins,list);badge.className='market-badge'+(pins.length?' ok':'');
+    unreadable.textContent=desktopPins.spaces?'':'This Mac doesn’t let Dashledge read its Spaces, so pins show on every Space.';
+    grid.replaceChildren(...columns(pins,list).filter(c=>desktopPins.spaces||c.key!==''||c.pins.length).map(column=>{
+      const col=el('div','desk-space'+(column.current?' current':'')),name=el('div','desk-space-name');
+      name.append(el('strong','',column.label),el('small',column.current?'here':'sub',column.sub));
+      const rows=el('div','desk-pin-list');
+      rows.append(...(column.pins.length?column.pins.map(p=>rowFor(p,column,list)):[el('p','desk-pins-empty','Nothing pinned here.')]));
+      col.append(name,thumb(column,monitors),rows);return col;
+    }));
+  }
+  // Outlines on the display map: what's pinned to the Space in front.
+  function outline(box,shown){
+    const list=pinDesktops(),here=list.find(d=>d.current);
+    for(const pin of desktopPins.pins||[]){
+      if(pin.orphaned)continue;
+      const key=pin.spaces==='every'?'every':here&&pin.spaces.only.includes(here.key)?here.key:null;
+      const f=key&&pin.frames?.[key];if(!f)continue;
+      const display=shown.find(x=>x.id===f.display);
+      const target=display&&box.querySelector('.desk-display[data-display="'+CSS.escape(display.id)+'"]');if(!target)continue;
+      const i=el('i','pinned');
+      Object.assign(i.style,{left:(f.x-display.x)/display.width*100+'%',top:(f.y-display.y)/display.height*100+'%',width:f.w/display.width*100+'%',height:f.h/display.height*100+'%'});
+      target.append(i);
+    }
+  }
+  return {section,draw,outline};
+}
 function displayTab(){
+  const pinCard=desktopCard();
   main.append(macHeading('Display'));
   const hero=el('section','panel desk-hero'),map=el('div','desk-map'),state=el('div','desk-state');
   map.setAttribute('role','group');map.setAttribute('aria-label','Your displays');
@@ -1620,7 +1769,7 @@ function displayTab(){
       const edge=isEdge(x),b=button('',()=>{if(!edge)choose(x.id,d)},'desk-display'+(edge?' edge':'')+(x.main?' main':''));
       Object.assign(b.style,{left:pct(x.x-minX,w),top:pct(x.y-minY,h),width:pct(x.width,w),height:pct(x.height,h)});
       const name=el('span','desk-display-name',edge&&d.enabled?'Dashledge':x.name),meta=el('small','',x.width+' × '+x.height+(x.main?' · main':''));
-      b.append(name,meta);
+      b.append(name,meta);b.dataset.display=x.id;
       b.setAttribute('aria-label',x.name+(x.main?', main display':'')+(edge?', Dashledge shows here':', show Dashledge here'));
       if(edge)b.setAttribute('aria-current','true');
       // The Dock on the main display, and the line Dashledge holds the pointer back from.
@@ -1632,6 +1781,7 @@ function displayTab(){
     const held=v?.state==='active'&&shown.some(isEdge),mainName=shown.find(x=>x.main)?.name||'your main display';
     const legend=el('p','sub desk-map-legend',held?'The dashed line is where Dashledge holds the pointer back, so the Dock stays on '+mainName+'.':'');
     map.replaceChildren(caption,box,legend);
+    pinCard.outline(box,shown);
   };
   const p=general(),orient=el('div','segments');
   for(const [name,v] of [['Horizontal',false],['Vertical',true]]){
@@ -1653,7 +1803,7 @@ function displayTab(){
     drawTouchPick(d);
     drawDock(d);
     permission.replaceChildren(permissionRow('Input Monitoring','How macOS lets Dashledge read the touch panel.','inputMonitoring',accessValue(signals.access||{},'inputMonitoring')));
-    const next=JSON.stringify([d.displays,d.edgeAt,d.enabled,d.connected,d.size,prefs.display,dockView?.state,dockView?.side]);
+    const next=JSON.stringify([d.displays,d.edgeAt,d.enabled,d.connected,d.size,prefs.display,dockView?.state,dockView?.side,desktopPins.pins,desktopPins.spaces?.active]);
     if(next===signature)return;
     signature=next;
     drawMap(d);
@@ -1671,10 +1821,10 @@ function displayTab(){
     const target=select(options,selected,v=>choose(v,d));target.id='output-screen';
     state.replaceChildren(head,line('Display',target),line('Orientation',orient),el('small','sub','Rotated the Edge? Also set its rotation in macOS Displays settings.'));
   };
-  const refresh=()=>Promise.all([invoke('display_info'),invoke('mac_access').catch(()=>signals.access)])
-    .then(([d,access])=>{signals.display=d;signals.access=access;draw(d)}).catch(e=>{status.textContent=String(e)});
+  const refresh=()=>Promise.all([invoke('display_info'),invoke('mac_access').catch(()=>signals.access),reloadPins().catch(()=>desktopPins)])
+    .then(([d,access])=>{signals.display=d;signals.access=access;draw(d);pinCard.draw()}).catch(e=>{status.textContent=String(e)});
   const cards=el('div','desk-cards');cards.append(touch,dock,preview);
-  main.append(hero,cards);
+  main.append(hero,cards,pinCard.section);
   if(signals.display)draw(signals.display);
   refresh();
   const poll=setInterval(()=>{if(!hero.isConnected){clearInterval(poll);return}refresh()},3000);

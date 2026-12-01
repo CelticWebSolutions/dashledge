@@ -664,3 +664,52 @@
 .account-row:hover .account-action {border-color:#6b6e68}
 .account-body {padding:4px 18px 18px;border-top:1px solid var(--border)}
 .account-body>.fields {margin-top:12px}
+
+/* This Mac → Display & touch → On the desktop: pages and widgets pinned to the Mac's
+   desktop, one column per Desktop (ui/editor.js desktopCard, ui/desktop-pins-view.js). */
+.settings .desk-pins {margin-top:14px;padding:18px 20px;border-radius:18px}
+.desk-pins-head {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:2px}
+.desk-pins-head h2 {margin:0!important;font-size:19px!important}
+.desk-pins-head .desk-end {display:flex;gap:8px;align-items:center}
+.desk-spaces {display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;margin-top:12px}
+.desk-space {display:flex;flex-direction:column;gap:8px;min-width:0}
+.desk-space-name {display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+.desk-space-name strong {font-size:16px;font-weight:620;white-space:nowrap}
+.desk-space-name small {font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.desk-space-name .here {color:var(--ok);font-weight:600}
+.desk-thumb {position:relative;aspect-ratio:16/9;border-radius:10px;background:#2c2e2b;border:2px solid #3a3d3a;overflow:hidden}
+.desk-space.current .desk-thumb {border-color:var(--lime)}
+.desk-thumb.every {background:#262826;border-style:dashed}
+.desk-thumb i {position:absolute;min-width:6px;min-height:6px;border-radius:4px;background:#ece6d6;color:#191a18;font:650 11px/1 -apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;box-shadow:0 2px 6px #0007}
+.desk-thumb i.page {background:#c9e8a7}
+.desk-pin-list {display:flex;flex-direction:column}
+.desk-pin {display:flex;align-items:center;gap:10px;min-height:52px;border-top:1px solid var(--border);position:relative}
+.desk-pin-icon {flex:none;width:30px;height:30px;border-radius:8px;background:#ece6d6;color:#191a18;display:grid;place-items:center;font-weight:700;font-size:14px}
+.desk-pin-icon.page {background:#c9e8a7}
+.desk-pin .desk-label {display:grid;gap:2px;flex:1 1 auto;min-width:0}
+.desk-pin .desk-label strong {font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.desk-pin .desk-label small {font-size:13px;line-height:1.3}
+.desk-pin-menu {flex:none}
+.desk-pin-menu>summary {list-style:none;display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--border);border-radius:9px;font-size:20px;line-height:1;cursor:pointer}
+.desk-pin-menu>summary::-webkit-details-marker {display:none}
+.desk-pin-menu>summary:focus-visible,.desk-pin-menu[open]>summary {border-color:var(--lime);color:var(--lime)}
+.pin-menu {position:absolute;z-index:20;right:0;top:calc(100% + 4px);min-width:230px;padding:6px;border-radius:12px;background:#262826;border:1px solid #3a3d3a;box-shadow:0 12px 30px #000a;display:flex;flex-direction:column}
+.pin-menu button {justify-content:flex-start;text-align:left;min-height:40px;border:0;background:transparent;border-radius:8px}
+.pin-menu button:hover {background:#ffffff12}
+.pin-menu hr {border:0;border-top:1px solid #3a3d3a;margin:4px 0;width:100%}
+.desk-pins-empty {padding:14px 0;margin:0;color:var(--sub);font-size:14px;border-top:1px solid var(--border)}
+.desk-pins>.desk-tip {margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
+.desk-pins>p.sub:empty {display:none}
+.desk-map .desk-display i.pinned {position:absolute;border:1.5px solid var(--ink);border-radius:3px;background:#ece6d6cc;pointer-events:none}
+.pin-sheet {width:min(640px,92vw)}
+.pin-spaces {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pin-space {display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 12px;border:1px solid var(--border);border-radius:10px;cursor:pointer}
+.pin-space input {width:22px;height:22px;flex:none;accent-color:var(--ok)}
+.pin-space.every {grid-column:1/-1}
+.pin-space span {display:grid;gap:2px;min-width:0}
+.pin-space small {font-size:13px;color:var(--sub)}
+.pin-space:has(input:disabled) {opacity:.55}
+.pin-note {font-size:14px;color:var(--sub);margin:4px 0 0}
+.pin-sheet .segments {display:inline-flex;padding:3px;border:1px solid var(--border);border-radius:10px;gap:2px}
+.pin-sheet .segments button {min-height:36px;border:0;border-radius:7px;background:transparent;color:var(--sub)}
+.pin-sheet .segments button.selected {background:#ece6d6;color:#191a18}
