@@ -347,6 +347,12 @@ fn auth_for(kind: &str, source_type: Option<&str>) -> crate::package_manifest::A
         .unwrap_or(crate::package_manifest::Auth::Bearer)
 }
 
+// Test reads a JSON route, so it asks for JSON, as a widget's declarative polls do
+// (`package_connector`). Servers such as Plex answer XML to a request without it.
+fn test_request(client: &Client, url: Url) -> reqwest::RequestBuilder {
+    client.get(url).header(reqwest::header::ACCEPT, "application/json")
+}
+
 async fn get(kind: &str, source_type: Option<&str>, account: &Url, base: &Url, path: &str, secret: &crate::package_connector::Secret) -> Result<Value, String> {
     let client = service_client(kind, account)?;
     let mut url = base.clone();
@@ -367,7 +373,7 @@ async fn get(kind: &str, source_type: Option<&str>, account: &Url, base: &Url, p
         auth => crate::package_connector::Credential::for_auth(&auth, secret),
     };
     let header = credential.as_ref().and_then(|c| c.apply(&mut url));
-    let mut request = client.get(url);
+    let mut request = test_request(&client, url);
     if let Some((name, value)) = header {
         request = request.header(name, value);
     }
@@ -443,6 +449,14 @@ pub async fn source_read(kind: String, address: String, source_type: Option<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn test_asks_for_json() {
+        let client = Client::new();
+        let request = test_request(&client, Url::parse("http://plex.test:32400/identity").unwrap()).build().unwrap();
+        assert_eq!(request.headers().get(reqwest::header::ACCEPT).unwrap(), "application/json");
+        assert_eq!(request.method(), reqwest::Method::GET);
+    }
+
     #[test]
     fn test_and_collectors_resolve_the_same_base() {
         use crate::package_manifest::AddressMode;
