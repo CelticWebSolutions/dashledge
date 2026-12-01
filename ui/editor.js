@@ -17,6 +17,8 @@ import {snmpAddress,typedSnmpAddress,snmpFields,SNMP_LEVELS,SNMP_AUTH,SNMP_PRIVA
 import {guestRows,parseGuests} from './proxmox-guests.js';
 import {general,loadGeneral,updateGeneral,dimensions,onGeneral,defaults as generalDefaults} from './general.js';
 import {icon} from './admin-icons.js';
+import {systemKinds,styleOf,refreshOf} from './system-data.js';
+import {lookPicker,refreshPicker} from './system-look.js';
 import {updateView,updateSummary,updateBusy} from './update-status.js';
 import {renderMarketplace,submissionFields} from './marketplace.js';
 import {widgetState,widgetTrust,NEEDS_YOU,ATTENTION} from './widget-state.js';
@@ -223,6 +225,8 @@ function placementPanel(p,i,s,assign,vertical){
     options.push(el('p','sub',items.length?items.map(v=>v.name).join(' · '):'No shortcuts selected.'),button('Choose shortcuts',()=>configureSection(p,i)));
   }
   if(slackWidgets[s.kind]||['spotify','applemusic','googledesk'].includes(s.kind))options.push(button('Widget settings',()=>widgetSettings(s.kind)));
+  if(systemKinds.includes(s.kind))options.push(lookPicker(styleOf(s),x=>change(()=>s.systemStyle=x)));
+  if(systemKinds.includes(s.kind))options.push(refreshPicker(refreshOf(s),x=>change(()=>s.refresh=x)));
   if(s.kind==='disk'){
     const choice=select([['','Startup volume']],s.volume,x=>change(()=>s.volume=x));options.push(field('Volume',choice));
     invoke('read_metrics').then(m=>{for(const d of m?.disks||[])choice.add(new Option(d.mount,d.mount));choice.value=s.volume}).catch(()=>{});
@@ -1791,3 +1795,4 @@ window.addEventListener('focus',()=>refreshSignals().catch(()=>{}));
 loadCatalogQuietly();
 
 addBundledDmdPage().then(added=>{if(added)syncEditor()});
+
