@@ -161,18 +161,19 @@
 .connection-line .service-identity {display:grid;grid-template-columns:minmax(0,15em) 11em minmax(0,1fr);align-items:center;column-gap:14px;row-gap:6px;padding:12px 0}
 .service-tags {display:flex;gap:6px;min-width:0}
 .service-label {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.service-label.auto {font-weight:600;color:#d9d3c3}
-.service-type,.service-default {flex:none;padding:2px 7px;border:1px solid var(--border);border-radius:999px;color:var(--sub);font-size:12px;line-height:1.3;white-space:nowrap}
+.service-type,.service-default {flex:none;display:inline-flex;align-items:center;height:24px;padding:0 9px;border:1px solid var(--border);border-radius:999px;color:var(--sub);font-size:12.5px;line-height:1;white-space:nowrap}
 .service-default {border-color:#5b6b47;color:var(--lime)}
 .connection-line .endpoint {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal}
 .connection-line .service-identity>small {grid-column:1/-1}
 @media(max-width:920px){.connection-line .service-identity {display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;row-gap:6px}.connection-line .endpoint {flex-basis:100%}}
 .connection-line>.service-health {grid-column:2/-1;margin:-4px 0 12px;overflow-wrap:anywhere}
 /* An unpacked package's author tools, under its badges at the top of its page. */
-.author-bar {display:flex;align-items:center;flex-wrap:wrap;gap:14px 20px;margin:6px 0 18px;padding:14px 16px 14px 18px;border:1px dashed #4a473f;border-radius:11px;background:#1f1e1b}
-.author-folder {flex:1 1 18em;min-width:0;display:grid;gap:6px}.author-folder small {line-height:1.4}.author-folder code {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}
+.author-bar {display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px;margin:0 0 16px;padding:14px 16px 14px 18px;border:1px dashed #4a473f;border-radius:11px;background:#1f1e1b}
+.author-folder {flex:1 1 18em;min-width:0;display:grid;gap:3px}.author-folder small {font-size:13px;line-height:1.45}
+.author-folder code {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg);font-size:12.5px;line-height:1.5}
 .settings .author-bar>.row {margin:0;gap:10px}
 /* A widget page's defaults: room between the intro, each setting and Save. */
-.defaults-panel>p.sub {margin-bottom:16px}.defaults-panel .package-settings-form {gap:20px}
+.settings .defaults-panel>p.sub {max-width:none;margin-bottom:16px;font-size:13.5px;line-height:1.5}.defaults-panel .package-settings-form {gap:20px}
 .defaults-panel .package-settings-form .field,.defaults-panel .package-settings-group {gap:8px}.settings .defaults-panel>.row {margin:20px 0 0}
 .connection-tools,.restore-widgets {padding-top:10px}
 .restore-widgets summary {cursor:pointer;color:var(--sub)}
@@ -380,6 +381,12 @@
 .settings-scope {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
 /* The widget page: facts under the title, and what the widget needs now. */
 .widget-facts {margin:-8px 0 12px}
+/* A widget's page keeps one rhythm: its badges 8px under the title text, then 16px between every block. */
+#editor:has(>.widget-facts)>.admin-heading {margin-bottom:2px}#editor>.widget-facts {margin:0 0 16px}
+/* Its badges match the 24px tags on its connection rows. */
+#editor>.widget-facts .market-badge {min-height:24px;padding:0 9px;font-size:12.5px}
+#editor>.panel>.package-permissions {margin:0;padding-left:1.2em;line-height:1.55}
+#editor:has(>.widget-facts)>.widget-needs {margin-bottom:16px}.settings #editor:has(>.widget-facts)>.panel+.panel {margin-top:16px}
 .widget-needs {display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:11px 14px;border:1px solid var(--border);border-radius:11px;background:#252421}
 .widget-needs p {flex:1;margin:0}
 .widget-needs.warning {border-color:#5a4f2c;background:#2a2716}.widget-needs.danger {border-color:#5a3532;background:#2b1c1b}.widget-needs.accent {border-color:#4a473f}
