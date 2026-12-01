@@ -304,12 +304,16 @@ pub fn desktop_pins() -> serde_json::Value {
 #[tauri::command]
 pub fn desktop_pin_save(window: WebviewWindow, pin: PinEdit) -> Result<String, String> {
     settings_only(&window)?;
-    update(|s| s.apply(pin, new_id))
+    let id = update(|s| s.apply(pin, new_id))?;
+    sync();
+    Ok(id)
 }
 #[tauri::command]
 pub fn desktop_pin_remove(window: WebviewWindow, id: String, space: Option<String>) -> Result<(), String> {
     settings_only(&window)?;
-    update(|s| Ok(s.remove(&id, space.as_deref())))
+    update(|s| Ok(s.remove(&id, space.as_deref())))?;
+    sync();
+    Ok(())
 }
 /// From a desktop window whose page or section is gone from the layout.
 #[tauri::command]
@@ -321,6 +325,259 @@ pub fn desktop_pin_orphaned(window: WebviewWindow) -> Result<(), String> {
         }
         Ok(())
     })
+}
+
+// ---- Windows -------------------------------------------------------------------------
+//
+// One window per (pin, Space), labelled `desktop-<pin>-<hash of the Space key>`. A window
+// that doesn't join all Spaces stays on the Space where it first appears, so a pin's
+// window for a Space is created the first time that Space is in front. Every Space pins
+// get one window that joins all Spaces. Closed windows release their widget feeds
+// through the reapers in `widget_host.rs` and `package_connector.rs`.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+use tauri::{WebviewUrl, WebviewWindowBuilder};
+
+/// An open desktop window: which pin, which Space key (or `every`), and how it was made.
+#[derive(Clone, Debug, PartialEq)]
+struct Open {
+    pin: String,
+    space: String,
+    every: bool,
+    layer: Layer,
+    url: String,
+}
+static OPEN: LazyLock<Mutex<HashMap<String, Open>>> = LazyLock::new(Default::default);
+/// Space key → display, for every Space seen this run: a Space is forgotten only when its
+/// display is still there and it isn't, so unplugging a display keeps its placements.
+static SEEN: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
+/// Menu bar › Desktop widgets › Hide all. Not saved: the next launch shows them again.
+static HIDDEN: AtomicBool = AtomicBool::new(false);
+static PENDING: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Default::default);
+const SAVE_AFTER: Duration = Duration::from_millis(500);
+
+fn fnv(s: &str) -> String {
+    let mut h: u32 = 0x811c9dc5;
+    for b in s.bytes() {
+        h = (h ^ b as u32).wrapping_mul(0x01000193);
+    }
+    format!("{h:08x}")
+}
+pub fn label(pin: &str, space: &str) -> String {
+    format!("desktop-{pin}-{}", fnv(space))
+}
+fn url(pin: &Pin) -> String {
+    match &pin.slot {
+        Some(slot) => format!("index.html?host=desktop&page={}&slot={slot}", pin.page),
+        None => format!("index.html?host=desktop&page={}", pin.page),
+    }
+}
+
+/// What should be open: (label, Open) for each pin on the Space in front, plus every
+/// window already open whose pin still shows on its Space.
+fn wanted(pins: &[Pin], active: Option<&str>, open: &HashMap<String, Open>) -> HashMap<String, Open> {
+    let mut out = HashMap::new();
+    for pin in pins {
+        let every = pin.spaces == OnSpaces::Every;
+        let mut keys: Vec<String> = Vec::new();
+        if every {
+            keys.push(EVERY.into());
+        } else {
+            keys.extend(active.filter(|k| pin.on(k)).map(str::to_string));
+            keys.extend(open.values().filter(|o| o.pin == pin.id && !o.every && pin.on(&o.space)).map(|o| o.space.clone()));
+        }
+        for space in keys {
+            out.insert(label(&pin.id, &space), Open { pin: pin.id.clone(), space, every, layer: pin.layer, url: url(pin) });
+        }
+    }
+    out
+}
+
+struct Monitor {
+    id: String,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    main: bool,
+}
+fn monitors() -> Vec<Monitor> {
+    crate::touch::monitors().into_iter().filter_map(|m| Some(Monitor {
+        id: m["id"].as_str()?.to_string(),
+        x: m["x"].as_f64()?,
+        y: m["y"].as_f64()?,
+        w: m["width"].as_f64()?,
+        h: m["height"].as_f64()?,
+        main: m["main"].as_bool().unwrap_or(false),
+    })).collect()
+}
+fn display_at(monitors: &[Monitor], x: f64, y: f64) -> String {
+    monitors.iter().find(|m| x >= m.x && x < m.x + m.w && y >= m.y && y < m.y + m.h)
+        .map(|m| m.id.clone()).unwrap_or_default()
+}
+/// Where a new window opens: its Space's saved frame, else the pin's frame on another
+/// Space, else the bottom left of the main display, stepped so new pins don't stack.
+fn start_frame(pin: &Pin, key: &str, monitors: &[Monitor], step: usize) -> Frame {
+    if let Some(f) = pin.frames.get(key).or_else(|| pin.frames.values().next()) {
+        return f.clone();
+    }
+    let main = monitors.iter().find(|m| m.main).or(monitors.first());
+    let (x, y, display) = main.map_or((80., 120., String::new()), |m| (m.x + 60., m.y + m.h - pin.size[1] - 140., m.id.clone()));
+    let offset = 32. * step as f64;
+    Frame { x: x + offset, y: y - offset, w: pin.size[0], h: pin.size[1], display }
+}
+
+fn on_window_event(label: String, event: &tauri::WindowEvent) {
+    match event {
+        tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+            PENDING.lock().unwrap().insert(label.clone(), Instant::now());
+            std::thread::spawn(move || {
+                std::thread::sleep(SAVE_AFTER);
+                let due = PENDING.lock().unwrap().get(&label).is_some_and(|t| t.elapsed() >= SAVE_AFTER);
+                if due {
+                    PENDING.lock().unwrap().remove(&label);
+                    save_frame(&label);
+                }
+            });
+        }
+        tauri::WindowEvent::Destroyed => {
+            OPEN.lock().unwrap().remove(&label);
+        }
+        _ => {}
+    }
+}
+fn save_frame(label: &str) {
+    let Some(app) = crate::APP.get() else { return };
+    let (Some(win), Some(open)) = (app.get_webview_window(label), OPEN.lock().unwrap().get(label).cloned()) else { return };
+    if !win.is_visible().unwrap_or(false) {
+        return;
+    }
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let (Ok(p), Ok(s)) = (win.outer_position(), win.outer_size()) else { return };
+    let (p, s) = (p.to_logical::<f64>(scale), s.to_logical::<f64>(scale));
+    let display = display_at(&monitors(), p.x + s.width / 2., p.y + s.height / 2.);
+    let frame = Frame { x: p.x.round(), y: p.y.round(), w: s.width.round(), h: s.height.round(), display };
+    let _ = update(|store| Ok(store.set_frame(&open.pin, &open.space, frame)));
+}
+
+fn open_window(app: &tauri::AppHandle, label: &str, open: &Open, frame: &Frame, show: bool) -> Result<(), String> {
+    let win = WebviewWindowBuilder::new(app, label, WebviewUrl::App(open.url.clone().into()))
+        .on_web_resource_request(crate::widget_host::serve)
+        .title("Dashledge")
+        .decorations(false)
+        .resizable(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .focused(false)
+        .background_color(tauri::window::Color(0, 0, 0, 255))
+        .inner_size(frame.w, frame.h)
+        .position(frame.x, frame.y)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let name = label.to_string();
+    win.on_window_event(move |event| on_window_event(name.clone(), event));
+    crate::spaces::place_window(&win, open.every, open.layer == Layer::Above)?;
+    if show {
+        win.show().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Brings the windows in line with the pins, the Space in front and the displays.
+pub fn sync() {
+    let Some(app) = crate::APP.get().cloned() else { return };
+    // Window work happens on the main thread, one sync at a time.
+    let _ = app.clone().run_on_main_thread(move || sync_now(&app));
+}
+fn sync_now(app: &tauri::AppHandle) {
+    let spaces = crate::spaces::read();
+    if let Some(s) = &spaces {
+        forget_deleted(s);
+    }
+    let active = spaces.as_ref().and_then(|s| s.active.clone());
+    let pins = pins();
+    let monitors = monitors();
+    // Decide under the lock, act after it: closing a window reports Destroyed, which
+    // takes the same lock.
+    let (stale, want) = {
+        let open = OPEN.lock().unwrap();
+        let want = wanted(&pins, active.as_deref(), &open);
+        let stale: Vec<String> = open.iter().filter(|(l, o)| want.get(*l) != Some(o)).map(|(l, _)| l.clone()).collect();
+        (stale, want)
+    };
+    // Close what no longer belongs, or was made differently (layer, Every Space, page).
+    for label in &stale {
+        OPEN.lock().unwrap().remove(label);
+        if let Some(win) = app.get_webview_window(label) {
+            let _ = win.destroy();
+        }
+    }
+    let hidden = HIDDEN.load(Ordering::Relaxed);
+    for (step, (label, o)) in want.into_iter().enumerate() {
+        let Some(pin) = pins.iter().find(|p| p.id == o.pin) else { continue };
+        let frame = start_frame(pin, pin.frame_key(&o.space), &monitors, step);
+        let connected = frame.display.is_empty() || monitors.iter().any(|m| m.id == frame.display);
+        let show = connected && !hidden;
+        match app.get_webview_window(&label) {
+            Some(win) => {
+                let _ = if show { win.show() } else { win.hide() };
+            }
+            // A window for a Space is only made while that Space is in front.
+            None if o.every || active.as_deref() == Some(o.space.as_str()) => {
+                OPEN.lock().unwrap().insert(label.clone(), o.clone());
+                if let Err(e) = open_window(app, &label, &o, &frame, show) {
+                    OPEN.lock().unwrap().remove(&label);
+                    crate::log(&format!("desktop pins: could not open a window: {e}"));
+                }
+            }
+            None => {}
+        }
+    }
+}
+
+fn forget_deleted(spaces: &crate::spaces::Spaces) {
+    let mut seen = SEEN.lock().unwrap();
+    for s in &spaces.spaces {
+        seen.insert(s.key.clone(), s.display.clone());
+    }
+    let displays: HashSet<&str> = spaces.spaces.iter().map(|s| s.display.as_str()).collect();
+    let now: HashSet<&str> = spaces.spaces.iter().map(|s| s.key.as_str()).collect();
+    let gone: Vec<String> = seen.iter().filter(|(k, d)| displays.contains(d.as_str()) && !now.contains(k.as_str())).map(|(k, _)| k.clone()).collect();
+    if gone.is_empty() {
+        return;
+    }
+    for k in &gone {
+        seen.remove(k);
+    }
+    let alive: Vec<String> = seen.keys().cloned().collect();
+    let _ = update(|store| Ok(store.forget_spaces(&alive)));
+}
+
+/// Starts the windows at launch and keeps them in line with Spaces and displays.
+pub fn start() {
+    crate::spaces::watch(sync);
+    sync();
+    std::thread::spawn(|| {
+        let mut last = String::new();
+        loop {
+            std::thread::sleep(Duration::from_secs(3));
+            let now: String = monitors().iter().map(|m| format!("{}@{},{};", m.id, m.x, m.y)).collect();
+            if now != last {
+                last = now;
+                sync();
+            }
+        }
+    });
+}
+/// Menu bar: show or hide every desktop window for this run.
+pub fn set_hidden(hidden: bool) {
+    HIDDEN.store(hidden, Ordering::Relaxed);
+    sync();
+}
+pub fn hidden() -> bool {
+    HIDDEN.load(Ordering::Relaxed)
 }
 
 #[cfg(test)]
@@ -444,5 +701,60 @@ mod tests {
         assert_eq!(pin_of("desktop-00000000000000ab-3"), Some("00000000000000ab"));
         assert_eq!(pin_of("desktop-nothex-3"), None);
         assert_eq!(pin_of("settings"), None);
+    }
+    fn pin(id: &str, spaces: OnSpaces) -> Pin {
+        Pin { id: id.into(), page: "p".into(), slot: None, spaces, layer: Layer::Behind, size: [480., 270.], frames: BTreeMap::new(), orphaned: false }
+    }
+
+    #[test]
+    fn opens_windows_only_for_the_space_in_front() {
+        let pins = vec![pin("00000000000000a1", OnSpaces::Only(vec![A.into(), B.into()])), pin("00000000000000a2", OnSpaces::Every)];
+        let none = HashMap::new();
+        let on_a = wanted(&pins, Some(A), &none);
+        assert!(on_a.contains_key(&label("00000000000000a1", A)));
+        assert!(!on_a.contains_key(&label("00000000000000a1", B)));
+        assert!(on_a.contains_key(&label("00000000000000a2", EVERY)));
+        // A full-screen app in front: only Every Space pins.
+        assert_eq!(wanted(&pins, None, &none).len(), 1);
+        // Switching to B keeps A's window (it lives on A) and adds B's.
+        let on_b = wanted(&pins, Some(B), &on_a);
+        assert!(on_b.contains_key(&label("00000000000000a1", A)) && on_b.contains_key(&label("00000000000000a1", B)));
+    }
+
+    #[test]
+    fn unpinning_a_space_drops_its_window() {
+        let before = vec![pin("00000000000000a1", OnSpaces::Only(vec![A.into(), B.into()]))];
+        let open = wanted(&before, Some(A), &HashMap::new());
+        let after = vec![pin("00000000000000a1", OnSpaces::Only(vec![B.into()]))];
+        assert!(wanted(&after, Some(A), &open).is_empty());
+    }
+
+    #[test]
+    fn a_layer_change_remakes_the_window() {
+        let mut p = pin("00000000000000a1", OnSpaces::Every);
+        let open = wanted(&[p.clone()], None, &HashMap::new());
+        p.layer = Layer::Above;
+        assert_ne!(wanted(&[p], None, &open), open);
+    }
+
+    #[test]
+    fn new_windows_start_from_a_saved_frame_or_the_main_display() {
+        let monitors = vec![Monitor { id: "M".into(), x: 0., y: 0., w: 2560., h: 1440., main: true }];
+        let mut p = pin("00000000000000a1", OnSpaces::Only(vec![A.into(), B.into()]));
+        let f = start_frame(&p, A, &monitors, 0);
+        assert_eq!((f.x, f.y, f.w, f.display.as_str()), (60., 1440. - 270. - 140., 480., "M"));
+        p.frames.insert(B.into(), frame(700.));
+        assert_eq!(start_frame(&p, A, &monitors, 0).x, 700.);
+        assert_eq!(display_at(&monitors, 10., 10.), "M");
+        assert_eq!(display_at(&monitors, -10., 10.), "");
+    }
+
+    #[test]
+    fn labels_are_stable_and_name_their_pin() {
+        let l = label("00000000000000ab", A);
+        assert_eq!(l, label("00000000000000ab", A));
+        assert_ne!(l, label("00000000000000ab", B));
+        assert_eq!(pin_of(&l), Some("00000000000000ab"));
+        assert!(url(&Pin { slot: Some("s1".into()), ..pin("00000000000000ab", OnSpaces::Every) }).ends_with("page=p&slot=s1"));
     }
 }

@@ -60,7 +60,7 @@ use tauri::{
 /// The Edge is 2560x720 (32:9). Any display at least this wide-to-tall counts.
 pub const EDGE_MIN_ASPECT: f64 = 3.0;
 
-static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+pub(crate) static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 
 fn log_path() -> PathBuf {
     dirs::home_dir()
@@ -378,6 +378,7 @@ pub fn run() {
             let _ = APP.set(app.handle().clone());
             general::init(app.handle())?;
             desktop_pins::init(app.handle());
+            desktop_pins::start();
             package_store::init(app.handle())?;
             voice::init(app.handle())?;
             marketplace::start_checks(app.handle().clone());
