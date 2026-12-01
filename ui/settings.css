@@ -3,8 +3,13 @@
 .settings {
   --bg:#0e100f; --panel:#151716; --panel2:#202321; --border:#2f322f; --line:#404340; --fg:#f1efe8; --sub:#a9aca4; --dim:#7d817a;
   --lime:#ece6d6; --ink:#191a18; --ink-sub:#5d5c55; --ok:#b7e08f; --data:#f08a4b;
+  /* Type and spacing scale (docs/settings-design.md). Use these, not new literal sizes. */
+  --text-title:26px; --text-heading:18px; --text-body:16px; --text-secondary:15px; --text-caption:14px; --text-meta:13px; --text-micro:12px;
+  --leading-heading:1.3; --leading-body:1.45;
+  --space-xs:4px; --space-s:8px; --space-m:12px; --space-l:16px; --space-xl:24px;
+  --panel-pad:20px; --chip-h:26px;
   display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);
-  font:16px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
+  font:16px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
   background:var(--bg); color:var(--fg);
 }
 .wordmark {display:flex;align-items:center;gap:10px;font-size:19px;letter-spacing:-.035em;white-space:nowrap}
@@ -54,17 +59,19 @@
 @media(max-width:860px){.topbar{grid-template-columns:auto minmax(0,1fr);}.topbar .wordmark strong{display:none}.topbar-end{grid-column:1/-1;justify-content:flex-start}}
 .settings main {padding:clamp(18px,2.2vw,34px);scrollbar-gutter:stable}
 .admin-heading {display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 16px}
-.settings .admin-heading h1 {font-size:clamp(24px,2.4vw,34px);line-height:1.1;letter-spacing:-.045em;margin:0}
-.settings .row {margin:0;gap:7px}.settings .page-strip {align-items:center;flex-wrap:nowrap;gap:6px;padding:0 0 14px;border:0}
+.settings .admin-heading h1 {font-size:var(--text-title);line-height:1.15;letter-spacing:-.045em;margin:0}
+.settings .row {margin:0;gap:var(--space-s)}.settings .page-strip {align-items:center;flex-wrap:nowrap;gap:6px;padding:0 0 14px;border:0}
 .settings .page-strip>.primary {min-height:36px;margin-left:auto}
 /* The page card and the panels under it keep apart, like every other stack of panels. */
 .settings .editor-stage {margin-bottom:14px}
 .layout-work {display:grid;grid-template-columns:minmax(0,1fr) clamp(205px,23vw,280px);gap:14px;align-items:start}
 .layout-stage {min-width:0;display:grid;gap:12px}
-.settings .panel {margin:0;padding:16px;border:1px solid var(--border);border-radius:12px;background:var(--panel)}
-.settings .panel h2 {font-size:15px;letter-spacing:-.018em;margin:0 0 11px;line-height:1.27;font-weight:630}
+.settings .panel {margin:0;padding:var(--panel-pad);border:1px solid var(--border);border-radius:12px;background:var(--panel)}
+.settings .panel h2 {font-size:var(--text-heading);letter-spacing:-.02em;margin:0 0 var(--space-m);line-height:var(--leading-heading);font-weight:630}
+/* Secondary text: paragraphs at 15px, captions (small) at 14px, both on a 1.45 line. */
+.settings p.sub {font-size:var(--text-secondary);line-height:var(--leading-body)}.settings small {font-size:var(--text-caption);line-height:var(--leading-body)}
 .settings .layout-tools {margin:0 0 13px;align-items:center}
-.settings .layout-tools h2 {font-size:19px;letter-spacing:-.035em;margin:0;min-width:0;overflow-wrap:anywhere}
+.settings .layout-tools h2 {font-size:var(--text-heading);letter-spacing:-.035em;margin:0;min-width:0;overflow-wrap:anywhere}
 .settings .layout-tools .row {gap:5px}
 .settings .layout-tools button,.settings .layout-tools summary {font-size:12px}
 .settings .page-options,.service-menu {position:relative}
@@ -104,10 +111,10 @@
 .kind-icon[data-kind=cpu],.kind-icon[data-kind=unraid],.kind-icon[data-kind=ember] {color:#f2b78d;background:#3c322d}
 .kind-icon[data-kind=network],.kind-icon[data-kind=interfaces],.kind-icon[data-kind=proxmox] {color:#a3d7e0;background:#28383d}
 .kind-icon[data-kind=memory],.kind-icon[data-kind=omlx] {color:#c8bae7;background:#37333e}
-.settings .service-panel {padding:18px}.service-row {display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;min-height:67px;border-top:1px solid #393835}
+.settings .service-panel {padding:var(--panel-pad)}.service-row {display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;min-height:67px;border-top:1px solid #393835}
 .service-panel>p {margin-bottom:14px}.service-row>.kind-icon {width:36px;height:36px}
-.service-identity {min-width:0;display:grid;gap:2px;padding:9px 0}
-.endpoint,.studio-card code {color:var(--sub);font:11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.service-identity {min-width:0;display:grid;gap:var(--space-xs);padding:var(--space-m) 0}
+.endpoint,.studio-card code {color:var(--sub);font:var(--text-meta)/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
 .service-health {color:var(--sub)}.service-health.bad {color:#ff9f8f}.service-health:empty {display:none}
 .service-actions {display:flex;align-items:center;gap:6px}.service-actions button {white-space:nowrap}
 .settings .service-identity .service-name {justify-self:start;min-height:0;padding:0;border:0;background:none;color:var(--fg);font-weight:650;text-align:left}
@@ -126,19 +133,19 @@
 .settings .studio-group {border:0;padding:0;margin:24px 0}
 .settings .studio-heading {margin:0 0 10px;color:#d0cfcc;font-size:14px;font-weight:600}
 .studio-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,235px),1fr));gap:12px}
-.settings .studio-card {display:flex;flex-direction:column;gap:10px;padding:17px}
+.settings .studio-card {display:flex;flex-direction:column;gap:10px;padding:var(--panel-pad)}
 .card-title {display:flex;align-items:center;gap:11px}.card-title h3 {margin:0;font-size:16px;letter-spacing:-.023em}
 .card-title .kind-icon,.admin-heading>.kind-icon {width:40px;height:40px;border-radius:10px}
-.card-description,.detail-description {color:#c5c4c1;font-size:13px;line-height:1.48}
+.card-description,.detail-description {color:#c5c4c1;font-size:var(--text-secondary);line-height:var(--leading-body)}
 .card-meta {margin-top:auto;color:#a3a29f;font-variant-numeric:tabular-nums}
 .settings .studio-card>.row {padding-top:9px;border-top:1px solid var(--border);justify-content:space-between}
 /* Marketplace */
 .market-icon {width:40px;height:40px;flex:none;border-radius:10px;object-fit:contain;background:#2c2b28}.market-icon.large {width:64px;height:64px;border-radius:14px}.market-icon.missing {visibility:hidden}
 .settings .market-open {min-height:44px;padding:0;border:0;background:none;color:var(--fg);font:inherit;text-align:left;display:inline-flex;align-items:center;cursor:pointer}.settings .market-open:hover {background:none;text-decoration:underline}.settings .market-open:focus-visible {outline:2px solid var(--lime);outline-offset:2px;border-radius:4px}
-.market-card .market-status {margin:0;font-size:13px;line-height:1.4}
+.market-card .market-status {margin:0;font-size:var(--text-caption);line-height:var(--leading-body)}
 .market-search {width:min(100%,420px);min-height:44px;margin:4px 0 14px;padding:0 12px}
 .market-auto {display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--sub)}.market-auto input {width:20px;height:20px;accent-color:var(--lime)}
-.market-badge {display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--line);color:var(--sub);font-size:14px;white-space:nowrap}
+.market-badge {display:inline-flex;align-items:center;min-height:var(--chip-h);padding:0 10px;border-radius:999px;border:1px solid var(--line);color:var(--sub);font-size:var(--text-meta);white-space:nowrap}
 /* Who made it is not a status: a neutral badge with a check, apart from the colored states. */
 .market-badge.first-party {border-color:#53524f;background:transparent;color:var(--fg);font-weight:600;gap:4px}
 .market-badge.first-party::before {content:"✓";color:var(--ok);font-weight:700}
@@ -152,8 +159,29 @@
 .market-steps {display:grid;gap:8px;padding-left:1.3em;line-height:1.45}.market-listing {max-height:220px;overflow:auto;padding:10px;border:1px solid var(--border);border-radius:8px;color:var(--sub);font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .settings .back-link,.settings .placement-link {background:transparent;border:0;color:#d9d3c3}
 .settings .back-link {padding-left:0;margin-bottom:10px}
-.detail-description {margin-bottom:16px}.admin-heading:has(>.kind-icon) {justify-content:flex-start;margin-bottom:7px}
-.settings .service-panel>.row:first-child {justify-content:space-between;margin-bottom:12px}.service-panel>.row>h2 {margin:0}
+.detail-description {margin-bottom:var(--space-l)}.admin-heading:has(>.kind-icon) {justify-content:flex-start;margin-bottom:var(--space-s)}
+.settings .service-panel>.row:first-child {justify-content:space-between;margin-bottom:16px}.service-panel>.row>h2 {margin:0}
+.service-panel>.row:first-child>.row {margin:0}
+/* A widget page's connections: one compact line each, Test's result on a line under it. */
+.connection-line {min-height:62px;gap:14px}.connection-line .service-actions {gap:8px}.connection-line>.kind-icon {width:28px;height:28px}
+/* Name, tags and address sit in columns, so addresses line up from row to row. */
+.connection-line .service-identity {display:grid;grid-template-columns:minmax(0,15em) 11em minmax(0,1fr);align-items:center;column-gap:14px;row-gap:6px;padding:12px 0}
+.service-tags {display:flex;gap:6px;min-width:0}
+.service-label {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.service-label.auto {font-weight:600;color:#d9d3c3}
+.service-type,.service-default {flex:none;display:inline-flex;align-items:center;height:var(--chip-h);padding:0 10px;border:1px solid var(--border);border-radius:999px;color:var(--sub);font-size:var(--text-meta);line-height:1;white-space:nowrap}
+.service-default {border-color:#5b6b47;color:var(--lime)}
+.connection-line .endpoint {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal}
+.connection-line .service-identity>small {grid-column:1/-1}
+@media(max-width:920px){.connection-line .service-identity {display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;row-gap:6px}.connection-line .endpoint {flex-basis:100%}}
+.connection-line>.service-health {grid-column:2/-1;margin:-4px 0 12px;overflow-wrap:anywhere}
+/* An unpacked package's author tools, under its badges at the top of its page. */
+.author-bar {display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-m) 20px;margin:0 0 var(--space-l);padding:var(--space-l) var(--space-l) var(--space-l) 18px;border:1px dashed #4a473f;border-radius:11px;background:#1f1e1b}
+.author-folder {flex:1 1 18em;min-width:0;display:grid;gap:3px}.author-folder small {font-size:var(--text-caption)}
+.author-folder code {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg);font-size:var(--text-meta);line-height:1.5}
+.settings .author-bar>.row {margin:0;gap:10px}
+/* A widget page's defaults: room between the intro, each setting and Save. */
+.settings .defaults-panel>p.sub {max-width:none;margin-bottom:var(--space-l)}.defaults-panel .package-settings-form {gap:20px}
+.defaults-panel .package-settings-form .field,.defaults-panel .package-settings-group {gap:8px}.settings .defaults-panel>.row {margin:20px 0 0}
 .connection-tools,.restore-widgets {padding-top:10px}
 .restore-widgets summary {cursor:pointer;color:var(--sub)}
 .settings .connection-tools-toggle {display:inline-flex;align-items:center}
@@ -167,13 +195,15 @@
 .device-screen i {flex:1;border-radius:2px;background:#3e3d3a}.device-screen i:first-child {background:#ece6d6}
 .settings .device-row {justify-content:space-between;border-top:1px solid var(--border);padding:12px 0}.device-panel>p {margin:0 0 15px}
 .settings .preview-panel {background:#13120f;padding:9px}.settings .preview {display:block;background:#171613;border:0;border-radius:5px}
-.admin-dialog {width:min(440px,90vw);max-height:90vh;border-radius:13px;padding:22px;background:#262522;box-shadow:0 25px 60px #0007}
-.settings .admin-dialog h2 {margin:0 0 6px;font-size:20px}.settings .fields {margin:0;gap:12px}.settings .form-actions {justify-content:flex-end;margin-top:8px}
+.admin-dialog {width:min(440px,90vw);max-height:90vh;border-radius:13px;padding:var(--space-xl);background:#262522;box-shadow:0 25px 60px #0007}
+.settings .admin-dialog h2 {margin:0 0 var(--space-s);font-size:20px;line-height:var(--leading-heading)}.settings .fields {margin:0;gap:var(--space-l)}.settings .form-actions {justify-content:flex-end;margin-top:var(--space-s)}
+/* A label sits 8px above its control everywhere in Settings. */
+.settings .field {gap:var(--space-s)}
 /* Wider for connection forms with extra fields; Save and Cancel stay in view while the form scrolls. */
 .admin-dialog.wide-dialog {width:min(680px,92vw)}
 .settings .admin-dialog .fields > * {min-width:0}
-.settings .admin-dialog .form-actions {position:sticky;bottom:-22px;z-index:1;margin:8px -22px -22px;padding:12px 22px 22px;background:#262522;border-top:1px solid #ffffff14}
-.settings .field span {font-size:14px;font-weight:580;color:#c8c7c4}.settings input {border-radius:6px;background:#1c1b18}
+.settings .admin-dialog .form-actions {position:sticky;bottom:calc(-1 * var(--space-xl));z-index:1;margin:var(--space-s) calc(-1 * var(--space-xl)) calc(-1 * var(--space-xl));padding:var(--space-l) var(--space-xl) var(--space-xl);background:#262522;border-top:1px solid #ffffff14}
+.settings .field span {font-size:var(--text-caption);font-weight:580;color:#c8c7c4}.settings input {border-radius:6px;background:#1c1b18}
 /* Selects (base in ui/workbench.css): a warm dark field with a soft chevron; on the cream cards an ink one. */
 .settings {--select-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%23a9aca4' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
 .settings select:not([multiple]) {border-color:var(--line);background-color:#1c1b18;color:var(--fg);font-weight:500}
@@ -181,7 +211,7 @@
 .settings .placement-panel,.settings .desk-state {--select-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' fill='none' stroke='%235d5c55' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
 .form-error {color:#f2b28d;overflow-wrap:anywhere}.form-error:empty {display:none}
 .settings #notice {z-index:5;border:1px solid #4a4d49;box-shadow:0 5px 16px #0003}
-@media(max-width:920px){.settings main{padding:18px}.layout-work{grid-template-columns:minmax(0,1fr) 196px;gap:9px}.settings .panel{padding:12px}.layout-tools .page-options summary{padding:5px}.service-type{display:none}.service-row{grid-template-columns:auto minmax(0,1fr) auto}}
+@media(max-width:920px){.settings main{padding:18px}.layout-work{grid-template-columns:minmax(0,1fr) 196px;gap:9px}.settings .panel{padding:var(--space-l)}.layout-tools .page-options summary{padding:5px}.service-row{grid-template-columns:auto minmax(0,1fr) auto}}
 @media(max-width:735px){.layout-work{grid-template-columns:minmax(0,1fr)}.settings .library{contain:none;height:clamp(220px,45vh,340px)}.settings .admin-heading{flex-wrap:wrap}.settings main{padding:12px}.preset-grid{gap:2px}}
 
 .preview-screen {position:relative;width:100%;overflow:hidden}.preview-screen .preview {position:absolute;inset:0;transform-origin:top left;border-radius:0}
@@ -195,7 +225,7 @@
 .setting-row input[type=number]{width:84px;padding:5px}.setting-row select{max-width:55%}
 .segments{display:flex}.segments button{border-radius:0}.settings .segments button.selected{background:#2b2a25;border-color:#8d887a;color:#ece6d6;font-weight:600}.segments button:first-child{border-radius:7px 0 0 7px}.segments button:last-child{border-radius:0 7px 7px 0}
 .settings .canvas.portrait{aspect-ratio:9/32;width:min(100%,135px);margin-inline:auto}
-.settings #editor>.panel+.panel{margin-top:12px}
+.settings #editor>.panel+.panel{margin-top:var(--space-l)}
 
 .about-panel p { max-width:64ch; }
 .about-panel a { color:inherit; text-underline-offset:.2em; }
@@ -223,12 +253,12 @@
 /* Per-placement colors editor */
 
 /* Pages & layouts: the selected placement's panel (ui/editor.js placementPanel). */
-.settings .placement-panel {display:grid;gap:14px}
+.settings .placement-panel {display:grid;gap:var(--space-l)}
 .placement-head {display:flex;align-items:center;gap:11px}
 .placement-head .kind-icon {width:38px;height:38px;flex:none}
 .placement-name {display:grid;gap:2px;min-width:0;flex:1}
 .placement-name strong {font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.placement-group {display:grid;gap:9px;padding-top:13px;border-top:1px solid var(--border);justify-items:start}
+.placement-group {display:grid;gap:var(--space-m);padding-top:var(--space-l);border-top:1px solid var(--border);justify-items:start}
 .placement-group>* {max-width:100%}
 .placement-group h3 {margin:0;font-size:11.5px;letter-spacing:.07em;text-transform:uppercase;color:#a1a09d;font-weight:650}
 .placement-group .field {width:100%}
@@ -250,15 +280,15 @@
 .settings .swatches.highlight .custom:not(.checked) {background:conic-gradient(#ff7a6b,#ffc566,#ece6d6,#4fd1c5,#7cc4ff,#a99cff,#ff8fb1,#ff7a6b)}
 .swatches.highlight .custom span {font-size:20px;font-weight:600;color:#151411;pointer-events:none}
 .swatches .custom input {position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;padding:0;border:0}
-.settings .swatches.text .swatch-choice {display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:11px;background:#141817;border:1px solid #373633;color:#b6b5b2;font-size:13px}
+.settings .swatches.text .swatch-choice {display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:11px;background:#141817;border:1px solid #373633;color:#b6b5b2;font-size:var(--text-caption)}
 .settings .swatches.text .swatch-choice:hover {background:#201f1c;border-color:#5d605b}
 .settings .swatches.text .swatch-choice:is([aria-checked=true],.checked) {border-color:var(--lime);background:#24231f;color:var(--fg)}
 .swatches.text .aa {color:var(--swatch);font-size:18px;font-weight:650}
 .swatches.text .custom:not(.checked) span {color:#b6b5b2}
-.placement-draft {display:grid;gap:14px}
+.placement-draft {display:grid;gap:var(--space-l)}
 .placement-draft .package-settings-form {width:100%}
 .placement-bar {position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:2px -16px -16px;padding:12px 16px;border-top:1px solid var(--border);border-radius:0 0 12px 12px;background:var(--panel)}
-.placement-bar .bar-note {flex:1;min-width:12em;color:var(--sub);font-size:13px}
+.placement-bar .bar-note {flex:1;min-width:12em;color:var(--sub);font-size:var(--text-caption)}
 .placement-bar.dirty {background:#24231f;border-top-color:#6b675c}
 .placement-bar.dirty .bar-note {color:var(--lime);font-weight:560}
 @media(max-width:920px){.placement-bar{margin:2px -12px -12px;padding:10px 12px}}
@@ -311,7 +341,7 @@
 .guide-steps {margin:0;padding-left:1.4em;display:grid;gap:5px}
 .guide-link {justify-self:start;display:inline-flex;align-items:center;gap:8px;min-height:44px}
 .guide-link small {color:var(--sub)}
-.field-hint {font-size:12px;line-height:1.4}
+.field-hint {font-size:var(--text-caption);line-height:var(--leading-body)}
 .connection-more summary {cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--sub)}
 .connection-more[open] {display:grid;gap:10px}
 /* Widget state on Studio cards and in the Pages & layouts library (widget-state.js). */
@@ -321,7 +351,7 @@
 .settings .market-change {min-height:0;padding:0 2px;border:0;background:none;color:var(--lime);text-decoration:underline;text-underline-offset:3px}
 .card-badges .card-meta {margin:0}
 .studio-needs .studio-heading {font-size:15px;margin:0 0 10px}
-.library-state {margin-left:auto;font-size:11px;white-space:nowrap}.library-state.warning {color:#f0c46a}.library-state.danger {color:#ff8f84}
+.library-state {margin-left:auto;font-size:var(--text-micro);white-space:nowrap}.library-state.warning {color:#f0c46a}.library-state.danger {color:#ff8f84}
 .library-state + .admin-icon {margin-left:6px !important}
 /* Setting a widget up after install: Review access, Connect, Place. */
 .setup-steps {display:flex;flex-wrap:wrap;gap:6px;margin:0 0 4px;padding:0;list-style:none;counter-reset:step}
@@ -337,12 +367,12 @@
 .page-picker-toggle .page-name {font-size:14px;font-weight:600}
 .page-picker-toggle>.admin-icon {width:16px;height:16px;flex:none;color:var(--sub);transition:transform .12s}
 .page-picker.open .page-picker-toggle>.admin-icon {transform:rotate(180deg)}
-.page-number {flex:none;min-width:26px;height:26px;padding:0 5px;display:grid;place-items:center;border-radius:6px;background:#ffffff12;color:var(--sub);font-size:11.5px;font-weight:650;font-variant-numeric:tabular-nums}
+.page-number {flex:none;min-width:26px;height:26px;padding:0 5px;display:grid;place-items:center;border-radius:6px;background:#ffffff12;color:var(--sub);font-size:var(--text-micro);font-weight:650;font-variant-numeric:tabular-nums}
 .page-picker-toggle .page-number,.page-option.selected .page-number {background:var(--lime);color:#151411}
 .page-name {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
 .page-widgets {display:flex;align-items:center;gap:3px;flex:none;margin-left:auto}
 .page-widgets .kind-icon {width:22px;height:22px;border-radius:5px}.page-widgets .kind-icon .admin-icon {width:14px;height:14px}
-.page-more {font-size:11px;color:var(--sub);padding-left:2px;font-variant-numeric:tabular-nums}
+.page-more {font-size:var(--text-micro);color:var(--sub);padding-left:2px;font-variant-numeric:tabular-nums}
 .settings .page-step {min-width:36px;min-height:40px;padding:0;font-size:18px;color:var(--sub)}
 .page-count {color:var(--sub);font-size:12px;white-space:nowrap;padding:0 4px;font-variant-numeric:tabular-nums}
 .settings .page-strip>.primary {min-height:40px;margin-left:auto;flex:none}
@@ -353,14 +383,17 @@
 .settings .page-option:hover,.settings .page-option:focus-visible {background:#393835}
 .settings .page-option.selected {background:#2b2a25;color:#f1efe8}
 .settings .page-option.drop-before {box-shadow:inset 0 3px 0 var(--lime)}.settings .page-option.drop-after {box-shadow:inset 0 -3px 0 var(--lime)}
-.page-menu-hint,.page-empty {margin:2px 4px;font-size:11px}
+.page-menu-hint,.page-empty {margin:2px 4px;font-size:var(--text-micro)}
 /* Which placements an editor changes: this one, every one, or every new one. */
-.scope-tag {display:inline-flex;align-items:center;margin-left:8px;padding:3px 6px;border:1px solid var(--border);border-radius:4px;font:600 13px/1.2 -apple-system,BlinkMacSystemFont,sans-serif;color:var(--sub);vertical-align:middle}
+.scope-tag {display:inline-flex;align-items:center;height:var(--chip-h);margin-left:8px;padding:0 8px;border:1px solid var(--border);border-radius:6px;font:600 var(--text-meta)/1 -apple-system,BlinkMacSystemFont,sans-serif;color:var(--sub);vertical-align:middle}
 .scope-tag.here {margin-left:0;color:var(--lime);border-color:#6b675c}
 .settings-scope {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}
 /* The widget page: facts under the title, and what the widget needs now. */
-.widget-facts {margin:-8px 0 12px}
-.widget-needs {display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:11px 14px;border:1px solid var(--border);border-radius:11px;background:#252421}
+.widget-facts {margin:0 0 var(--space-l);gap:var(--space-s)}
+/* What it can do: the list starts under its heading like any panel's content. */
+#editor>.panel>.package-permissions {margin:0;padding-left:1.2em;line-height:1.55}
+
+.widget-needs {display:flex;align-items:center;gap:12px;margin:0 0 var(--space-l);padding:var(--space-m) var(--space-l);border:1px solid var(--border);border-radius:11px;background:#252421}
 .widget-needs p {flex:1;margin:0}
 .widget-needs.warning {border-color:#5a4f2c;background:#2a2716}.widget-needs.danger {border-color:#5a3532;background:#2b1c1b}.widget-needs.accent {border-color:#4a473f}
 
@@ -386,19 +419,21 @@
 .preset-move select {width:100%}
 .settings .preset-dialog h3 {margin:6px 0 0;font-size:13px;color:var(--sub);font-weight:600}
 /* Overview: three status cards, then what needs you. */
-.overview-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin:0 0 16px}
-.settings .overview-card {display:grid;justify-items:start;align-content:start;gap:6px;min-height:124px;padding:16px 18px;text-align:left;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:var(--fg)}
+.overview-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:var(--space-l);margin:0 0 var(--space-l)}
+/* Overview's Connections panel: its status lines, then room before Open Connections. */
+.reach-lines {display:grid;gap:var(--space-xs);margin:0 0 var(--space-m)}
+.settings .overview-card {display:grid;justify-items:start;align-content:start;gap:6px;min-height:124px;padding:var(--panel-pad);text-align:left;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:var(--fg)}
 .settings .overview-card:hover {border-color:#53524f}
 .overview-key {font-size:15px;font-weight:600;color:var(--sub)}
-.overview-value {font-size:17px;line-height:1.25}
+.overview-value {font-size:var(--text-heading);line-height:var(--leading-heading)}
 .overview-card .market-badge {margin-top:4px}
-.settings .needs-panel {margin:0 0 16px}
+.settings .needs-panel {margin:0 0 var(--space-l)}
 .needs-panel h2 {display:flex;align-items:center;gap:8px}
 .needs-count {display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--lime);color:var(--ink);font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
-.needs-row {display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:12px;min-height:58px;padding:8px 0;border-top:1px solid var(--border)}
+.needs-row {display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;align-items:center;gap:var(--space-m);min-height:62px;padding:var(--space-m) 0;border-top:1px solid var(--border)}
 .needs-panel h2 + .needs-row {border-top:0}
 .needs-text strong,.needs-text small {display:block}
-.needs-text small {margin-top:2px}
+.needs-text small {margin-top:var(--space-xs)}
 .needs-why {font-size:14px;color:var(--sub);white-space:nowrap}
 .needs-row button {min-height:40px;white-space:nowrap}
 @media (max-width:720px) {.needs-row {grid-template-columns:auto minmax(0,1fr)}.needs-why {display:none}.needs-row button {grid-column:2;justify-self:start}}
@@ -416,7 +451,7 @@
 .dock-layout {display:grid;gap:8px}
 .dock-about>summary {min-height:36px;display:flex;align-items:center;color:var(--sub)}
 .dock-about[open]>summary {color:var(--fg)}
-.dock-limits {margin:4px 0 0;padding-left:18px;display:grid;gap:6px;color:var(--sub);font-size:13px;line-height:1.45}
+.dock-limits {margin:4px 0 0;padding-left:18px;display:grid;gap:6px;color:var(--sub);font-size:var(--text-caption);line-height:var(--leading-body)}
 /* Pairing a Lutron bridge (lutron-leap): the status line follows each step. */
 .pairing-status {overflow-wrap:anywhere}
 .pairing-status[data-state=waiting] {color:var(--accent)}
@@ -428,7 +463,7 @@
 .bridge-choice {min-height:44px}
 .bridge-choice[aria-pressed=true] {border-color:var(--accent);color:var(--accent)}
 
-.look-field{display:grid;gap:6px}.look-picker button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 16px;min-height:64px}.look-picker svg{width:56px;height:32px;display:block}.look-picker button span{font-size:.92em}
+.look-field{display:grid;gap:var(--space-s)}.look-picker button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 16px;min-height:64px}.look-picker svg{width:56px;height:32px;display:block}.look-picker button span{font-size:.92em}
 /* The Edge tab: a pager over the Edge, which sits on a shelf of page dots (ui/editor.js layouts). */
 .settings .page-strip {gap:8px;padding:0 0 14px;flex-wrap:wrap}
 .settings .page-strip>.page-step {order:0;width:44px;min-width:44px;min-height:44px;border-radius:12px;border-color:var(--border);background:transparent;font-size:22px}
@@ -476,7 +511,7 @@
 .settings .layout-work {grid-template-columns:minmax(380px,1fr) minmax(0,1.15fr);gap:18px;margin-top:18px}
 .settings .placement-panel {
   --fg:#191a18; --sub:#5d5c55; --border:#cdc6b3; --line:#bdb6a2; --panel:#ece6d6; --panel2:#e2dbc8; --lime:#191a18;
-  background:var(--panel);color:var(--fg);border:0;border-radius:18px;padding:18px 20px;gap:12px}
+  background:var(--panel);color:var(--fg);border:0;border-radius:18px;padding:var(--panel-pad);gap:var(--space-l)}
 .settings .placement-panel .sub,.settings .placement-panel small {color:var(--sub)}
 .settings .placement-panel button {background:transparent;border-color:var(--line);color:var(--fg)}
 .settings .placement-panel button:hover {background:#e2dbc8;border-color:#8d887a;color:var(--fg)}
@@ -488,7 +523,7 @@
 .settings .placement-panel .placement-head strong {font-size:24px;letter-spacing:-.035em}
 .settings .placement-panel .placement-head small {font-size:16px}
 .settings .placement-panel .placement-head .kind-icon {width:48px;height:48px;border-radius:12px;background:var(--ink)}
-.settings .placement-group {border-top-color:var(--border);border-bottom:0;padding:12px 0 0}
+.settings .placement-group {border-top-color:var(--border);border-bottom:0;padding:var(--space-l) 0 0}
 .settings .placement-group h3 {font-size:16px;letter-spacing:-.01em;text-transform:none;color:var(--fg);font-weight:650}
 .settings .placement-panel .placement-chips-row .chip {border-color:var(--line);background:transparent;color:var(--fg)}
 .settings .placement-panel .placement-chips-row .chip[aria-checked=true] {background:var(--ink);border-color:var(--ink);color:#ece6d6}
@@ -508,9 +543,9 @@
 .settings .placement-panel .placement-bar.dirty .bar-note {color:var(--fg)}
 .settings .placement-panel .placement-bar.dirty .bar-note::before {content:"";display:inline-block;width:9px;height:9px;margin-right:9px;border-radius:50%;background:var(--data);box-shadow:0 0 0 4px #f08a4b33}
 /* The tray */
-.settings .library.tray {min-height:380px;padding:18px 20px;gap:12px;border-radius:18px;border-color:var(--border)}
+.settings .library.tray {min-height:380px;padding:var(--panel-pad);gap:12px;border-radius:18px;border-color:var(--border)}
 .tray-head {display:flex;align-items:center;gap:12px}
-.tray-head h2 {margin:0!important;font-size:20px!important;letter-spacing:-.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tray-head h2 {margin:0!important;font-size:var(--text-heading)!important;letter-spacing:-.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tray-head .search-box {flex:1;min-width:140px;border-radius:11px;background:#0a0b0a;border-color:var(--border)}
 .settings .tray-head .search-box input {line-height:40px;font-size:16px}
 .tray-chips {display:flex;flex-wrap:wrap;gap:6px}
@@ -556,13 +591,13 @@
 .studio-filters .search-box {flex:0 1 320px;min-width:200px;border-radius:11px;background:#0a0b0a;border-color:var(--border)}
 .settings .studio-filters .search-box input {line-height:40px;font-size:16px}
 .settings .studio-grid {grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:14px;margin:0}
-.settings .studio-card {border-radius:16px;padding:18px;gap:12px;border-color:var(--border)}
+.settings .studio-card {border-radius:16px;padding:var(--panel-pad);gap:12px;border-color:var(--border)}
 .settings .studio-card .card-title .kind-icon {width:48px;height:48px;border-radius:12px}
-.settings .studio-card .card-title h3 {font-size:19px}
+.settings .studio-card .card-title h3 {font-size:var(--text-heading)}
 .settings .studio-card .card-description {font-size:15px;color:#bdb9ae}
 .settings .studio-card>.row {border-top-color:var(--border)}
 /* System widgets' Look and Refresh pickers (ui/system-look.js) on the cream card. */
-.settings .placement-panel .field>span {color:var(--sub);font-size:15px}
+.settings .placement-panel .field {gap:var(--space-s)}.settings .placement-panel .field>span {color:var(--sub);font-size:var(--text-secondary)}
 .settings .placement-panel .look-picker button,.settings .placement-panel .refresh-picker button {color:var(--fg)}
 .settings .placement-panel .look-picker button span {color:inherit;font-size:15px}
 .settings .placement-panel .look-picker button.selected,.settings .placement-panel .refresh-picker button.selected {background:var(--ink);border-color:var(--ink);color:#ece6d6}
@@ -611,9 +646,9 @@
 .settings .desk-state .segments button {min-height:36px;border:0;border-radius:7px;background:transparent;color:var(--sub)}
 .settings .desk-state .segments button.selected {background:var(--ink);color:#ece6d6}
 .desk-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px;align-items:start}
-.settings .desk-card {display:flex;flex-direction:column;gap:4px;margin:0;padding:18px 20px;border-radius:18px}
+.settings .desk-card {display:flex;flex-direction:column;gap:4px;margin:0;padding:var(--panel-pad);border-radius:18px}
 .desk-card-head {display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px}
-.desk-card-head h2 {margin:0!important;font-size:19px!important}
+.desk-card-head h2 {margin:0!important;font-size:var(--text-heading)!important}
 .desk-slot:empty {display:none}
 .desk-slot>.desk-line,.desk-card>.desk-line:first-of-type {border-top:1px solid var(--border)}
 .desk-card .setting-row,.desk-line input[type=checkbox] {flex:none}
@@ -665,8 +700,8 @@
 .connections-column {display:grid;gap:16px;align-content:start;min-width:0}
 .settings .connections-grid .panel {margin:0;border-radius:18px}
 .settings .shared-accounts {display:grid;gap:10px;padding:0;border:0}
-.settings .shared-title {margin:6px 0 2px;font-size:17px;color:var(--sub);font-weight:600}
-.settings .account-card {display:flex;flex-direction:column;gap:8px;padding:18px 20px}
+.settings .shared-title {margin:6px 0 2px;font-size:var(--text-heading);color:var(--sub);font-weight:600}
+.settings .account-card {display:flex;flex-direction:column;gap:8px;padding:var(--panel-pad)}
 .settings .account-card h2 {margin:0!important}
 .settings .account-card>small {margin-top:-4px}
 /* A shared account is one row: brand, who uses it, its state, and Connect or Manage.
@@ -676,7 +711,7 @@
 .account-row::-webkit-details-marker {display:none}
 .account-row .kind-icon {width:40px;height:40px;border-radius:10px;flex:none}
 .account-text {display:grid;gap:2px;flex:1;min-width:0}
-.account-text strong {font-size:17px}
+.account-text strong {font-size:var(--text-heading)}
 .account-text small {font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .account-action {flex:none;min-width:84px;min-height:38px;display:grid;place-items:center;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);font-weight:600;font-size:15px}
 .account-card:not(.connected) .account-action {background:var(--lime);border-color:var(--lime);color:var(--ink)}
@@ -706,7 +741,7 @@
 .desk-work .desk-pins {min-width:0}
 .desk-work {align-items:start}
 .desk-tray {display:flex;min-width:0;position:sticky;top:84px;height:max(380px,calc(100vh - 266px))}.desk-tray>.tray {flex:1;min-height:0}
-.desk-work .settings .desk-pins,.desk-work .desk-pins {padding:14px}
+.desk-work .settings .desk-pins,.desk-work .desk-pins {padding:var(--panel-pad)}
 .desk-work .desk-spaces {grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
 .desk-space {padding:12px;border:1px solid var(--border);border-radius:14px;cursor:pointer;transition:border-color .12s,background-color .12s}
 .desk-space:hover {border-color:#5d605b}
@@ -731,13 +766,13 @@ body.box-moving,body.box-moving * {cursor:grabbing!important}
 .settings .desk-pin-remove:hover {border-color:#e0816a;color:#f2a08b}
 .admin-heading .desk-end {display:flex;gap:10px;align-items:center;margin-left:auto}
 .desk-pins-head {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:2px}
-.desk-pins-head h2 {margin:0!important;font-size:19px!important}
+.desk-pins-head h2 {margin:0!important;font-size:var(--text-heading)!important}
 .desk-pins-head .desk-end {display:flex;gap:8px;align-items:center}
 .desk-spaces {display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px}
 .desk-space {display:flex;flex-direction:column;gap:8px;min-width:0}
 .desk-space-name {display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0;min-height:44px}
 .desk-space-name strong {font-size:16px;font-weight:620;white-space:nowrap}
-.desk-space-name small {font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.desk-space-name small {font-size:var(--text-caption);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .desk-space-name .here {color:var(--ok);font-weight:600}
 .desk-thumb {position:relative;aspect-ratio:16/9;border-radius:10px;background:#2c2e2b;border:2px solid #3a3d3a;overflow:hidden}
 .desk-space.current .desk-thumb {border-color:var(--lime)}
@@ -748,7 +783,7 @@ body.box-moving,body.box-moving * {cursor:grabbing!important}
 .desk-pin-icon.page {background:#c9e8a7}
 .desk-pin .desk-label {display:grid;gap:2px;flex:1 1 auto;min-width:0}
 .desk-pin .desk-label strong {font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.desk-pin .desk-label small {font-size:13px;line-height:1.3}
+.desk-pin .desk-label small {font-size:var(--text-caption);line-height:var(--leading-body)}
 .desk-pin-menu {flex:none}
 .desk-pin-menu>summary {list-style:none;display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--border);border-radius:9px;font-size:20px;line-height:1;cursor:pointer}
 .desk-pin-menu>summary::-webkit-details-marker {display:none}
@@ -759,7 +794,7 @@ body.box-moving,body.box-moving * {cursor:grabbing!important}
 .pin-menu hr {border:0;border-top:1px solid #3a3d3a;margin:4px 0;width:100%}
 .desk-pins-empty {padding:14px 0;margin:0;color:var(--sub);font-size:14px;border-top:1px solid var(--border)}
 .desk-pins>.desk-tip {margin-top:12px;padding-top:12px;border-top:1px solid var(--border)}
-.desk-pins>p.sub:empty {display:none}
+.desk-pins>p.sub {margin:0 0 var(--space-m)}.desk-pins>p.sub:empty {display:none}
 .desk-map .desk-display i.pinned {position:absolute;border:1.5px solid var(--ink);border-radius:3px;background:#ece6d6cc;pointer-events:none}
 .pin-sheet {width:min(640px,92vw)}
 .pin-spaces {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -767,7 +802,7 @@ body.box-moving,body.box-moving * {cursor:grabbing!important}
 .pin-space input {width:22px;height:22px;flex:none;accent-color:var(--ok)}
 .pin-space.every {grid-column:1/-1}
 .pin-space span {display:grid;gap:2px;min-width:0}
-.pin-space small {font-size:13px;color:var(--sub)}
+.pin-space small {font-size:var(--text-caption);color:var(--sub)}
 .pin-space:has(input:disabled) {opacity:.55}
 .pin-note {font-size:14px;color:var(--sub);margin:4px 0 0}
 .pin-sheet .segments {display:inline-flex;padding:3px;border:1px solid var(--border);border-radius:10px;gap:2px}
