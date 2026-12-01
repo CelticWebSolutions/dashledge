@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {carry,systemStyles,styleOf,percent,gib,bytes,rate,text,peak,quarterScale,buckets,recordCores,heatStep,memoryParts,volumes,diskView,volumeHistory,isLive,arc,polar} from '../ui/system-data.js';
+import {settled,carry,refreshOf,refreshRates,due,systemStyles,styleOf,percent,gib,bytes,rate,text,peak,quarterScale,buckets,recordCores,heatStep,memoryParts,volumes,diskView,volumeHistory,isLive,arc,polar} from '../ui/system-data.js';
 
 const G=2**30;
 const history=(values,key,end=1_000_000,step=1000)=>values.map((v,i)=>({at:end-(values.length-1-i)*step,[key]:v}));
@@ -131,4 +131,26 @@ test('system widgets follow placement colors and never paint gradients under liv
 
 test('gaps between samples carry the last reading; nothing is invented before the first', () => {
   assert.deepEqual(carry([null,5,null,null,0,null]),[null,5,5,5,0,0]);
+});
+
+test('each placement redraws at its own rate, five seconds unless chosen', () => {
+  assert.deepEqual(refreshRates.map(([n])=>n),[1,2,5,10,30]);
+  assert.equal(refreshOf({}),5);
+  assert.equal(refreshOf({refresh:1}),1);
+  assert.equal(refreshOf({refresh:30}),30);
+  assert.equal(refreshOf({refresh:0.01}),5,'no faster than Live');
+  assert.equal(refreshOf({refresh:'30'}),5);
+  assert.equal(due(0,1000,5),true,'a new view draws at once');
+  assert.equal(due(10_000,12_000,5),false);
+  assert.equal(due(10_000,14_800,5),true,'a sample landing just early still counts');
+  assert.equal(due(10_000,10_900,1),true,'Live redraws with every sample');
+});
+
+test('a redraw shows the average over its refresh window, not the latest jitter', () => {
+  const h=[0,1,2,3,4,5,6,7,8,9].map(i=>({at:10_000+i*1000,cpu:i%2?80:20,gpu:null,rx:1000}));
+  const m={cpu:80,gpu:5,rx:1000,history:h};
+  assert.equal(settled(m,5).cpu,56,'the last five samples (80, 20, 80, 20, 80)');
+  assert.equal(settled(m,1).cpu,60,'Live still averages the last three seconds (80, 20, 80)');
+  assert.equal(settled(m,5).gpu,5,'no samples in the window keeps the current reading');
+  assert.equal(settled({cpu:3},5).cpu,3,'without history the reading is unchanged');
 });

@@ -6,7 +6,27 @@ export const systemStyles=[['family','Family'],['orbit','Orbit'],['console','Con
 export const systemKinds=['cpu','gpu','memory','disk','network'];
 export const styleOf=slot=>systemStyles.some(([id])=>id===slot?.systemStyle)?slot.systemStyle:systemStyles[0][0];
 
+// How often a placement redraws, in seconds. Samples keep arriving every second
+// either way, so history and peaks stay complete; only the redraw waits.
+export const refreshRates=[[1,'Live'],[2,'2 s'],[5,'5 s'],[10,'10 s'],[30,'30 s']];
+export const defaultRefresh=5;
+export const refreshOf=slot=>refreshRates.some(([n])=>n===slot?.refresh)?slot.refresh:defaultRefresh;
+// Is a redraw due? A little slack, since samples land about every 0.85 s.
+export const due=(lastPaint,now,seconds)=>!(lastPaint>0)||now-lastPaint>=seconds*1000-300;
+
 export const historyWindow=90000;
+// The readings a redraw shows: CPU, GPU and network averaged over the refresh window
+// (at least 3 s), so a number moves with the trend instead of every sample's jitter.
+export function settled(m,seconds){
+  const h=m?.history||[],end=h.at(-1)?.at;
+  if(!finite(end))return m;
+  const from=end-Math.max(3,seconds)*1000+500,out={...m};
+  for(const key of ['cpu','gpu','rx','tx']){
+    const vs=h.filter(s=>s.at>=from&&finite(s[key])).map(s=>s[key]);
+    if(vs.length)out[key]=vs.reduce((a,b)=>a+b,0)/vs.length;
+  }
+  return out;
+}
 export const finite=n=>typeof n==='number'&&Number.isFinite(n);
 export const clamp=(n,lo=0,hi=100)=>Math.max(lo,Math.min(hi,n));
 

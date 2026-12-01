@@ -1,7 +1,7 @@
 // The Look choice for a CPU, GPU, Memory, Disk or Network placement (Pages & layouts),
 // each option drawn as a small sample of that look.
 import {el,button} from './common.js';
-import {systemStyles} from './system-data.js';
+import {systemStyles,refreshRates} from './system-data.js';
 
 // The look of a CPU, GPU, Memory, Disk or Network placement, each choice drawn as a small sample.
 function lookSample(id){
@@ -29,4 +29,14 @@ export function lookPicker(value,choose){
     b.append(lookSample(id),el('span','',name));group.append(b);
   }
   wrap.append(el('span','','Look'),group);return wrap;
+}
+// How often the placement redraws.
+export function refreshPicker(value,choose){
+  const wrap=el('div','field look-field'),group=el('div','segments refresh-picker');
+  group.setAttribute('role','radiogroup');group.setAttribute('aria-label','Refresh');
+  for(const [n,name] of refreshRates){
+    const b=button(name,()=>choose(n),value===n?'selected':'');
+    b.setAttribute('role','radio');b.setAttribute('aria-checked',String(value===n));group.append(b);
+  }
+  wrap.append(el('span','','Refresh'),group,el('small','sub','Readings are still taken every second, so charts and peaks stay complete.'));return wrap;
 }

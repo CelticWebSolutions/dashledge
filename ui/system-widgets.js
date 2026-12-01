@@ -4,7 +4,6 @@
 // Colors come from the tile's --primary and --accent, so placement overrides reach them.
 import {el} from './common.js';
 import {icon} from './admin-icons.js';
-import {animateReading} from './metric-reading.js';
 import * as D from './system-data.js';
 
 const NS='http://www.w3.org/2000/svg';
@@ -18,16 +17,11 @@ const attr=(node,name,value)=>{value=String(value);if(node.getAttribute(name)!==
 const cls=(node,value)=>{if(node.getAttribute('class')!==value)node.setAttribute('class',value)};
 const titles={cpu:'CPU',gpu:'GPU',memory:'Memory',disk:'Disk',network:'Network'};
 
-// A number that eases toward each new sample, like the other live readings.
+// A number that changes in place. Rolling digits through every value in between read
+// as flicker on the Edge, so the reading is averaged over the refresh window instead.
 function number(tile,key,format,kind,className='sx-num'){
   const root=el('span',className),value=el('b'),unit=el('small');root.append(value,unit);
-  const motion=matchMedia('(prefers-reduced-motion: reduce)');
-  const runner=animateReading(n=>{const r=format(n);set(value,r.number);set(unit,r.unit)},
-    {now:()=>performance.now(),request:cb=>requestAnimationFrame(cb),cancel:id=>cancelAnimationFrame(id),immediate:()=>motion.matches||document.hidden});
-  tile.readings??=new Map();
-  tile.readings.get('system:'+key)?.stop();
-  tile.readings.set('system:'+key,runner);
-  return {root,update(n){runner.update(D.finite(n)?n:null,kind);root.setAttribute('aria-label',D.text(format(n)))}};
+  return {root,update(n){const r=format(D.finite(n)?n:null);set(value,r.number);set(unit,r.unit);root.setAttribute('aria-label',D.text(r))}};
 }
 const pctNum=(tile,key,c)=>number(tile,key,D.percent,'percent',c);
 const gibNum=(tile,key,c)=>number(tile,key,D.gib,'memory',c);
@@ -127,11 +121,10 @@ const family={
     const lead=el('div','sx-lead'),more=el('div','sx-detail sx-more');lead.append(h.root,seg.root);
     more.append(caption('Cores','last 90 s'),heat.root,ticks('−90 s','−45 s','now'));
     const body=el('div','sx-body');body.append(lead,more);
-    const store={};
     return {nodes:[head,body],update(m){
       setLive(status,m);big.update(m.cpu);seg.update(m.cpu);
       set(cores,(m.cores??'—')+' cores');set(top,'peak '+D.text(D.percent(D.peak(m.history,'cpu'))));
-      heat.update(D.recordCores(store,m,90));
+      heat.update(tile.cores.columns||[]);
     }};
   },
   gpu(tile){
@@ -380,11 +373,15 @@ const styles={family,orbit,console:consoleView};
 // The tile's root for this kind and the placement's chosen look, built once.
 export function systemView(kind,m,tile){
   const style=D.styleOf(tile.slot),key=kind+':'+style;
+  // Per-core history is recorded from every sample, whatever the refresh rate.
+  if(kind==='cpu')D.recordCores(tile.cores??={},m,90);
+  const now=Date.now();
   if(tile.system?.key!==key){
     const view=styles[style][kind](tile),root=el('div','sysw sx-'+style);
     root.dataset.kind=kind;root.append(...view.nodes);
-    tile.system={key,root,update:view.update};
-  }
-  tile.system.update(m||{},tile.slot);
+    tile.system={key,root,update:view.update,painted:0};
+  }else if(!D.due(tile.system.painted,now,D.refreshOf(tile.slot)))return tile.system.root;
+  tile.system.painted=now;
+  tile.system.update(D.settled(m||{},D.refreshOf(tile.slot)),tile.slot);
   return tile.system.root;
 }
