@@ -1679,18 +1679,55 @@ function desktopCard(){
     if(items.childElementCount)r.append(menu);
     return r;
   };
+  // A Desktop's preview: its display at its real shape, each pin a box carrying its widget's
+  // icon. Dragging a box (or arrow keys on it) moves the real window on that Desktop.
+  let dragging=false;
+  const kindOf=pin=>pin.slot?config.pages.find(p=>p.id===pin.page)?.slots.find(x=>x.id===pin.slot)?.kind
+    :config.pages.find(p=>p.id===pin.page)?.slots.find(x=>x.kind!=='empty')?.kind;
   const thumb=(column,monitors)=>{
     const monitor=monitors.find(m=>m.id===column.display)||monitors.find(m=>m.main)||monitors[0];
-    const t=el('div','desk-thumb'+(column.key==='every'?' every':''));t.setAttribute('aria-hidden','true');
-    if(monitor)t.style.aspectRatio=monitor.width+' / '+monitor.height;
+    const wrap=el('div','desk-thumb-wrap'),t=el('div','desk-thumb'+(column.key==='every'?' every':''));
+    if(monitor)t.style.setProperty('--ar',String(monitor.width/monitor.height));
+    wrap.append(t);
+    if(!monitor||column.key==='')return wrap;
     for(const b of thumbBoxes(column.pins,column.key,monitor)){
-      const pin=column.pins.find(p=>p.id===b.id),i=el('i',b.page?'page':'',pinName(pin,config,kindTitle).title);
-      Object.assign(i.style,{left:b.x*100+'%',top:b.y*100+'%',width:b.w*100+'%',height:b.h*100+'%'});t.append(i);
+      const pin=column.pins.find(p=>p.id===b.id),name=pinName(pin,config,kindTitle).title,kind=kindOf(pin);
+      const box=button('',()=>{},'desk-box'+(b.page?' page':''));
+      box.append(kind?tag(kind):icon('pages'));
+      box.title=name+' · drag to move it on '+(column.key==='every'?'every Space':column.label);
+      box.setAttribute('aria-label','Move '+name+' on '+(column.key==='every'?'every Space':column.label)+'. Drag, or use the arrow keys.');
+      let fx=b.x,fy=b.y;
+      const place=()=>Object.assign(box.style,{left:fx*100+'%',top:fy*100+'%',width:b.w*100+'%',height:b.h*100+'%'});
+      place();
+      const clamp=()=>{fx=Math.max(0,Math.min(1-b.w,fx));fy=Math.max(0,Math.min(1-b.h,fy))};
+      let sent=0;
+      const send=done=>{
+        const now=Date.now();if(!done&&now-sent<40)return;sent=now;
+        invoke('desktop_pin_move',{id:pin.id,space:column.key,x:monitor.x+fx*monitor.width,y:monitor.y+fy*monitor.height,done})
+          .then(()=>done&&reloadPins().then(()=>draw(true))).catch(e=>notice(String(e.message||e)));
+      };
+      box.addEventListener('pointerdown',e=>{
+        if(e.button!==0)return;e.preventDefault();e.stopPropagation();
+        const rect=t.getBoundingClientRect(),startX=e.clientX,startY=e.clientY,ox=fx,oy=fy;let moved=false;
+        dragging=true;box.setPointerCapture(e.pointerId);box.classList.add('dragging');
+        const move=ev=>{fx=ox+(ev.clientX-startX)/rect.width;fy=oy+(ev.clientY-startY)/rect.height;clamp();place();moved=true;send(false)};
+        const up=()=>{box.removeEventListener('pointermove',move);box.removeEventListener('pointerup',up);box.removeEventListener('pointercancel',up);
+          box.classList.remove('dragging');dragging=false;if(moved)send(true)};
+        box.addEventListener('pointermove',move);box.addEventListener('pointerup',up);box.addEventListener('pointercancel',up);
+      });
+      box.addEventListener('click',e=>e.stopPropagation());
+      box.addEventListener('keydown',e=>{
+        const step=e.shiftKey?.05:.01,d={ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[e.key];
+        if(!d)return;e.preventDefault();fx+=d[0];fy+=d[1];clamp();place();send(true);
+      });
+      t.append(box);
     }
-    return t;
+    return wrap;
   };
   function draw(force=false){
     if(!section.isConnected&&!force)return;
+    // A poll mid-drag would replace the box under the pointer.
+    if(dragging&&!force)return;
     const list=pinDesktops(),pins=desktopPins.pins||[],monitors=signals.display?.displays||[];
     const next=JSON.stringify([pins,list,monitors.map(m=>[m.id,m.x,m.y,m.width,m.height]),config.pages.map(p=>[p.id,p.name,p.slots.map(s=>s.kind)])]);
     if(next===signature&&!force)return;

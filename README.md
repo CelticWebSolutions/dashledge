@@ -173,7 +173,7 @@ Each CPU, GPU, Memory, Disk and Network placement has two choices in its card un
 Any widget, or a whole page, can also sit on your Mac’s desktop, behind your windows. In **Settings → Edge**, choose **Pin to desktop…** in **Page options** for a page, or in the section panel for one widget. Or open **Settings → Desktop**: it has a column for each Desktop, with **+ Add** to pin something there and **×** to take it off.
 
 - **Choose the Spaces.** Pin to one or more Desktops, or to **Every Space**. Each Desktop shows its own set, and a widget pinned to several Desktops remembers where it sits on each.
-- **Move it** by holding **⌥ Option** and dragging it. Drag an edge to resize it. Moving it on one Desktop leaves the others as they were.
+- **Move it** by holding **⌥ Option** and dragging it, or drag its box in that Desktop’s preview in **Settings → Desktop**. Drag an edge to resize it. Moving it on one Desktop leaves the others as they were.
 - **Behind or above windows.** Pins sit just above the desktop icons. Choose **Show above windows** in a pin’s **⋯** menu to keep it in view, like the window preview.
 - A pin keeps working when the Edge is off. Full-screen apps’ Spaces can’t show it. **Desktop Widgets** in the menu bar hides them all until Dashledge quits.
 

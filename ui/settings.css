@@ -686,7 +686,6 @@
 .desk-work .desk-pins {min-width:0}
 .desk-work {align-items:start}
 .desk-tray {display:flex;min-width:0;position:sticky;top:84px;height:max(380px,calc(100vh - 266px))}.desk-tray>.tray {flex:1;min-height:0}
-.desk-work .desk-thumb {height:104px;aspect-ratio:auto!important}
 .desk-work .settings .desk-pins,.desk-work .desk-pins {padding:14px}
 .desk-work .desk-spaces {grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
 .desk-space {padding:12px;border:1px solid var(--border);border-radius:14px;cursor:pointer;transition:border-color .12s,background-color .12s}
@@ -695,7 +694,17 @@
 .desk-space.drop-target {border-color:var(--lime);border-style:dashed;background:#ece6d614}
 .settings .desk-space-pick {flex:none;min-height:36px;padding:0 12px;border-radius:999px;border-color:var(--border);background:transparent;color:var(--sub);font-size:14px}
 .settings .desk-space-pick.selected {border-color:var(--lime);background:var(--lime);color:#191a18;font-weight:650}
-.desk-space .desk-thumb {cursor:pointer}
+/* A Desktop's preview at its display's real shape (--ar, width/height), fitted to the card. */
+.desk-thumb-wrap {display:flex;align-items:center;justify-content:center;height:118px}
+.desk-thumb-wrap .desk-thumb {width:min(100%,calc(118px * var(--ar,1.78)));aspect-ratio:var(--ar,1.78);height:auto}
+.settings .desk-box {position:absolute;display:grid;place-items:center;min-width:12px;min-height:10px;padding:0;border:1.5px solid #ece6d6;border-radius:5px;background:#2a2d2a;color:#ece6d6;cursor:grab;touch-action:none;overflow:hidden;box-shadow:0 2px 6px #0007;min-width:22px;min-height:22px}
+.settings .desk-box.page {border-color:#c9e8a7}
+.settings .desk-box:hover,.settings .desk-box:focus-visible {outline:2px solid var(--lime);outline-offset:1px;color:#ece6d6}
+.settings .desk-box.dragging {cursor:grabbing;outline:2px solid var(--lime);z-index:2}
+.desk-box .kind-icon {width:min(22px,80%);height:auto;aspect-ratio:1;border-radius:4px;background:transparent;color:#ece6d6;pointer-events:none}
+.desk-box .kind-icon .admin-icon,.desk-box>.admin-icon {color:#ece6d6;stroke-width:1.8}
+.desk-box .kind-icon img,.desk-box .kind-icon svg,.desk-box>.admin-icon {width:100%;height:100%;pointer-events:none}
+.desk-box>.admin-icon {width:min(18px,70%);height:auto;aspect-ratio:1}
 .settings .desk-pin-remove {flex:none;width:44px;height:44px;min-height:44px;padding:0;border-radius:9px;font-size:22px;line-height:1}
 .settings .desk-pin-remove:hover {border-color:#e0816a;color:#f2a08b}
 .admin-heading .desk-end {display:flex;gap:10px;align-items:center;margin-left:auto}
@@ -711,8 +720,6 @@
 .desk-thumb {position:relative;aspect-ratio:16/9;border-radius:10px;background:#2c2e2b;border:2px solid #3a3d3a;overflow:hidden}
 .desk-space.current .desk-thumb {border-color:var(--lime)}
 .desk-thumb.every {background:#262826;border-style:dashed}
-.desk-thumb i {position:absolute;min-width:6px;min-height:6px;border-radius:4px;background:#ece6d6;color:#191a18;font:650 11px/1 -apple-system,BlinkMacSystemFont,sans-serif;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;box-shadow:0 2px 6px #0007}
-.desk-thumb i.page {background:#c9e8a7}
 .desk-pin-list {display:flex;flex-direction:column}
 .desk-pin {display:flex;align-items:center;gap:10px;min-height:52px;border-top:1px solid var(--border);position:relative}
 .desk-pin-icon {flex:none;width:30px;height:30px;border-radius:8px;background:#ece6d6;color:#191a18;display:grid;place-items:center;font-weight:700;font-size:14px}

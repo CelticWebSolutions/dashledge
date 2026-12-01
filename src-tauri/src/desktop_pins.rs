@@ -328,6 +328,37 @@ pub fn desktop_pin_reset(window: WebviewWindow, id: String) -> Result<(), String
     reset_windows(&id);
     Ok(())
 }
+/// Where a pin lands when Settings moves it to (x, y): its size kept, its display the one
+/// under its centre.
+fn moved_frame(base: &Frame, x: f64, y: f64, monitors: &[Monitor]) -> Frame {
+    let (x, y) = (x.round(), y.round());
+    Frame { x, y, w: base.w, h: base.h, display: display_at(monitors, x + base.w / 2., y + base.h / 2.) }
+}
+/// Settings › Desktop: a pin's box dragged in a Desktop's preview. While dragging (`done`
+/// false) the open window follows; on release the spot is saved, so a window not yet made
+/// (its Space not visited since launch) opens there.
+#[tauri::command]
+pub fn desktop_pin_move(window: WebviewWindow, id: String, space: String, x: f64, y: f64, done: bool) -> Result<(), String> {
+    settings_only(&window)?;
+    if !x.is_finite() || !y.is_finite() || x.abs() > MAX_COORD || y.abs() > MAX_COORD {
+        return Err("Invalid position".into());
+    }
+    let pin = pins().into_iter().find(|p| p.id == id).ok_or("That pin was removed. Reopen Settings.")?;
+    let key = pin.frame_key(&space).to_string();
+    if !(key == EVERY || pin.on(&key)) {
+        return Err("That widget isn't on this Desktop".into());
+    }
+    let monitors = monitors();
+    let base = pin.frames.get(&key).cloned().unwrap_or_else(|| start_frame(&pin, &key, &monitors, 0));
+    let frame = moved_frame(&base, x, y, &monitors);
+    if let Some(win) = crate::APP.get().and_then(|a| a.get_webview_window(&label(&id, &key))) {
+        let _ = win.set_position(tauri::LogicalPosition::new(frame.x, frame.y));
+    }
+    if done {
+        update(|s| Ok(s.set_frame(&id, &key, frame)))?;
+    }
+    Ok(())
+}
 /// Whether a canvas a desktop window reports is a shape worth locking to.
 fn aspect_ok(w: f64, h: f64) -> bool {
     (1.0..=10000.0).contains(&w) && (1.0..=10000.0).contains(&h) && (w / h).clamp(0.05, 20.0) == w / h
@@ -807,6 +838,18 @@ mod tests {
         assert_eq!(start_frame(&p, A, &monitors, 0).x, 700.);
         assert_eq!(display_at(&monitors, 10., 10.), "M");
         assert_eq!(display_at(&monitors, -10., 10.), "");
+    }
+
+    #[test]
+    fn a_moved_pin_keeps_its_size_and_finds_its_display() {
+        let monitors = vec![
+            Monitor { id: "M".into(), x: 0., y: 0., w: 2560., h: 1440., main: true },
+            Monitor { id: "R".into(), x: 2560., y: 0., w: 1920., h: 1080., main: false },
+        ];
+        let base = Frame { x: 10., y: 10., w: 400., h: 225., display: "M".into() };
+        let f = moved_frame(&base, 2700.4, 99.6, &monitors);
+        assert_eq!((f.x, f.y, f.w, f.h, f.display.as_str()), (2700., 100., 400., 225., "R"));
+        assert_eq!(moved_frame(&base, 100., 100., &monitors).display, "M");
     }
 
     #[test]
