@@ -106,7 +106,9 @@ function chipCarousel(chips){
   row.append(prev,chips,next);
   return row;
 }
-let trayQuery='';
+// What a tray tile is carrying while it's dragged. WebKit hides drag data until the drop,
+// so a drop target checks this to accept the drag.
+let trayDragging=null;
 function widgetTray({title,groups,category,setCategory,onPick,hint,dragType='text/plain',query=''}){
   const lib=el('div','library-list tray-tiles'),search=input();search.type='search';search.placeholder='Find a widget';search.setAttribute('aria-label','Find a widget');
   search.value=query;
@@ -136,8 +138,8 @@ function widgetTray({title,groups,category,setCategory,onPick,hint,dragType='tex
         b.setAttribute('aria-label',item.aria||item.label);
         if(item.drag){
           b.draggable=true;
-          b.ondragstart=e=>{e.dataTransfer.setData(dragType,item.drag);e.dataTransfer.effectAllowed='copy';document.body.classList.add('widget-dragging')};
-          b.ondragend=()=>{document.body.classList.remove('widget-dragging');for(const h of document.querySelectorAll('.drop-target'))h.classList.remove('drop-target')};
+          b.ondragstart=e=>{trayDragging=item.drag;e.dataTransfer.setData(dragType,item.drag);e.dataTransfer.effectAllowed='copy';document.body.classList.add('widget-dragging')};
+          b.ondragend=()=>{trayDragging=null;document.body.classList.remove('widget-dragging');for(const h of document.querySelectorAll('.drop-target'))h.classList.remove('drop-target')};
         }
         lib.append(b);
       }
@@ -1588,7 +1590,7 @@ window.addEventListener('storage',e=>{
 let desktopPins={pins:[],spaces:null};
 // The Desktop tab's chosen column, tray category and search, kept across redraws.
 let deskTarget='',deskCategory='All',deskQuery='';
-const PIN_DRAG='application/x-dashledge-pin';
+const PIN_DRAG='pin:';
 const edgeDisplay=d=>d?.enabled&&d.edgeAt?(d.displays||[]).find(x=>x.x===d.edgeAt[0]&&x.y===d.edgeAt[1])?.id||null:null;
 function pinDesktops(){const d=signals.display;return desktops(desktopPins.spaces,d?.displays||[],edgeDisplay(d))}
 async function reloadPins(){desktopPins=await invoke('desktop_pins');return desktopPins}
@@ -1770,12 +1772,15 @@ function desktopCard(){
         pick.setAttribute('aria-label',(chosen?'Adding to ':'Add to ')+(column.key==='every'?'every Space':column.label));
         name.append(pick);
         col.addEventListener('click',e=>{if(!e.target.closest('button,summary,details')&&deskTarget!==column.key){deskTarget=column.key;draw(true)}});
-        col.addEventListener('dragover',e=>{if(!e.dataTransfer.types.includes(PIN_DRAG))return;e.preventDefault();e.dataTransfer.dropEffect='copy';col.classList.add('drop-target')});
+        // A tray tile carries `pin:<page>|<section>` as plain text, as Pages & layouts' tiles do.
+        const dragged=e=>{const text=e.dataTransfer.getData('text/plain')||trayDragging||'';return text.startsWith(PIN_DRAG)?text.slice(PIN_DRAG.length):null};
+        col.addEventListener('dragenter',e=>{if(trayDragging?.startsWith(PIN_DRAG)){e.preventDefault();col.classList.add('drop-target')}});
+        col.addEventListener('dragover',e=>{if(!trayDragging?.startsWith(PIN_DRAG))return;e.preventDefault();e.dataTransfer.dropEffect='copy';col.classList.add('drop-target')});
         col.addEventListener('dragleave',e=>{if(!col.contains(e.relatedTarget))col.classList.remove('drop-target')});
         col.addEventListener('drop',e=>{
-          const key=e.dataTransfer.getData(PIN_DRAG);col.classList.remove('drop-target');document.body.classList.remove('widget-dragging');
-          const item=trayItems.get(key);if(!item)return;e.preventDefault();
-          deskTarget=column.key;addItem(item,column.key);
+          const key=dragged(e);col.classList.remove('drop-target');document.body.classList.remove('widget-dragging');
+          const item=key&&trayItems.get(key);if(!item)return;e.preventDefault();
+          trayDragging=null;deskTarget=column.key;addItem(item,column.key);
         });
       }
       const rows=el('div','desk-pin-list');
@@ -1796,10 +1801,10 @@ function desktopCard(){
       const key=item.page+'|'+item.slot,done=item.state==='added'||item.state==='everywhere';
       const entry={...item,pageName:config.pages.find(p=>p.id===item.page)?.name||''};
       trayItems.set(key,entry);
-      return {key,label:item.label,match:g.title+' '+(item.kind||''),icon:iconOf(entry),note:noteOf(entry),selected:done,drag:key,
+      return {key,label:item.label,match:g.title+' '+(item.kind||''),icon:iconOf(entry),note:noteOf(entry),selected:done,drag:PIN_DRAG+key,
         aria:done?item.label+', '+noteOf(entry).text:'Add '+item.label+' to '+where};
     })]);
-    const t=widgetTray({title:'Add to '+where,groups,category:()=>deskCategory,setCategory:c=>deskCategory=c,dragType:PIN_DRAG,query:deskQuery,
+    const t=widgetTray({title:'Add to '+where,groups,category:()=>deskCategory,setCategory:c=>deskCategory=c,query:deskQuery,
       onPick:item=>{const entry=trayItems.get(item.key);if(entry&&!item.selected)addItem(entry,deskTarget)},
       hint:'Click a widget to add it to the chosen Desktop, or drag it onto any Desktop.'});
     t.onQuery(q=>deskQuery=q);
