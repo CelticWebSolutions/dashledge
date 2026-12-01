@@ -11,11 +11,22 @@ const ownPalette = new Set(['applemusic', 'spotify', 'markets', 'photos', 'short
 // Does this widget follow the Appearance colors, and so take a per-placement override?
 // Packages say so in their manifest (`view.theme`); built-in tiles follow them unless
 // they carry their own palette.
-export function followsColors(kind, {slack = false, custom = null, bundled = null} = {}) {
-  if (slack) return false;
-  if (bundled) return !!bundled.view?.theme;
-  if (custom?.apiVersion === 2) return !!custom.theme;
-  return !ownPalette.has(kind);
+export function followsColors(kind, options = {}) {
+  return colorKeys(kind, options).length > 0;
+}
+
+// Built-in tiles that show only text: the highlight reaches nothing but a faint wash
+// behind them, so only the text color is worth choosing.
+const textOnly = new Set(['clock', 'world', 'focus', 'notes']);
+
+// Which colors a placement of this widget can override: 'accent' (Highlight) and
+// 'primary' (Text). Settings offers a picker only for these.
+export function colorKeys(kind, {slack = false, custom = null, bundled = null} = {}) {
+  if (slack) return [];
+  if (bundled) return bundled.view?.theme ? ['accent', 'primary'] : [];
+  if (custom?.apiVersion === 2) return custom.theme ? ['accent', 'primary'] : [];
+  if (ownPalette.has(kind)) return [];
+  return textOnly.has(kind) ? ['primary'] : ['accent', 'primary'];
 }
 
 // The override to save: only valid colors that differ from Appearance.

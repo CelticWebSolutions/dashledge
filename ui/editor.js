@@ -11,7 +11,7 @@ import {catalogGroups,widgetInfo,installed,connectionsFor,defaultSource,useDefau
 import {packageFacts, permissionSummary} from './package-manifest.js';
 import {settingsForm,settingValues} from './package-settings.js';
 import {savedDefaults,defaultValues,differences,setDefaults,applyEverywhere} from './setting-defaults.js';
-import {HIGHLIGHTS,TEXTS,followsColors,placementOverride,writePreview,clearPreview,rebaseDraft} from './placement-colors.js';
+import {HIGHLIGHTS,TEXTS,followsColors,colorKeys,placementOverride,writePreview,clearPreview,rebaseDraft} from './placement-colors.js';
 import {connectionLabel} from './display-name.js';
 import {snmpAddress,typedSnmpAddress,snmpFields,SNMP_LEVELS,SNMP_AUTH,SNMP_PRIVACY} from './snmp-address.js';
 import {guestRows,parseGuests} from './proxmox-guests.js';
@@ -46,19 +46,26 @@ async function syncLayout(){
 }
 function loadMarketIds(){invoke('marketplace_installed').then(ids=>{marketIds=new Set(ids);if(tab==='Widget Studio'||tab==='Studio')render()}).catch(()=>{})}
 loadMarketIds();
-let tab='Overview',chosen=current(config).id,index=0,undo=[],statusTimer;
+let tab='Overview',chosen=current(config).id,index=0,undo=[],statusTimer,trayCategory='All';
 const main=document.querySelector('#editor');
-// The sidebar, in three groups. Keys are route keys (settings-route.js): keep them stable.
-const navGroups=[
-  ['Your Edge',[['Overview','Overview','overview'],['Layouts','Pages & layouts','pages'],['Widget Studio','Widgets','studio'],['Connections','Connections','connections']]],
-  ['This Mac',[['Display','Display & touch','display'],['Appearance','Appearance','appearance'],['Voice','Voice','voice']]],
-  ['Dashledge',[['Updates','Updates & about','info'],['Studio','Studio','studioFile']]],
-];
+// Route keys (settings-route.js) name every screen: keep them stable. The top bar maps them (paintNav).
 // Tabs that were split or merged, so an old route or button still lands somewhere.
 const tabAlias={General:'Display',About:'Updates'};
 const sourcesStatus=new Map();
 function decorated(label,action,symbol,cls=''){const b=button(label,action,cls);b.prepend(icon(symbol));return b}
 function heading(text,actions){const h=el('header','admin-heading');h.append(el('h1','',text));if(actions)h.append(actions);return h}
+// This Mac: Display & touch, Appearance and Voice, one switch apart. The keys are routes.
+const macTabs=[['Display','Display & touch'],['Appearance','Appearance'],['Voice','Voice']];
+function macHeading(current,actions){
+  const h=heading('This Mac',actions),views=el('div','segments mac-switch');
+  views.setAttribute('role','group');views.setAttribute('aria-label','This Mac');
+  for(const [key,label] of macTabs){
+    const b=button(label,()=>{if(key!==tab)go(key)},key===current?'selected':'');
+    b.setAttribute('aria-pressed',String(key===current));views.append(b);
+  }
+  h.querySelector('h1').after(views);
+  return h;
+}
 // Widgets: what's installed and the Marketplace, one switch apart. The keys are routes.
 function widgetsHeading(current,actions){
   const h=heading('Widgets',actions),views=el('div','segments widgets-switch');
@@ -74,7 +81,7 @@ function tag(kind){const t=el('span','kind-icon');t.dataset.kind=kind;const info
   if(info?.icon){const image=el('img');image.src=info.icon;image.alt='';t.append(image)}else t.append(icon(kind));
   return t}
 function panel(title,...children){const p=section(title,...children);p.classList.add('panel');return p}
-let detail=null,studioCategory;
+let detail=null,studioCategory,studioQuery='';
 function go(next){tab=tabAlias[next]||next;detail=null;render()}
 function widgetSettings(kind){studioCategory=widgetInfo(config,kind)?.category;tab='Widget Studio';detail=kind;render()}
 // A package's Marketplace page, where its updates and pulled versions are handled.
@@ -194,7 +201,7 @@ function placementPanel(p,i,s,assign,vertical){
   const name=s.kind==='empty'?'Empty section':widgetInfo(config,s.kind)?.title||titles[s.kind]||custom?.title||'Missing widget';
   const box=el('section','panel placement-panel');box.setAttribute('aria-label','Placement: '+name);
   const head=el('header','placement-head'),label=el('div','placement-name');
-  label.append(el('strong','',name),el('small','sub',p.slots.length===1?'Fills the page':'Section '+(i+1)+' of '+p.slots.length));
+  label.append(el('strong','',name),el('small','sub',p.name+' · '+(p.slots.length===1?'fills the page':'section '+(i+1)+' of '+p.slots.length)));
   head.append(tag(s.kind),label,button(s.kind==='empty'?'Add widget':'Change',()=>pickWidget(config,kind=>assign(i,kind),{stateOf})));
   box.append(head);
   const group=(title,...children)=>{const g=el('section','placement-group');g.setAttribute('aria-label',title);g.append(el('h3','',title),...children);return g};
@@ -320,7 +327,11 @@ function placementPanel(p,i,s,assign,vertical){
       list.append(own);
       return list;
     };
-    drafted.append(group('Color',el('span','placement-label','Highlight'),swatches('Highlight','accent',HIGHLIGHTS),el('span','placement-label','Text'),swatches('Text','primary',TEXTS)));
+    // Only the colors this widget shows: a text-only tile has no Highlight to choose.
+    const keys=colorKeys(s.kind,{slack:!!slackWidgets[s.kind],custom,bundled:packageInfo.get(s.kind)}),rows=[];
+    if(keys.includes('accent'))rows.push(el('span','placement-label','Highlight'),swatches('Highlight','accent',HIGHLIGHTS));
+    if(keys.includes('primary'))rows.push(el('span','placement-label','Text'),swatches('Text','primary',TEXTS));
+    drafted.append(group('Color',...rows));
   }
   if(pkg){
     // This placement's values, and how far they are from the widget's defaults.
@@ -427,7 +438,7 @@ function pageStrip(p){
   const step=delta=>{const next=config.pages[(position+delta+config.pages.length)%config.pages.length];choose(next)};
   const prev=button('‹',()=>step(-1),'page-step'),next=button('›',()=>step(1),'page-step');
   prev.setAttribute('aria-label','Previous page');next.setAttribute('aria-label','Next page');prev.title='Previous page';next.title='Next page';
-  const count=el('span','page-count',config.pages.length+' pages');
+  const count=el('span','page-count','page '+(position+1)+' of '+config.pages.length);
   picker.append(toggle);
   if(pageMenuOpen){
     const menu=el('div','page-menu'),search=input(pageQuery),list=el('div','page-menu-list');
@@ -481,7 +492,8 @@ function pageStrip(p){
     document.addEventListener('pointerdown',outside,true);
   }
   const add=button('+ Add page',()=>{pageMenuOpen=false;pageQuery='';change(()=>{const next=appendPage(config);chosen=next.id;index=0;activate(next)})},'primary');
-  strip.append(picker,prev,next,count,add);
+  const tools=el('div','page-tools');tools.append(add);
+  strip.append(prev,picker,next,count,tools);
   return strip;
 }
 function layouts(){
@@ -501,13 +513,21 @@ function layouts(){
     const hit=el('div','stage-hit'+(i===index?' selected':'')+(empty?' empty':''));hit.dataset.index=i;hit.hidden=true;
     const b=button('',()=>{index=i;render();if(empty)pickWidget(config,kind=>assign(i,kind),{stateOf})},'stage-select');
     b.setAttribute('aria-pressed',String(i===index));b.setAttribute('aria-label',(empty?'Add a widget to':name+',')+' section '+(i+1));
-    b.ondragover=e=>e.preventDefault();
-    b.ondrop=e=>{e.preventDefault();const k=e.dataTransfer.getData('text/plain');if(installed(config,k))assign(i,k)};
+    // A widget dragged from the tray: the section under it lights up and says what a drop does.
+    hit.dataset.drop=empty?'Drop to place here':'Drop to replace '+name;
+    const widgetDrag=e=>e.dataTransfer?.types.includes('text/plain');
+    hit.ondragover=e=>{if(!widgetDrag(e))return;e.preventDefault();e.dataTransfer.dropEffect='copy';hit.classList.add('drop-target')};
+    hit.ondragleave=e=>{if(!hit.contains(e.relatedTarget))hit.classList.remove('drop-target')};
+    hit.ondrop=e=>{hit.classList.remove('drop-target');if(!widgetDrag(e))return;e.preventDefault();const k=e.dataTransfer.getData('text/plain');if(installed(config,k))assign(i,k)};
     const label=el('span','stage-label');label.append(empty?icon('plus'):tag(s.kind),el('span','',empty?'Add widget':name));
     hit.append(b,label);
+    if(i===index){
+      const handle=(cls,symbol,text,dir)=>{const h=button('',()=>change(()=>split(live(),i,dir)),'stage-handle '+cls);h.append(icon(symbol));h.title=text;h.setAttribute('aria-label',text+' section '+(i+1));return h};
+      hit.append(handle('split','split','Split',vertical?'row':'column'),handle('stack','stack','Stack',vertical?'column':'row'));
+    }
     if(!empty||p.slots.length>1){
       const text=empty?'Remove empty section '+(i+1):'Remove '+name+' from section '+(i+1);
-      const remove=button('−',()=>{if(empty)change(()=>{const page=live();removeSection(page,i);index=Math.min(i,page.slots.length-1)});else assign(i,'empty')},'cell-remove');
+      const remove=button('✕',()=>{if(empty)change(()=>{const page=live();removeSection(page,i);index=Math.min(i,page.slots.length-1)});else assign(i,'empty')},'cell-remove');
       remove.title=text;remove.setAttribute('aria-label',text);hit.append(remove);
     }
     return hit;
@@ -523,33 +543,64 @@ function layouts(){
     control.prepend(visual);control.setAttribute('aria-pressed',String(p.preset===key&&!p.regions));presetGrid.append(control);
   }
   const work=el('div','layout-work'),left=el('div','layout-stage');
-  const bar=row(el('h2','',p.name),pageControls(p));bar.classList.add('layout-tools');st.bar.replaceChildren(bar);
-  st.caption.replaceChildren(el('small','','LIVE · XENEON EDGE'),el('small','','Click a widget to edit its placement · '+p.slots.length+' '+(p.slots.length===1?'section':'sections')));
+  // The page's tools sit with the pager: its shape, its options and Undo, then Add page.
+  const shape=el('details','shape-menu');shape.dataset.menu='';
+  const shapeName=p.regions?'Custom':p.preset;
+  const shapeToggle=el('summary','shape-toggle');shapeToggle.append(el('span','','Shape · '+shapeName),icon('chevron'));
+  shapeToggle.setAttribute('aria-label','Layout shape: '+shapeName);
+  presetGrid.setAttribute('role','group');presetGrid.setAttribute('aria-label','Layout presets');
+  shape.append(shapeToggle,presetGrid);
+  strip.querySelector('.page-tools').prepend(shape,pageControls(p));
+  const preview=previewButton();preview.classList.remove('primary');strip.querySelector('.page-tools').append(preview);
+  st.bar.replaceChildren();
+  // The shelf under the Edge: a dot for each page, as the Edge's own page indicator.
+  const dots=el('div','shelf-dots');dots.setAttribute('role','group');dots.setAttribute('aria-label','Pages');
+  config.pages.forEach((item,at)=>{
+    const dot=button('',()=>{pageMenuOpen=false;chosen=item.id;index=0;activate(item);render()},'shelf-dot'+(item.id===p.id?' active':''));
+    dot.setAttribute('aria-label','Page '+(at+1)+': '+item.name);dot.title=item.name;
+    if(item.id===p.id)dot.setAttribute('aria-current','page');
+    dots.append(dot);
+  });
+  st.caption.replaceChildren(dots);
   const s=p.slots[index],inspector=placementPanel(p,index,s,assign,vertical);
-  left.append(inspector,panel('Layout preset',presetGrid));
-  const lib=el('div','library-list'),search=input();search.type='search';search.placeholder='Find a widget';search.setAttribute('aria-label','Find a widget');
+  left.append(inspector);
+  // The tray: every widget as a tile to drop on a section or click into the selected one,
+  // filtered by category chips and search.
+  const lib=el('div','library-list tray-tiles'),search=input();search.type='search';search.placeholder='Find a widget';search.setAttribute('aria-label','Find a widget');
   const searchBox=el('div','search-box');searchBox.append(icon('find'),search);
-  const groups=catalogGroups(config);
+  const groups=catalogGroups(config),chips=el('div','tray-chips');
+  chips.setAttribute('role','group');chips.setAttribute('aria-label','Categories');
+  if(trayCategory!=='All'&&!groups.some(([g])=>g===trayCategory))trayCategory='All';
+  const total=groups.reduce((n,[,kinds])=>n+kinds.filter(k=>widgetInfo(config,k)?.title).length,0);
+  for(const [name,label] of [['All','All '+total],...groups.map(([g])=>[g,g])]){
+    const chip=button(label,()=>{trayCategory=name;for(const c of chips.children){const on=c===chip;c.classList.toggle('selected',on);c.setAttribute('aria-pressed',String(on))}fill()},name===trayCategory?'selected':'');
+    chip.setAttribute('aria-pressed',String(name===trayCategory));chips.append(chip);
+  }
   const fill=()=>{
     lib.replaceChildren();
     const query=search.value.trim().toLowerCase();
     for(const [group,kinds] of groups){
-      const rows=[];
+      if(trayCategory!=='All'&&group!==trayCategory&&!query)continue;
       for(const k of kinds){
         const label=widgetInfo(config,k)?.title;
         if(!label||!(label.toLowerCase().includes(query)||k.toLowerCase().includes(query)))continue;
-        const b=button('',()=>assign(index,k),s.kind===k?'selected':'');
-        b.append(tag(k),el('span','',label));
-        const st=stateOf(k);if(ATTENTION.has(st.key))b.append(el('span','library-state '+st.tone,st.label));
-        b.append(icon(s.kind===k?'check':'plus'));
-        b.setAttribute('aria-label','Place '+label+' in section '+(index+1));b.draggable=true;b.ondragstart=e=>e.dataTransfer.setData('text/plain',k);rows.push(b);
+        const b=button('',()=>assign(index,k),'tray-tile'+(s.kind===k?' selected':''));
+        const st=stateOf(k),trust=trustOf(k),note=el('small','tray-note');
+        if(ATTENTION.has(st.key))note.append(el('i','tray-dot '+st.tone),el('span','',st.label));
+        else note.append(el('span','',trust.key==='builtin'?group:trust.label));
+        const text=el('span','tray-text');text.append(el('strong','',label),note);
+        b.append(tag(k),text);
+        if(s.kind===k)b.setAttribute('aria-current','true');
+        b.setAttribute('aria-label','Place '+label+' in section '+(index+1));b.draggable=true;b.ondragstart=e=>{e.dataTransfer.setData('text/plain',k);e.dataTransfer.effectAllowed='copy';document.body.classList.add('widget-dragging')};b.ondragend=()=>{document.body.classList.remove('widget-dragging');for(const h of document.querySelectorAll('.stage-hit.drop-target'))h.classList.remove('drop-target')};
+        lib.append(b);
       }
-      if(rows.length)lib.append(el('h3','group-title',group),...rows);
     }
     if(!lib.childElementCount)lib.append(el('p','sub','No matching widgets'));
   };
   search.oninput=fill;fill();
-  const library=panel('Widget library',searchBox,lib);library.classList.add('library');
+  const trayHead=el('div','tray-head');trayHead.append(el('h2','','Add to '+p.name),searchBox);
+  const library=el('section','panel library tray');library.setAttribute('aria-label','Widget library');
+  library.append(trayHead,chips,lib,el('p','sub tray-hint','Drag a widget onto a section of the Edge, or click it to put it in the selected section.'));
   work.append(left,library);
   // The stage may have survived the redraw (see render()); keep it in place, never move it.
   if(st.panel.isConnected)main.insertBefore(strip,st.panel);else main.append(strip,st.panel);
@@ -1235,38 +1286,40 @@ function plugins(){
   const groups=catalogGroups(config);
   if(!groups.length)return;
   loadCatalogQuietly();
-  // Widgets that need you come first, open, whichever section is chosen below.
+  // Widgets that need you come first, in a cream band, each with the action that fixes it.
   const needs=groups.flatMap(([,kinds])=>kinds).filter(kind=>NEEDS_YOU.has(stateOf(kind).key));
   if(needs.length){
-    const section=el('section','studio-group studio-needs'),grid=el('div','studio-grid');
-    grid.append(...needs.map(studioCard));
-    section.append(el('h2','studio-heading','Needs you · '+needs.length),grid);main.append(section);
-  }
-  if(studioCategory!==null&&!groups.some(([name])=>name===studioCategory))studioCategory=groups[0][0];
-  const sections=new Map();
-  function activateSection(name){
-    studioCategory=name;
-    for(const [category,{toggle,grid}] of sections){
-      toggle.setAttribute('aria-expanded',String(category===name));
-      grid.hidden=category!==name;
+    const band=el('section','needs-band'),count=el('div','needs-band-count'),list=el('div','needs-band-list');
+    band.setAttribute('aria-label','Needs you');
+    count.append(el('strong','',String(needs.length)),el('span','',needs.length===1?'needs you':'need you'));
+    for(const kind of needs){
+      const state=stateOf(kind),info=widgetInfo(config,kind),item=el('div','needs-band-item'),text=el('div','needs-band-text');
+      const open=button(info.title,()=>widgetSettings(kind),'market-open');open.setAttribute('aria-label',info.title+' settings');
+      text.append(open,el('small','',state.label));
+      const fix=button(state.action,()=>fixState(kind,state),'ink');fix.setAttribute('aria-label',state.action+': '+info.title);
+      item.append(tag(kind),text,fix);list.append(item);
     }
-    if(name){
-      const {toggle}=sections.get(name);
-      toggle.focus({preventScroll:true});
-      toggle.scrollIntoView({block:'nearest'});
-    }
+    band.append(count,list);main.append(band);
   }
-  for(const [name,available] of groups){
-    const section=el('section','studio-group'),heading=el('h2','studio-heading');
-    const toggle=button('',()=>activateSection(studioCategory===name?null:name),'studio-toggle');
-    toggle.append(el('span','',name),el('span','studio-count',String(available.length)));
-    const grid=el('div','studio-grid');grid.id='studio-panel-'+sections.size;
-    grid.hidden=studioCategory!==name;
-    toggle.setAttribute('aria-expanded',String(!grid.hidden));toggle.setAttribute('aria-controls',grid.id);
-    sections.set(name,{toggle,grid});heading.append(toggle);section.append(heading);
-    for(const kind of available)grid.append(studioCard(kind));
-    section.append(grid);main.append(section);
+  // Every widget as a card, filtered by category and search.
+  if(studioCategory!==null&&!groups.some(([name])=>name===studioCategory))studioCategory=null;
+  const filters=el('div','studio-filters'),chips=el('div','tray-chips'),grid=el('div','studio-grid'),search=input(studioQuery);
+  search.type='search';search.placeholder='Find a widget';search.setAttribute('aria-label','Find a widget');
+  const searchBox=el('div','search-box');searchBox.append(icon('find'),search);
+  chips.setAttribute('role','group');chips.setAttribute('aria-label','Categories');
+  const total=groups.reduce((n,[,kinds])=>n+kinds.length,0);
+  for(const [name,label] of [[null,'All '+total],...groups.map(([g,kinds])=>[g,g+' '+kinds.length])]){
+    const chip=button(label,()=>{studioCategory=name;for(const c of chips.children){const on=c===chip;c.classList.toggle('selected',on);c.setAttribute('aria-pressed',String(on))}fill()},name===studioCategory?'selected':'');
+    chip.setAttribute('aria-pressed',String(name===studioCategory));chips.append(chip);
   }
+  const fill=()=>{
+    const query=studioQuery.trim().toLowerCase();
+    const kinds=groups.filter(([g])=>studioCategory===null||g===studioCategory||query).flatMap(([,k])=>k)
+      .filter(k=>{const t=widgetInfo(config,k)?.title||k;return !query||t.toLowerCase().includes(query)||k.toLowerCase().includes(query)});
+    grid.replaceChildren(...(kinds.length?kinds.map(studioCard):[el('p','sub','No matching widgets')]));
+  };
+  search.oninput=()=>{studioQuery=search.value;fill()};
+  filters.append(chips,searchBox);main.append(filters,grid);fill();
 }
 
 function previewButton(){
@@ -1404,7 +1457,7 @@ window.addEventListener('storage',e=>{
 // Display & touch: whether Dashledge uses the Edge, which display, its orientation, and
 // direct touch with its macOS permission. The floating window preview works either way.
 function displayTab(){
-  main.append(heading('Display & touch'));
+  main.append(macHeading('Display'));
   const show=panel('Show on the Edge'),touch=panel('Touch');
   const preview=panel('Window preview',el('p','sub','A floating 32:9 window on this Mac. It works whether the Edge is on or off, so you can try pages without the display.'),previewButton());
   const status=el('small','sub'),retry=button('Retry',async()=>{try{await invoke('retry_touch');refresh()}catch(e){notice(String(e))}});
@@ -1521,7 +1574,7 @@ function displayTab(){
 // Appearance: the text and highlight colors every placement follows unless it has its
 // own, and the placements that do.
 function appearanceTab(){
-  main.append(heading('Appearance'));
+  main.append(macHeading('Appearance'));
   const p=general();
   const swatches=(title,key,choices)=>{
     const list=el('div','swatches '+(key==='accent'?'highlight':'text'));
@@ -1655,7 +1708,7 @@ function studioTab(){
 // Voice: Dashledge's natural voice, used by spoken reminders and by any widget with
 // the `speech` permission. Settings apply at once and are the same everywhere.
 function voiceTab(){
-  main.append(heading('Voice'));
+  main.append(macHeading('Voice'));
   const intro=el('section','panel voice-intro');
   intro.append(el('h2','','Dashledge can talk'),
     el('p','','Dashledge can say your reminders out loud when they’re due, and read out what widgets want you to hear. It speaks with Kokoro, a free, natural-sounding voice that runs entirely on this Mac. What it says is never sent anywhere.'),
@@ -1725,23 +1778,35 @@ function voiceTab(){
 let cleanupTab;
 // The sidebar. Overview carries a count of what needs you; answers that arrive later
 // (Mac access, the display, the Marketplace catalog) repaint only this.
+// The top bar: four tabs for the Edge and what feeds it, then what needs you and the app menu.
+// Every route key stays reachable: This Mac's tabs switch inside it, and
+// Overview, Updates & about and Studio sit behind the needs pill and the version menu.
+const topTabs=[['Layouts','Edge',['Layouts']],['Widget Studio','Widgets',['Widget Studio','Marketplace']],['Connections','Connections',['Connections']],['Display','This Mac',macTabs.map(([key])=>key)]];
 function paintNav(){
   const nav=document.querySelector('#nav');nav.replaceChildren();
-  const needs=needsList().length;
-  for(const [group,items] of navGroups){
-    nav.append(el('div','nav-heading',group));
-    for(const [key,label,symbol] of items){
-      // Widgets holds what's installed and the Marketplace, so it's current for both.
-      const here=tab===key||key==='Widget Studio'&&tab==='Marketplace';
-      const b=decorated(label,()=>go(key),symbol,here?'active':'');
-      if(here)b.setAttribute('aria-current','page');
-      if(key==='Overview'&&needs){
-        const badge=el('span','nav-badge',String(needs));badge.setAttribute('aria-hidden','true');b.append(badge);
-        b.setAttribute('aria-label','Overview, '+needs+(needs===1?' item needs':' items need')+' you');
-      }
-      nav.append(b);
-    }
+  nav.setAttribute('role','group');
+  for(const [key,label,covers] of topTabs){
+    const here=covers.includes(tab),b=button(label,()=>go(key),here?'active':'');
+    if(here)b.setAttribute('aria-current','page');
+    nav.append(b);
   }
+  const end=document.querySelector('#topbar-end');end.replaceChildren();
+  const needs=needsList().length;
+  const pill=button('',()=>go('Overview'),'needs-pill'+(tab==='Overview'?' active':'')+(needs?' has-needs':''));
+  if(needs)pill.append(el('span','needs-count',String(needs)),el('span','',needs===1?'needs you':'need you'));
+  else pill.append(el('span','needs-dot'),el('span','','Overview'));
+  pill.setAttribute('aria-label',needs?'Overview, '+needs+(needs===1?' item needs':' items need')+' you':'Overview');
+  if(tab==='Overview')pill.setAttribute('aria-current','page');
+  const menu=el('details','app-menu');menu.dataset.menu='';
+  const summary=el('summary','app-menu-toggle');summary.append(el('span','',appVersion?'Version '+appVersion:'Dashledge'),icon('chevron'));
+  summary.id='app-version';summary.setAttribute('aria-label','Dashledge menu');
+  const items=el('div','app-menu-items');
+  for(const [key,label,symbol] of [['Updates','Updates & about','info'],['Studio','Studio','studioFile']]){
+    const b=decorated(label,()=>go(key),symbol,tab===key?'active':'');if(tab===key)b.setAttribute('aria-current','page');items.append(b);
+  }
+  menu.append(summary,items);
+  if(['Updates','Studio'].includes(tab))summary.classList.add('active');
+  end.append(pill,menu);
 }
 function render(){
   cleanupTab?.();cleanupTab=null;
@@ -1750,7 +1815,7 @@ function render(){
   const keep=tab==='Layouts'&&stage?.panel.isConnected?stage.panel:null;
   for(const node of [...main.childNodes])if(node!==keep)node.remove();
 
-  if(tab==='Layouts'){const h=heading('Pages & layouts',previewButton());if(keep)main.insertBefore(h,keep);else main.append(h);layouts()}else discardDraft();
+  if(tab==='Layouts'){const h=heading('Pages & layouts');h.classList.add('quiet-heading');if(keep)main.insertBefore(h,keep);else main.append(h);layouts()}else discardDraft();
   if(tab==='Widget Studio'){if(detail&&installed(config,detail))widgetDetail(detail);else plugins()}
   if(tab==='Studio')studioTab();
   if(tab==='Overview')overviewTab();
@@ -1788,7 +1853,7 @@ function followTarget(target){
 }
 window.addEventListener('storage',e=>{if(e.key===ROUTE_KEY&&e.newValue)followRoute()});
 if(!followRoute())render();
-invoke('plugin:app|version').then(version=>{appVersion=version;document.querySelector('#app-version').textContent='Version '+version}).catch(()=>{});
+invoke('plugin:app|version').then(version=>{appVersion=version;paintNav()}).catch(()=>{});
 loadGeneral().then(()=>{if(['Overview','Display','Appearance','Updates','Layouts'].includes(tab))render()}).catch(e=>notice(String(e)));
 refreshSignals().catch(()=>document.querySelector('#device-status').textContent='Status unavailable');
 window.addEventListener('focus',()=>refreshSignals().catch(()=>{}));
