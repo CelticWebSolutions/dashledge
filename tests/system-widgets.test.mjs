@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {systemStyles,styleOf,percent,gib,bytes,rate,text,peak,quarterScale,buckets,recordCores,heatStep,memoryParts,volumes,diskView,volumeHistory,isLive,arc,polar} from '../ui/system-data.js';
+import {carry,systemStyles,styleOf,percent,gib,bytes,rate,text,peak,quarterScale,buckets,recordCores,heatStep,memoryParts,volumes,diskView,volumeHistory,isLive,arc,polar} from '../ui/system-data.js';
 
 const G=2**30;
 const history=(values,key,end=1_000_000,step=1000)=>values.map((v,i)=>({at:end-(values.length-1-i)*step,[key]:v}));
@@ -77,11 +77,13 @@ const disks=[
   {name:'Preboot',mount:'/System/Volumes/Preboot',total:228e9,free:11e9},
   {name:'Archive',mount:'/Volumes/Archive',total:2e12,free:780e9},
   {name:'Empty',mount:'/Volumes/Empty',total:0,free:0},
+  {name:'OpenChamber 2.8.1',mount:'/Volumes/OpenChamber 2.8.1',total:479.9e6,free:40960},
+  {name:'Full drive',mount:'/Volumes/Full drive',total:4e12,free:0},
 ];
 
-test('volumes leave out APFS system volumes and show the startup volume once', () => {
+test('volumes leave out APFS system volumes and installer images, and show the startup volume once', () => {
   const v=volumes({disks});
-  assert.deepEqual(v.map(x=>x.mount),['/System/Volumes/Data','/Volumes/Archive']);
+  assert.deepEqual(v.map(x=>x.mount),['/System/Volumes/Data','/Volumes/Archive','/Volumes/Full drive'],'installer images are left out; a full real drive is not');
   assert.equal(v[0].name,'Macintosh HD');
   assert.equal(Math.round(v[1].pct),61);
 });
@@ -89,7 +91,7 @@ test('volumes leave out APFS system volumes and show the startup volume once', (
 test('the disk tile shows the chosen volume first, else the startup volume', () => {
   assert.equal(diskView({disks},'').selected.mount,'/System/Volumes/Data');
   assert.equal(diskView({disks},'/Volumes/Archive').selected.name,'Archive');
-  assert.deepEqual(diskView({disks},'/Volumes/Archive').all.map(x=>x.name),['Archive','Macintosh HD']);
+  assert.deepEqual(diskView({disks},'/Volumes/Archive').all.map(x=>x.name),['Archive','Macintosh HD','Full drive']);
   assert.equal(diskView({disks},'/').selected.mount,'/System/Volumes/Data','a saved "/" means the startup volume');
   assert.equal(diskView({disks},'/Volumes/Gone').selected.mount,'/System/Volumes/Data','an unplugged volume falls back');
   assert.equal(diskView({},'').selected,null);
@@ -110,7 +112,7 @@ test('orbit arcs start at 12 o\'clock and run clockwise', () => {
   assert.ok(arc(150,150,100,0,2*Math.PI).length>0,'a full ring still draws');
 });
 
-test('system widgets follow placement colors and never paint gradients under live content', () => {
+test('system widgets follow placement colors and never paint gradients under live content', async () => {
   const css=readFileSync(new URL('../ui/system-widgets.css',import.meta.url),'utf8');
   assert.doesNotMatch(css,/gradient\(/i);
   assert.match(css,/var\(--accent\)/);
@@ -119,6 +121,14 @@ test('system widgets follow placement colors and never paint gradients under liv
   assert.doesNotMatch(css,/#f88d4f|#f08a4b|#7fd1e0/i);
   const js=readFileSync(new URL('../ui/system-widgets.js',import.meta.url),'utf8');
   assert.doesNotMatch(js,/innerHTML|insertAdjacentHTML/);
+  // Their class prefix is theirs alone: Slack's `sw-` styles once hid these tiles' charts.
+  const {readdirSync}=await import('node:fs');
+  for(const f of readdirSync(new URL('../ui/',import.meta.url)).filter(f=>f.endsWith('.css')&&f!=='system-widgets.css'))
+    assert.doesNotMatch(readFileSync(new URL('../ui/'+f,import.meta.url),'utf8'),/\.sx-/,f+' styles a system widget class');
   const html=readFileSync(new URL('../ui/index.html',import.meta.url),'utf8');
   assert.match(html,/system-widgets\.css/);
+});
+
+test('gaps between samples carry the last reading; nothing is invented before the first', () => {
+  assert.deepEqual(carry([null,5,null,null,0,null]),[null,5,5,5,0,0]);
 });

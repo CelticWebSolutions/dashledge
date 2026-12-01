@@ -61,6 +61,12 @@ export function buckets(history,value,count,end=history?.at(-1)?.at){
   return out;
 }
 
+// A bucket with no sample takes the one before it, so a shape doesn't dip to zero
+// between samples; buckets before the first sample stay empty.
+export function carry(values){
+  let last=null;return values.map(v=>finite(v)?(last=v):last);
+}
+
 // Per-core history lives with the tile: the collector only sends the current spread.
 // Keeps one column per new sample, at most `length` columns.
 export function recordCores(store,m,length=30){
@@ -92,6 +98,9 @@ export function volumes(m){
     if(d.mount!=='/System/Volumes/Data'&&String(d.mount).startsWith('/System/Volumes/'))return false;
     if(d.mount==='/'&&data)return false;
     if(String(d.mount).startsWith('/private/'))return false;
+    // A mounted installer image is read-only, so it always reads as full: leave out small
+    // volumes with almost nothing free. A real disk that fills up is far larger and still shows.
+    if(String(d.mount).startsWith('/Volumes/')&&d.total<16e9&&!(d.free>d.total*.01))return false;
     return true;
   }).map(d=>{
     const used=Math.max(0,d.total-(finite(d.free)?d.free:0));
