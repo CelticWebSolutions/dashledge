@@ -115,3 +115,76 @@ char *ew_display_name(CGDirectDisplayID display) {
         return NULL;
     }
 }
+
+// Desktop pins (src/spaces.rs). macOS has no public Spaces API, so the Spaces list and
+// the active Space come from SkyLight, read-only and looked up at run time: when a symbol
+// is missing, ew_spaces_json returns NULL and Dashledge offers Every Space only.
+#include <dlfcn.h>
+typedef int (*EwMainConnection)(void);
+typedef uint64_t (*EwActiveSpace)(int);
+typedef CFArrayRef (*EwManagedSpaces)(int);
+char *ew_spaces_json(void) {
+    @autoreleasepool {
+        void *sky=dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight",RTLD_LAZY);
+        if(!sky)return NULL;
+        EwMainConnection connection=(EwMainConnection)dlsym(sky,"CGSMainConnectionID");
+        EwActiveSpace active=(EwActiveSpace)dlsym(sky,"CGSGetActiveSpace");
+        EwManagedSpaces managed=(EwManagedSpaces)dlsym(sky,"CGSCopyManagedDisplaySpaces");
+        if(!connection||!active||!managed)return NULL;
+        int cid=connection();
+        CFArrayRef copied=managed(cid);
+        if(!copied)return NULL;
+        NSArray *displays=CFBridgingRelease(copied);
+        NSMutableArray *out=[NSMutableArray array];
+        for(NSDictionary *display in displays){
+            if(![display isKindOfClass:NSDictionary.class])continue;
+            NSMutableArray *spaces=[NSMutableArray array];
+            for(NSDictionary *space in display[@"Spaces"]){
+                if(![space isKindOfClass:NSDictionary.class])continue;
+                NSNumber *id64=space[@"id64"]?:space[@"ManagedSpaceID"];
+                NSString *uuid=[space[@"uuid"] isKindOfClass:NSString.class]?space[@"uuid"]:@"";
+                [spaces addObject:@{@"id":id64?:@0,@"uuid":uuid,@"type":space[@"type"]?:@0}];
+            }
+            NSDictionary *current=display[@"Current Space"];
+            NSString *name=[display[@"Display Identifier"] isKindOfClass:NSString.class]?display[@"Display Identifier"]:@"";
+            [out addObject:@{@"display":name,@"current":([current isKindOfClass:NSDictionary.class]?current[@"id64"]:nil)?:@0,@"spaces":spaces}];
+        }
+        NSDictionary *result=@{@"active":@(active(cid)),@"displays":out};
+        NSData *data=[NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
+        return data?strdup([[NSString alloc]initWithData:data encoding:NSUTF8StringEncoding].UTF8String):NULL;
+    }
+}
+
+// Calls back whenever the user switches Space, on the main thread.
+void ew_watch_spaces(void (*changed)(void)) {
+    static id observer;
+    if(observer||!changed)return;
+    observer=[NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceActiveSpaceDidChangeNotification
+        object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note){changed();}];
+}
+
+// A pinned page or widget's window: just above the desktop icons (or floating, for
+// "Above windows"), out of the window cycle, still in Mission Control. A window that
+// doesn't join all Spaces stays on the Space where it was first shown, which is how a
+// pin lands on its Space. ⌥ Option-drag moves it: a drag that starts in a widget's
+// sandboxed frame never reaches the page, so the app's own event monitor starts it.
+static NSHashTable *desktopWindows;
+void ew_desktop_window(void *pointer, bool every_space, bool above) {
+    NSWindow *window=(__bridge NSWindow *)pointer;
+    if(!desktopWindows){
+        desktopWindows=[NSHashTable weakObjectsHashTable];
+        [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown handler:^NSEvent *(NSEvent *event){
+            if((event.modifierFlags&NSEventModifierFlagOption)&&event.window&&[desktopWindows containsObject:event.window]){
+                [event.window performWindowDragWithEvent:event];
+                return nil;
+            }
+            return event;
+        }];
+    }
+    [desktopWindows addObject:window];
+    window.level=above?NSFloatingWindowLevel:CGWindowLevelForKey(kCGDesktopIconWindowLevelKey)+1;
+    NSWindowCollectionBehavior behavior=NSWindowCollectionBehaviorStationary|NSWindowCollectionBehaviorIgnoresCycle|NSWindowCollectionBehaviorFullScreenNone;
+    if(every_space)behavior|=NSWindowCollectionBehaviorCanJoinAllSpaces;
+    window.collectionBehavior=behavior;
+    window.hasShadow=NO;
+}
