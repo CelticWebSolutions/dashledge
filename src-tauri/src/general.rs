@@ -185,6 +185,18 @@ pub fn preview_control(window: WebviewWindow, action: String) -> Result<(), Stri
     }
     .map_err(|e| e.to_string())
 }
+/// The version update checks compare against. A debug build can pretend to be older with
+/// `DASHLEDGE_PRETEND_VERSION=0.1.0 npm run dev`, to try the update dialog; a release can't.
+pub(crate) fn current_version() -> semver::Version {
+    #[cfg(debug_assertions)]
+    if let Some(version) = std::env::var("DASHLEDGE_PRETEND_VERSION")
+        .ok()
+        .and_then(|v| semver::Version::parse(&v).ok())
+    {
+        return version;
+    }
+    semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap()
+}
 pub async fn check_release() -> Result<Value, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
@@ -212,7 +224,7 @@ pub async fn check_release() -> Result<Value, String> {
         .ok_or("Missing release version.")?;
     let latest = semver::Version::parse(tag.strip_prefix('v').unwrap_or(tag))
         .map_err(|_| "Unrecognized release version.")?;
-    let current = semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap();
+    let current = current_version();
     Ok(if latest > current {
         // The archive's size lets the updater show how much of the download is done.
         let asset = format!("Dashledge-{tag}-macOS-arm64.zip");

@@ -1,17 +1,28 @@
 //! One update check per app launch, then daily while the menu bar app is running.
-//! Settings polls `update_status` to show what the check is doing and how far a download has got.
-use serde::Serialize;
+//! The automatic check never installs: it opens the update dialog (`ui/update.html`) with
+//! what's new, and the user chooses to install now, later or skip that version.
+//! "Check for updates" in Settings is already the user's choice, so it installs directly.
+//! Settings and the dialog poll `update_status` to show how far a download has got.
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::{
     io::{BufRead, BufReader, Read},
+    path::PathBuf,
     process::{Command, Stdio},
-    sync::{LazyLock, Mutex},
+    sync::{LazyLock, Mutex, OnceLock},
     time::{Duration, SystemTime},
 };
-use tauri::WebviewWindow;
+use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 static RUNNING: Mutex<()> = Mutex::new(());
 static STATUS: LazyLock<Mutex<Status>> = LazyLock::new(|| Mutex::new(Status::default()));
+static OFFER: Mutex<Option<Offer>> = Mutex::new(None);
+static APP: OnceLock<AppHandle> = OnceLock::new();
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+const DIALOG: &str = "update";
+/// What the dialog lists: at most this many releases, each note cut to this many characters.
+const MAX_RELEASES: usize = 20;
+const MAX_NOTES: usize = 6000;
 
 /// `state` is one of idle, checking, current, available, off, downloading, verifying,
 /// installing or failed. `progress` runs from 0 to 1 while the archive downloads.
@@ -78,6 +89,183 @@ fn helper_line(line: &str, version: &str, size: u64) -> Option<Status> {
     }
 }
 
+/// The update the dialog offers: the newest release, and the notes of every release since
+/// the installed one, newest first.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Offer {
+    current: String,
+    version: String,
+    size: u64,
+    releases: Vec<Release>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Release {
+    version: String,
+    date: String,
+    notes: String,
+}
+
+/// Turns GitHub's release list into the releases newer than `current`, up to `latest`.
+/// Drafts, prereleases and unparseable tags are left out.
+fn releases_between(list: &Value, current: &semver::Version, latest: &semver::Version) -> Vec<Release> {
+    let mut found: Vec<(semver::Version, Release)> = list
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|r| r["draft"] != true && r["prerelease"] != true)
+        .filter_map(|r| {
+            let tag = r["tag_name"].as_str()?;
+            let version = semver::Version::parse(tag.strip_prefix('v').unwrap_or(tag)).ok()?;
+            if version <= *current || version > *latest {
+                return None;
+            }
+            let notes: String = r["body"].as_str().unwrap_or("").chars().take(MAX_NOTES).collect();
+            let date: String = r["published_at"].as_str().unwrap_or("").chars().take(10).collect();
+            Some((version.clone(), Release { version: version.to_string(), date, notes }))
+        })
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.into_iter().take(MAX_RELEASES).map(|(_, r)| r).collect()
+}
+
+/// Release notes are a nicety: if GitHub won't give them, the dialog still offers the update.
+async fn release_notes(latest: &semver::Version) -> Vec<Release> {
+    let fetch = async {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(8))
+            .user_agent("Dashledge")
+            .build()
+            .ok()?;
+        let list: Value = client
+            .get(format!(
+                "https://api.github.com/repos/dgruhin-hrizn/dashledge/releases?per_page={MAX_RELEASES}"
+            ))
+            .send()
+            .await
+            .ok()?
+            .error_for_status()
+            .ok()?
+            .json()
+            .await
+            .ok()?;
+        Some(releases_between(&list, &crate::general::current_version(), latest))
+    };
+    fetch.await.unwrap_or_default()
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Choices {
+    /// The version the user chose to skip. The dialog doesn't offer it again; a newer one, or
+    /// "Check for updates" in Settings, still does.
+    skipped: Option<String>,
+}
+
+fn choices_file() -> Option<PathBuf> {
+    Some(APP.get()?.path().app_data_dir().ok()?.join("update.json"))
+}
+
+/// A missing or unreadable file means nothing is skipped.
+fn skipped() -> Option<String> {
+    let data = std::fs::read(choices_file()?).ok()?;
+    serde_json::from_slice::<Choices>(&data).ok()?.skipped
+}
+
+fn skip(version: &str) -> Result<(), String> {
+    let file = choices_file().ok_or("Could not find Dashledge's settings folder.")?;
+    crate::general::persist_json(&file, &Choices { skipped: Some(version.to_owned()) })
+}
+
+/// Whether the automatic check should open the dialog for `version`.
+fn should_offer(version: &str, skipped: Option<&str>) -> bool {
+    skipped != Some(version)
+}
+
+/// Opens the dialog, or brings it forward if it is already open, centred on the Mac's main
+/// display: never on the Edge.
+fn open_dialog() {
+    let Some(app) = APP.get().cloned() else {
+        return;
+    };
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let win = match handle.get_webview_window(DIALOG) {
+            Some(win) => win,
+            None => match WebviewWindowBuilder::new(&handle, DIALOG, WebviewUrl::App("update.html".into()))
+                .title("Dashledge Update")
+                .inner_size(560., 600.)
+                .resizable(false)
+                .minimizable(false)
+                .maximizable(false)
+                .visible(false)
+                .build()
+            {
+                Ok(win) => {
+                    if let (Ok(Some(screen)), Ok(size)) = (handle.primary_monitor(), win.outer_size()) {
+                        let (origin, area) = (screen.position(), screen.size());
+                        let _ = win.set_position(PhysicalPosition::new(
+                            origin.x + (area.width as i32 - size.width as i32).max(0) / 2,
+                            origin.y + (area.height as i32 - size.height as i32).max(0) / 3,
+                        ));
+                    }
+                    win
+                }
+                Err(e) => {
+                    crate::log(&format!("update: could not open the update dialog: {e}"));
+                    return;
+                }
+            },
+        };
+        let _ = win.show();
+        let _ = win.set_focus();
+    });
+}
+
+/// Downloads, verifies and installs `version` with the updater helper, which quits Dashledge
+/// and opens the new one. Call it holding `RUNNING`.
+fn install(version: &str, size: u64) -> Result<(), String> {
+    let helper = std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .parent()
+        .ok_or("Missing app executable directory.")?
+        .join("../Helpers/DashledgeUpdater");
+    set(helper_line("download 0", version, size).unwrap());
+    let mut child = Command::new(helper)
+        .args(["--update", version])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Could not launch the updater: {e}"))?;
+    let mut stderr = child.stderr.take().ok_or("Missing updater output.")?;
+    let errors = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stderr.read_to_string(&mut text);
+        text
+    });
+    let stdout = child.stdout.take().ok_or("Missing updater output.")?;
+    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+        if let Some(status) = helper_line(&line, version, size) {
+            set(status);
+        }
+    }
+    let exit = child.wait().map_err(|e| e.to_string())?;
+    let errors = errors.join().unwrap_or_default();
+    if !exit.success() {
+        return Err(errors.trim().to_owned());
+    }
+    Ok(())
+}
+
+fn failed(error: String) -> String {
+    crate::log(&format!("update: {error}"));
+    set(Status::new("failed", &format!("Update failed. {error}")));
+    error
+}
+
+/// `automatic` is the launch and daily check: it offers the update in the dialog.
+/// Otherwise Settings asked, and the update installs right away.
 fn check(automatic: bool) {
     let Ok(_guard) = RUNNING.try_lock() else {
         return;
@@ -91,50 +279,71 @@ fn check(automatic: bool) {
             set(Status::new(state, message));
             return Ok(());
         }
-        if automatic && !crate::general::general_settings().auto_updates {
-            set(Status::new("available", &format!("{message} Automatic updates are off.")));
-            return Ok(());
-        }
         let tag = release["tag"].as_str().ok_or("Missing release tag.")?;
         let version = tag
             .strip_prefix('v')
             .ok_or("Expected a versioned release tag.")?;
         let size = release["size"].as_u64().unwrap_or(0);
-        let helper = std::env::current_exe()
-            .map_err(|e| e.to_string())?
-            .parent()
-            .ok_or("Missing app executable directory.")?
-            .join("../Helpers/DashledgeUpdater");
-        set(helper_line("download 0", version, size).unwrap());
-        let mut child = Command::new(helper)
-            .args(["--update", version])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("Could not launch the updater: {e}"))?;
-        let mut stderr = child.stderr.take().ok_or("Missing updater output.")?;
-        let errors = std::thread::spawn(move || {
-            let mut text = String::new();
-            let _ = stderr.read_to_string(&mut text);
-            text
+        if !automatic {
+            return install(version, size);
+        }
+        set(Status::new("available", message));
+        if !should_offer(version, skipped().as_deref()) {
+            return Ok(());
+        }
+        let latest = semver::Version::parse(version).map_err(|_| "Unrecognized release version.")?;
+        let mut releases = tauri::async_runtime::block_on(release_notes(&latest));
+        if releases.is_empty() {
+            releases.push(Release { version: version.to_owned(), date: String::new(), notes: String::new() });
+        }
+        *OFFER.lock().unwrap() = Some(Offer {
+            current: crate::general::current_version().to_string(),
+            version: version.to_owned(),
+            size,
+            releases,
         });
-        let stdout = child.stdout.take().ok_or("Missing updater output.")?;
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if let Some(status) = helper_line(&line, version, size) {
-                set(status);
-            }
-        }
-        let exit = child.wait().map_err(|e| e.to_string())?;
-        let errors = errors.join().unwrap_or_default();
-        if !exit.success() {
-            return Err(errors.trim().to_owned());
-        }
+        open_dialog();
         Ok(())
     })();
     if let Err(error) = result {
-        crate::log(&format!("update: {error}"));
-        set(Status::new("failed", &format!("Update failed. {error}")));
+        failed(error);
+    }
+}
+
+/// What the dialog shows. Only the update dialog may ask.
+#[tauri::command]
+pub fn update_offer(window: WebviewWindow) -> Result<Option<Offer>, String> {
+    if window.label() != DIALOG {
+        return Err("Only the update dialog can ask for this.".into());
+    }
+    Ok(OFFER.lock().unwrap().clone())
+}
+
+/// The user's answer in the dialog: `install` now, `later` (the next daily check asks again),
+/// or `skip` this version.
+#[tauri::command]
+pub async fn update_choice(window: WebviewWindow, choice: String) -> Result<(), String> {
+    if window.label() != DIALOG {
+        return Err("Only the update dialog can answer it.".into());
+    }
+    if choice == "later" {
+        return window.close().map_err(|e| e.to_string());
+    }
+    let offer = OFFER.lock().unwrap().clone().ok_or("No update is waiting.")?;
+    match choice.as_str() {
+        "install" => tauri::async_runtime::spawn_blocking(move || {
+            let Ok(_guard) = RUNNING.try_lock() else {
+                return Err("Dashledge is already checking for or installing an update.".to_owned());
+            };
+            install(&offer.version, offer.size).map_err(failed)
+        })
+        .await
+        .map_err(|e| e.to_string())?,
+        "skip" => {
+            skip(&offer.version)?;
+            window.close().map_err(|e| e.to_string())
+        }
+        _ => Err("Unknown update choice.".into()),
     }
 }
 
@@ -155,7 +364,8 @@ fn due(last: Option<SystemTime>, now: SystemTime) -> bool {
     })
 }
 
-pub fn start() {
+pub fn start(app: AppHandle) {
+    let _ = APP.set(app);
     std::thread::spawn(move || {
         let mut last = None;
         loop {
@@ -176,6 +386,48 @@ pub fn start() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn v(text: &str) -> semver::Version {
+        semver::Version::parse(text).unwrap()
+    }
+
+    #[test]
+    fn lists_every_release_since_the_installed_one_newest_first() {
+        let list = serde_json::json!([
+            {"tag_name": "v0.27.0", "body": "* feat: newer than offered", "published_at": "2026-12-03T00:00:00Z"},
+            {"tag_name": "v0.24.0", "body": "* fix: b", "published_at": "2026-12-01T01:23:50Z"},
+            {"tag_name": "v0.26.0", "body": "* feat: a", "published_at": "2026-12-01T14:12:49Z"},
+            {"tag_name": "v0.25.1", "body": "draft", "draft": true},
+            {"tag_name": "v0.25.2-beta.1", "body": "pre", "prerelease": true},
+            {"tag_name": "nightly", "body": "no version"},
+            {"tag_name": "v0.23.0", "body": "installed"},
+        ]);
+        let found = releases_between(&list, &v("0.23.0"), &v("0.26.0"));
+        let versions: Vec<_> = found.iter().map(|r| r.version.as_str()).collect();
+        assert_eq!(versions, ["0.26.0", "0.24.0"]);
+        assert_eq!(found[0].date, "2026-12-01");
+        assert_eq!(found[0].notes, "* feat: a");
+    }
+
+    #[test]
+    fn release_notes_have_limits() {
+        let long: Vec<_> = (0..40)
+            .map(|i| serde_json::json!({"tag_name": format!("v1.{i}.0"), "body": "é".repeat(MAX_NOTES * 2)}))
+            .collect();
+        let found = releases_between(&Value::Array(long), &v("0.1.0"), &v("9.0.0"));
+        assert_eq!(found.len(), MAX_RELEASES);
+        assert_eq!(found[0].version, "1.39.0");
+        assert!(found.iter().all(|r| r.notes.chars().count() == MAX_NOTES));
+        assert!(releases_between(&serde_json::json!({"message": "rate limited"}), &v("0.1.0"), &v("1.0.0")).is_empty());
+    }
+
+    #[test]
+    fn a_skipped_version_is_not_offered_again_but_a_newer_one_is() {
+        assert!(should_offer("0.27.0", None));
+        assert!(!should_offer("0.27.0", Some("0.27.0")));
+        assert!(should_offer("0.28.0", Some("0.27.0")));
+        assert_eq!(serde_json::from_str::<Choices>("{}").unwrap().skipped, None, "an empty file skips nothing");
+    }
     #[test]
     fn checks_on_launch_then_daily_and_after_a_missed_day() {
         let launch = SystemTime::UNIX_EPOCH + DAY;

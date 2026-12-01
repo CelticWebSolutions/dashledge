@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Dashledge Update</title>
+  <link rel="stylesheet" href="workbench.css">
+  <link rel="stylesheet" href="update.css">
+</head>
+<body class="update-dialog">
+  <header class="update-head">
+    <img src="dashledge-icon.png" width="64" height="64" alt="">
+    <div>
+      <h1 id="update-title">A new version of Dashledge is available</h1>
+      <p class="sub" id="update-sub"></p>
+    </div>
+  </header>
+  <section class="update-notes" aria-labelledby="notes-title">
+    <h2 id="notes-title">What’s new</h2>
+    <div id="update-releases"></div>
+  </section>
+  <div class="update-progress-row" id="update-progress-row" hidden>
+    <progress id="update-progress" max="1" aria-label="Update progress"></progress>
+    <small id="update-status" role="status"></small>
+  </div>
+  <p class="update-warning" id="update-warning">Installing quits Dashledge and opens the new version. Your pages, widgets and connections stay as they are.</p>
+  <footer class="update-actions">
+    <button type="button" class="quiet" id="update-skip">Skip This Version</button>
+    <span class="update-spacer"></span>
+    <button type="button" id="update-later">Later</button>
+    <button type="button" class="primary" id="update-install">Install and Relaunch</button>
+  </footer>
+  <script type="module" src="update.js"></script>
+</body>
+</html>

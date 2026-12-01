@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Lets the page call focus_window and touch_status. desktop-* are pinned desktop windows (desktop_pins.rs).",
-  "windows": ["main","settings","preview","desktop-*"],
+  "description": "Lets the page call focus_window and touch_status. desktop-* are pinned desktop windows (desktop_pins.rs); update is the update dialog (updater.rs).",
+  "windows": ["main","settings","preview","desktop-*","update"],
   "permissions": ["core:default"]
 }
