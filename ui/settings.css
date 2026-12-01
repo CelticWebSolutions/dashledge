@@ -707,10 +707,12 @@
 /* A Desktop's preview at its display's real shape (--ar, width/height), fitted to the card. */
 .desk-thumb-wrap {display:flex;align-items:center;justify-content:center;height:118px}
 .desk-thumb-wrap .desk-thumb {width:min(100%,calc(118px * var(--ar,1.78)));aspect-ratio:var(--ar,1.78);height:auto}
-.settings .desk-box {position:absolute;display:grid;place-items:center;min-width:12px;min-height:10px;padding:0;border:1.5px solid #ece6d6;border-radius:5px;background:#2a2d2a;color:#ece6d6;cursor:grab;touch-action:none;overflow:hidden;box-shadow:0 2px 6px #0007;min-width:22px;min-height:22px}
+.settings .desk-box {position:absolute;display:grid;place-items:center;min-width:12px;min-height:10px;padding:0;border:1.5px solid #ece6d6;border-radius:5px;background:#2a2d2a;color:#ece6d6;cursor:move;touch-action:none;transition:transform .1s,box-shadow .1s;overflow:hidden;box-shadow:0 2px 6px #0007;min-width:22px;min-height:22px}
 .settings .desk-box.page {border-color:#c9e8a7}
-.settings .desk-box:hover,.settings .desk-box:focus-visible {outline:2px solid var(--lime);outline-offset:1px;color:#ece6d6}
-.settings .desk-box.dragging {cursor:grabbing;outline:2px solid var(--lime);z-index:2}
+.settings .desk-box:hover,.settings .desk-box:focus-visible {outline:2px solid var(--lime);outline-offset:1px;color:#ece6d6;transform:scale(1.12);box-shadow:0 4px 12px #000a;z-index:1}
+.settings .desk-box *,.settings .desk-box:hover * {cursor:move}
+.settings .desk-box.dragging,.settings .desk-box.dragging * {cursor:grabbing;outline:2px solid var(--lime);z-index:2;transform:none}
+body.box-moving,body.box-moving * {cursor:grabbing!important}
 .desk-box .kind-icon {width:min(22px,80%);height:auto;aspect-ratio:1;border-radius:4px;background:transparent;color:#ece6d6;pointer-events:none}
 .desk-box .kind-icon .admin-icon,.desk-box>.admin-icon {color:#ece6d6;stroke-width:1.8}
 .desk-box .kind-icon img,.desk-box .kind-icon svg,.desk-box>.admin-icon {width:100%;height:100%;pointer-events:none}

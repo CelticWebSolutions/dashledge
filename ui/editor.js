@@ -1731,10 +1731,10 @@ function desktopCard(){
       box.addEventListener('pointerdown',e=>{
         if(e.button!==0)return;e.preventDefault();e.stopPropagation();
         const rect=t.getBoundingClientRect(),startX=e.clientX,startY=e.clientY,ox=fx,oy=fy;let moved=false;
-        dragging=true;box.setPointerCapture(e.pointerId);box.classList.add('dragging');
+        dragging=true;box.setPointerCapture(e.pointerId);box.classList.add('dragging');document.body.classList.add('box-moving');
         const move=ev=>{fx=ox+(ev.clientX-startX)/rect.width;fy=oy+(ev.clientY-startY)/rect.height;clamp();place();moved=true;send(false)};
         const up=()=>{box.removeEventListener('pointermove',move);box.removeEventListener('pointerup',up);box.removeEventListener('pointercancel',up);
-          box.classList.remove('dragging');dragging=false;if(moved)send(true)};
+          box.classList.remove('dragging');document.body.classList.remove('box-moving');dragging=false;if(moved)send(true)};
         box.addEventListener('pointermove',move);box.addEventListener('pointerup',up);box.addEventListener('pointercancel',up);
       });
       box.addEventListener('click',e=>e.stopPropagation());
