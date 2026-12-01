@@ -1,6 +1,6 @@
 {
   "name": "dashledge",
-  "version": "0.28.0",
+  "version": "0.28.1",
   "private": true,
   "scripts": {
     "dev": "tauri dev --no-dev-server --additional-watch-folders ../ui",
