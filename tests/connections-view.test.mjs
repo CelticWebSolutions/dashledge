@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {serverGroups, serverHealth, connectionUsers, MAC_ACCESS, accessState, accessValue} from '../ui/connections-view.js';
+import {serverGroups, serverHealth, connectionUsers, MAC_ACCESS, accessState, accessValue, accessGroups} from '../ui/connections-view.js';
 import {initial, makePage} from '../ui/model.js';
 
 function layout() {
@@ -63,4 +63,16 @@ test('each Mac permission names its pane and says what its status means', () => 
   assert.equal(accessState(undefined).label, 'Unknown');
   assert.deepEqual([...new Set(MAC_ACCESS.map(item => item.pane))].sort(), ['automation', 'calendars', 'dockControl', 'inputMonitoring', 'photos', 'reminders'],
     'every pane is one access.rs opens');
+});
+
+test('Mac access leads with what macOS refused and sets aside what an off setting needs', () => {
+  const answer = {inputMonitoring: 'allowed', dockControl: 'denied', photos: 'denied', calendars: 'allowed', reminders: 'notAsked', automation: {mail: 'notRunning', music: 'allowed', spotify: 'allowed'}};
+  const g = accessGroups(MAC_ACCESS, answer, {directTouch: true, dockLock: true});
+  assert.deepEqual(g.off.map(x => x.item.key), ['dockControl', 'photos']);
+  assert.deepEqual(g.allowed.map(x => x.item.key), ['inputMonitoring', 'calendars', 'automation.music', 'automation.spotify']);
+  assert.deepEqual(g.waiting.map(x => x.item.key), ['reminders', 'automation.mail']);
+  assert.deepEqual(g.unused, []);
+  const off = accessGroups(MAC_ACCESS, answer, {directTouch: true, dockLock: false});
+  assert.deepEqual(off.unused.map(item => item.key), ['dockControl'], 'the Dock lock is off, so Accessibility isn’t needed');
+  assert.ok(!off.off.some(x => x.item.key === 'dockControl'));
 });

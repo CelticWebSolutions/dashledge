@@ -1,7 +1,7 @@
 import {leapAddress,leapShown,pairingText,bridgeLabel,findText} from './leap-pairing.js';
 import {slackSettings,slackAccount} from './slack.js';
 import {slackWidgets,slackTarget} from './slack-catalog.js';
-import {googleSettings} from './google-desk.js';
+import {googleSettings,mailSummary} from './google-desk.js';
 import {mountDmd} from './rundmd/player.js';
 import {editWatchlist} from './market-watchlist.js';
 import {marketConnection,marketPicker} from './markets.js';
@@ -22,7 +22,7 @@ import {lookPicker,refreshPicker} from './system-look.js';
 import {updateView,updateSummary,updateBusy} from './update-status.js';
 import {renderMarketplace,submissionFields} from './marketplace.js';
 import {widgetState,widgetTrust,NEEDS_YOU,ATTENTION} from './widget-state.js';
-import {serverGroups,serverHealth,MAC_ACCESS,accessState,accessValue} from './connections-view.js';
+import {serverGroups,serverHealth,MAC_ACCESS,accessState,accessValue,accessGroups} from './connections-view.js';
 import {dockLockView,DOCK_LOCK_ABOUT,DOCK_LOCK_OPTION,dockLockLimits,permissionText} from './dock-lock.js';
 import {needsYou,overviewCounts} from './overview.js';
 import {touchscreenOptions} from './touchscreens.js';
@@ -931,28 +931,79 @@ function connectionsTab(){
   // Test what hasn't been tested while Settings has been open, so every host says how it is.
   for(const t of tests)if(!sourcesStatus.has(t.key))t.test();
   // Accounts several widgets share.
-  const accounts=panel('Accounts'),account=(title,uses,node)=>{const b=el('section','account-block');b.append(el('h3','',title),el('small','sub','Used by '+uses+'.'),node);return b};
-  if(Object.keys(slackWidgets).some(k=>installed(config,k)))accounts.append(account('Slack workspace','every Slack widget',slackSettings()));
-  if(installed(config,'markets'))accounts.append(account('Alpaca market data','Market Watch',marketConnection()));
-  if(installed(config,'googledesk'))accounts.append(account('Mail & Calendar','Mail & Calendar',googleSettings()));
-  if(!accounts.querySelector('.account-block'))accounts.append(el('p','empty-info','No installed widget uses a shared account.'));
-  // Mac access.
-  const access=panel('Mac access'),list=el('div','access-list');
+  // Accounts several widgets share: a row of cards under Servers and Mac access, side by side.
+  const accountGrid=[],accountPaints=[];
+  // Each account is one row: its brand, who uses it and whether it's connected. Its
+  // form waits behind Connect or Manage, so the page shows state, not instructions.
+  const account=(title,uses,node,kind,status)=>{
+    const card=el('details','panel account-card'),head=el('summary','account-row'),text=el('div','account-text'),state=el('span','market-badge'),action=el('span','account-action');
+    text.append(el('strong','',title),el('small','sub','Used by '+uses));
+    head.append(tag(kind),text,state,action);card.append(head,el('div','account-body'));card.lastChild.append(node);
+    const paint=async()=>{
+      const [label,tone,ok]=await Promise.resolve(status()).catch(()=>['Couldn’t check','danger',false]);
+      state.textContent=label;state.className='market-badge '+tone;action.textContent=card.open?'Done':ok?'Manage':'Connect';
+      card.classList.toggle('connected',!!ok);
+    };
+    card.addEventListener('toggle',paint);card.addEventListener('click',e=>{if(!head.contains(e.target))setTimeout(paint,900)});
+    accountPaints.push(paint);
+    paint();accountGrid.push(card);return card;
+  };
+  if(Object.keys(slackWidgets).some(k=>installed(config,k)))account('Slack workspace','every Slack widget',slackSettings(),Object.keys(slackWidgets).find(k=>installed(config,k)),()=>slackAccount()?['Connected','ok',true]:['Not connected','',false]);
+  if(installed(config,'markets'))account('Alpaca market data','Market Watch',marketConnection(),'markets',()=>invoke('markets_status').then(s=>s==='connected'?['Connected','ok',true]:['Not connected','',false]));
+  if(installed(config,'googledesk'))account('Mail & Calendar','Mail & Calendar',googleSettings(),'googledesk',()=>[mailSummary(),'',true]);
+  if(!accountGrid.length)accountGrid.push(el('p','sub','No installed widget uses a shared account.'));
+  // Mac access: what macOS refused comes first, each with its fix; then what's allowed,
+  // in one line; then what macOS hasn't answered for yet. A permission for a setting
+  // that's off isn't needed, and says so.
+  const access=el('section','panel access-panel'),accessHead=el('div','access-head'),accessBadge=el('span','market-badge'),list=el('div','access-body');
+  accessBadge.setAttribute('role','status');
+  accessHead.append(el('h2','','Mac access'),accessBadge);
   list.append(el('p','sub','Checking with macOS…'));
-  access.append(list,el('small','sub','Open goes to that pane of Privacy & Security. Dashledge checks again when you come back to this window.'));
+  access.append(accessHead,list,el('small','sub access-foot','Open goes to that pane of Privacy & Security. Dashledge checks again when you come back to this window.'));
   const items=MAC_ACCESS.filter(item=>!item.kinds||item.kinds.some(k=>installed(config,k)));
-  const draw=answer=>list.replaceChildren(...items.map(item=>{
-    const state=accessState(accessValue(answer,item.key),item.key),line=el('div','access-row'),text=el('div');
-    text.append(el('strong','',item.titleKey&&answer?.[item.titleKey]||item.title),el('small','sub',item.use));
-    const open=button('Open',()=>invoke('open_privacy',{pane:item.pane}).catch(e=>notice(String(e))),state.fix?'primary':'');
-    open.setAttribute('aria-label','Open '+item.title+' in System Settings');
-    line.append(text,el('span','market-badge '+(state.tone==='bad'?'danger':state.tone),state.label),open);
-    return line;
-  }));
+  const featureNames={directTouch:'Direct touch',dockLock:'Keep the Dock off the Edge'};
+  const who=item=>item.kinds?tag(item.kinds.find(k=>installed(config,k))||item.kinds[0]):(()=>{const t=el('span','kind-icon');t.append(icon('display'));return t})();
+  const nameOf=(item,answer)=>item.titleKey&&answer?.[item.titleKey]||item.title;
+  const openButton=(item,answer,primary)=>{const b=button('Open',()=>invoke('open_privacy',{pane:item.pane}).catch(e=>notice(String(e))),primary?'primary':'');b.setAttribute('aria-label','Open '+nameOf(item,answer)+' in System Settings');return b};
+  const draw=answer=>{
+    const g=accessGroups(items,answer,general()),parts=[];
+    accessBadge.textContent=g.off.length?g.off.length+' off':g.waiting.length?'Nothing refused':'All allowed';
+    accessBadge.className='market-badge '+(g.off.length?'danger':'ok');
+    if(g.off.length){
+      const needs=el('div','access-needs');
+      for(const {item} of g.off){
+        const r=el('div','access-need'),text=el('div','access-text');
+        text.append(el('strong','',item.use+' can’t work'),el('small','',nameOf(item,answer)+' is off for Dashledge in System Settings.'));
+        r.append(who(item),text,openButton(item,answer,true));needs.append(r);
+      }
+      parts.push(needs);
+    }
+    if(g.allowed.length){
+      const ok=el('div','access-allowed');ok.append(el('h3','','Allowed'));
+      const chips=el('div','access-chips');
+      for(const {item} of g.allowed){const c=el('span','access-chip');c.title=item.use;c.append(el('i','chip-dot'),el('span','',nameOf(item,answer)));chips.append(c)}
+      ok.append(chips);parts.push(ok);
+    }
+    if(g.waiting.length){
+      const wait=el('div','access-waiting');wait.append(el('h3','','Not answered yet'));
+      for(const {item,state} of g.waiting){
+        const r=el('div','access-row'),text=el('div');
+        text.append(el('strong','',nameOf(item,answer)),el('small','sub',item.use+' · '+state.label));
+        r.append(text,openButton(item,answer,false));wait.append(r);
+      }
+      parts.push(wait);
+    }
+    if(g.unused.length)parts.push(el('p','sub access-unused','Not needed now: '+g.unused.map(item=>nameOf(item,answer)+' ('+(featureNames[item.feature]||item.use)+' is off)').join(', ')+'.'));
+    if(!parts.length)parts.push(el('p','sub','No installed widget needs anything from macOS.'));
+    list.replaceChildren(...parts);
+  };
   const load=()=>invoke('mac_access').then(answer=>{if(list.isConnected)draw(answer)}).catch(e=>list.replaceChildren(el('p','sub',String(e))));
-  window.addEventListener('focus',load);cleanupTab=()=>window.removeEventListener('focus',load);
-  const grid=el('div','general-grid'),left=el('div','general-column'),right=el('div','general-column');
-  left.append(servers);right.append(access,accounts);grid.append(left,right);main.append(grid);
+  const refocus=()=>{load();for(const paint of accountPaints)paint()};
+  window.addEventListener('focus',refocus);cleanupTab=()=>window.removeEventListener('focus',refocus);
+  // Servers and the shared accounts on the left, Mac access on the right.
+  const shared=el('section','shared-accounts');shared.append(el('h2','shared-title','Shared accounts'),...accountGrid);
+  const grid=el('div','connections-grid'),left=el('div','connections-column');
+  left.append(servers,shared);grid.append(left,access);main.append(grid);
   load();
 }
 // Add a connection from the Connections tab: first which widget it's for, since each
