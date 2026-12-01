@@ -4,7 +4,7 @@
   --bg:#0e100f; --panel:#151716; --panel2:#202321; --border:#2f322f; --line:#404340; --fg:#f1efe8; --sub:#a9aca4; --dim:#7d817a;
   --lime:#ece6d6; --ink:#191a18; --ink-sub:#5d5c55; --ok:#b7e08f; --data:#f08a4b;
   display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);
-  font:15px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
+  font:16px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
   background:var(--bg); color:var(--fg);
 }
 .wordmark {display:flex;align-items:center;gap:10px;font-size:19px;letter-spacing:-.035em;white-space:nowrap}
@@ -138,7 +138,7 @@
 .market-card .market-status {margin:0;font-size:13px;line-height:1.4}
 .market-search {width:min(100%,420px);min-height:44px;margin:4px 0 14px;padding:0 12px}
 .market-auto {display:inline-flex;align-items:center;gap:8px;min-height:44px;color:var(--sub)}.market-auto input {width:20px;height:20px;accent-color:var(--lime)}
-.market-badge {display:inline-flex;align-items:center;min-height:26px;padding:0 9px;border-radius:999px;border:1px solid var(--border);color:var(--sub);font-size:12px;white-space:nowrap}
+.market-badge {display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--line);color:var(--sub);font-size:14px;white-space:nowrap}
 /* Who made it is not a status: a neutral badge with a check, apart from the colored states. */
 .market-badge.first-party {border-color:#53524f;background:transparent;color:var(--fg);font-weight:600;gap:4px}
 .market-badge.first-party::before {content:"✓";color:var(--ok);font-weight:700}
@@ -520,3 +520,26 @@
 .tray-dot {width:8px;height:8px;border-radius:50%;flex:none;background:var(--sub)}.tray-dot.warning {background:#f2c94c}.tray-dot.danger {background:#ff8f80}
 .tray-hint {margin:0;font-size:14px}
 @media(max-width:900px){.settings .layout-work{grid-template-columns:minmax(0,1fr)}.settings .library.tray{contain:none;height:auto;min-height:0}.settings .tray-tiles{max-height:420px}}
+
+/* Widgets: what needs you in a cream band, then every widget as a card under category chips. */
+.settings .needs-band {display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;align-items:center;margin:0 0 18px;padding:16px 20px;border:0;border-radius:18px;background:var(--lime);color:var(--ink)}
+.needs-band-count strong {display:block;font-size:54px;line-height:.9;letter-spacing:-.05em}
+.needs-band-count span {font-size:16px;font-weight:600}
+.needs-band-list {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:8px 18px}
+.needs-band-item {display:flex;align-items:center;gap:12px;min-width:0;padding:6px 0 6px 18px;border-left:1px solid #cbc4b1}
+.needs-band-item .kind-icon {width:36px;height:36px;border-radius:9px;background:var(--ink)}
+.needs-band-text {display:grid;min-width:0;flex:1}
+.settings .needs-band-text .market-open {min-height:28px;color:var(--ink);font-size:17px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.needs-band-text small {color:var(--ink-sub);font-size:15px}
+.settings button.ink {background:var(--ink);border-color:var(--ink);color:var(--lime);font-weight:650}
+.settings button.ink:hover {background:#2c2d2a;border-color:#2c2d2a;color:#f6f1e4}
+.studio-filters {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+.studio-filters .tray-chips {flex:1 1 520px}
+.studio-filters .search-box {flex:0 1 320px;min-width:200px;border-radius:11px;background:#0a0b0a;border-color:var(--border)}
+.settings .studio-filters .search-box input {line-height:40px;font-size:16px}
+.settings .studio-grid {grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:14px;margin:0}
+.settings .studio-card {border-radius:16px;padding:18px;gap:12px;border-color:var(--border)}
+.settings .studio-card .card-title .kind-icon {width:48px;height:48px;border-radius:12px}
+.settings .studio-card .card-title h3 {font-size:19px}
+.settings .studio-card .card-description {font-size:15px;color:#bdb9ae}
+.settings .studio-card>.row {border-top-color:var(--border)}

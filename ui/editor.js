@@ -81,7 +81,7 @@ function tag(kind){const t=el('span','kind-icon');t.dataset.kind=kind;const info
   if(info?.icon){const image=el('img');image.src=info.icon;image.alt='';t.append(image)}else t.append(icon(kind));
   return t}
 function panel(title,...children){const p=section(title,...children);p.classList.add('panel');return p}
-let detail=null,studioCategory;
+let detail=null,studioCategory,studioQuery='';
 function go(next){tab=tabAlias[next]||next;detail=null;render()}
 function widgetSettings(kind){studioCategory=widgetInfo(config,kind)?.category;tab='Widget Studio';detail=kind;render()}
 // A package's Marketplace page, where its updates and pulled versions are handled.
@@ -1278,38 +1278,40 @@ function plugins(){
   const groups=catalogGroups(config);
   if(!groups.length)return;
   loadCatalogQuietly();
-  // Widgets that need you come first, open, whichever section is chosen below.
+  // Widgets that need you come first, in a cream band, each with the action that fixes it.
   const needs=groups.flatMap(([,kinds])=>kinds).filter(kind=>NEEDS_YOU.has(stateOf(kind).key));
   if(needs.length){
-    const section=el('section','studio-group studio-needs'),grid=el('div','studio-grid');
-    grid.append(...needs.map(studioCard));
-    section.append(el('h2','studio-heading','Needs you · '+needs.length),grid);main.append(section);
-  }
-  if(studioCategory!==null&&!groups.some(([name])=>name===studioCategory))studioCategory=groups[0][0];
-  const sections=new Map();
-  function activateSection(name){
-    studioCategory=name;
-    for(const [category,{toggle,grid}] of sections){
-      toggle.setAttribute('aria-expanded',String(category===name));
-      grid.hidden=category!==name;
+    const band=el('section','needs-band'),count=el('div','needs-band-count'),list=el('div','needs-band-list');
+    band.setAttribute('aria-label','Needs you');
+    count.append(el('strong','',String(needs.length)),el('span','',needs.length===1?'needs you':'need you'));
+    for(const kind of needs){
+      const state=stateOf(kind),info=widgetInfo(config,kind),item=el('div','needs-band-item'),text=el('div','needs-band-text');
+      const open=button(info.title,()=>widgetSettings(kind),'market-open');open.setAttribute('aria-label',info.title+' settings');
+      text.append(open,el('small','',state.label));
+      const fix=button(state.action,()=>fixState(kind,state),'ink');fix.setAttribute('aria-label',state.action+': '+info.title);
+      item.append(tag(kind),text,fix);list.append(item);
     }
-    if(name){
-      const {toggle}=sections.get(name);
-      toggle.focus({preventScroll:true});
-      toggle.scrollIntoView({block:'nearest'});
-    }
+    band.append(count,list);main.append(band);
   }
-  for(const [name,available] of groups){
-    const section=el('section','studio-group'),heading=el('h2','studio-heading');
-    const toggle=button('',()=>activateSection(studioCategory===name?null:name),'studio-toggle');
-    toggle.append(el('span','',name),el('span','studio-count',String(available.length)));
-    const grid=el('div','studio-grid');grid.id='studio-panel-'+sections.size;
-    grid.hidden=studioCategory!==name;
-    toggle.setAttribute('aria-expanded',String(!grid.hidden));toggle.setAttribute('aria-controls',grid.id);
-    sections.set(name,{toggle,grid});heading.append(toggle);section.append(heading);
-    for(const kind of available)grid.append(studioCard(kind));
-    section.append(grid);main.append(section);
+  // Every widget as a card, filtered by category and search.
+  if(studioCategory!==null&&!groups.some(([name])=>name===studioCategory))studioCategory=null;
+  const filters=el('div','studio-filters'),chips=el('div','tray-chips'),grid=el('div','studio-grid'),search=input(studioQuery);
+  search.type='search';search.placeholder='Find a widget';search.setAttribute('aria-label','Find a widget');
+  const searchBox=el('div','search-box');searchBox.append(icon('find'),search);
+  chips.setAttribute('role','group');chips.setAttribute('aria-label','Categories');
+  const total=groups.reduce((n,[,kinds])=>n+kinds.length,0);
+  for(const [name,label] of [[null,'All '+total],...groups.map(([g,kinds])=>[g,g+' '+kinds.length])]){
+    const chip=button(label,()=>{studioCategory=name;for(const c of chips.children){const on=c===chip;c.classList.toggle('selected',on);c.setAttribute('aria-pressed',String(on))}fill()},name===studioCategory?'selected':'');
+    chip.setAttribute('aria-pressed',String(name===studioCategory));chips.append(chip);
   }
+  const fill=()=>{
+    const query=studioQuery.trim().toLowerCase();
+    const kinds=groups.filter(([g])=>studioCategory===null||g===studioCategory||query).flatMap(([,k])=>k)
+      .filter(k=>{const t=widgetInfo(config,k)?.title||k;return !query||t.toLowerCase().includes(query)||k.toLowerCase().includes(query)});
+    grid.replaceChildren(...(kinds.length?kinds.map(studioCard):[el('p','sub','No matching widgets')]));
+  };
+  search.oninput=()=>{studioQuery=search.value;fill()};
+  filters.append(chips,searchBox);main.append(filters,grid);fill();
 }
 
 function previewButton(){
