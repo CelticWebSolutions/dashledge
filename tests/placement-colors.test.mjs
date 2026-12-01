@@ -1,7 +1,7 @@
 import './helpers/bundled-packages.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {followsColors, placementOverride, placementColors, applyTileColors, writePreview, readPreview, clearPreview, rebaseDraft, PREVIEW_KEY, HIGHLIGHTS, TEXTS} from '../ui/placement-colors.js';
+import {followsColors, colorKeys, placementOverride, placementColors, applyTileColors, writePreview, readPreview, clearPreview, rebaseDraft, PREVIEW_KEY, HIGHLIGHTS, TEXTS} from '../ui/placement-colors.js';
 import {packageInfo} from '../ui/packages.js';
 import {packageEntry} from '../ui/widget-catalog.js';
 
@@ -36,6 +36,15 @@ test('widgets that follow General colors are the ones that can override them', (
   assert.ok(followsColors('plugin.x', {custom: packageEntry({id: 'plugin.x', title: 'X', tier: 'view', view: {theme: true}})}));
   assert.ok(!followsColors('plugin.y', {custom: packageEntry({id: 'plugin.y', title: 'Y', tier: 'view', view: {}})}));
   assert.ok(followsColors('plugin.v1', {custom: {id: 'plugin.v1', feed: 'mac'}}), 'single-value widgets use the tile colors');
+});
+
+test('a placement offers only the colors its widget shows', () => {
+  for (const kind of ['cpu', 'gpu', 'memory', 'disk', 'network', 'machine', 'power', 'interfaces', 'volumes']) assert.deepEqual(colorKeys(kind), ['accent', 'primary'], kind);
+  for (const kind of ['clock', 'world', 'focus', 'notes']) assert.deepEqual(colorKeys(kind), ['primary'], kind);
+  for (const kind of ['spotify', 'markets', 'empty']) assert.deepEqual(colorKeys(kind), [], kind);
+  assert.deepEqual(colorKeys('slackmentions', {slack: true}), []);
+  assert.deepEqual(colorKeys('omlx', {bundled: packageInfo.get('omlx')}), ['accent', 'primary']);
+  assert.deepEqual(colorKeys('emby', {bundled: packageInfo.get('emby')}), []);
 });
 
 test('a tile scopes its override and returns to General without one', () => {

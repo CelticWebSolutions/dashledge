@@ -11,7 +11,7 @@ import {catalogGroups,widgetInfo,installed,connectionsFor,defaultSource,useDefau
 import {packageFacts, permissionSummary} from './package-manifest.js';
 import {settingsForm,settingValues} from './package-settings.js';
 import {savedDefaults,defaultValues,differences,setDefaults,applyEverywhere} from './setting-defaults.js';
-import {HIGHLIGHTS,TEXTS,followsColors,placementOverride,writePreview,clearPreview,rebaseDraft} from './placement-colors.js';
+import {HIGHLIGHTS,TEXTS,followsColors,colorKeys,placementOverride,writePreview,clearPreview,rebaseDraft} from './placement-colors.js';
 import {connectionLabel} from './display-name.js';
 import {snmpAddress,typedSnmpAddress,snmpFields,SNMP_LEVELS,SNMP_AUTH,SNMP_PRIVACY} from './snmp-address.js';
 import {guestRows,parseGuests} from './proxmox-guests.js';
@@ -327,7 +327,11 @@ function placementPanel(p,i,s,assign,vertical){
       list.append(own);
       return list;
     };
-    drafted.append(group('Color',el('span','placement-label','Highlight'),swatches('Highlight','accent',HIGHLIGHTS),el('span','placement-label','Text'),swatches('Text','primary',TEXTS)));
+    // Only the colors this widget shows: a text-only tile has no Highlight to choose.
+    const keys=colorKeys(s.kind,{slack:!!slackWidgets[s.kind],custom,bundled:packageInfo.get(s.kind)}),rows=[];
+    if(keys.includes('accent'))rows.push(el('span','placement-label','Highlight'),swatches('Highlight','accent',HIGHLIGHTS));
+    if(keys.includes('primary'))rows.push(el('span','placement-label','Text'),swatches('Text','primary',TEXTS));
+    drafted.append(group('Color',...rows));
   }
   if(pkg){
     // This placement's values, and how far they are from the widget's defaults.
