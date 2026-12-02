@@ -11,7 +11,7 @@ import {appendPage,assignWidget,pickWidget,slotsNeedingFix} from './page-actions
 import {renderPageCards,cardKeys} from './page-switcher.js';
 import {general,loadGeneral,onGeneral} from './general.js';
 import {instrumentKinds,renderInstrument} from './instruments.js';
-import {mountOriginal,mountPackage,widgetSources} from './original-widgets.js';
+import {mountOriginal,mountPackage,widgetSources,packageConnections} from './original-widgets.js';
 import {titles,layout,readPath,originalKinds} from './model.js';
 import {addBundledDmdPage,ensure,state,current,activate,save,invoke,el,button,num} from './common.js';
 import {loadPackages,nativeViewport,packageInfo,installedPackages} from './packages.js';
@@ -240,9 +240,12 @@ function mount(){
   for(const p of shownPages){
     let view=mountedPages.get(p.id);
     // Package settings reach a live view by message, so they don't rebuild the page.
+    // A plugin's connector is opened with every connection its placement holds, so adding,
+    // editing or removing any of them rebuilds the page, not only the chosen one.
+    const plugin=s=>config.plugins.find(v=>v.id===s.kind);
     const signature=JSON.stringify([p.slots.map(({packageSettings,colors,...slot})=>slot),p.slots.map(s=>originalKinds.includes(s.kind)
       ?widgetSources(s.kind,s.source,config.sources)
-      :[config.plugins.find(v=>v.id===s.kind),config.sources.find(v=>v.id===s.source)])]);
+      :[plugin(s),config.sources.find(v=>v.id===s.source),packageConnections(s,plugin(s),config.sources)])]);
     if(view&&view.signature!==signature){removePage(view);view=null}
     if(view)view.tiles.forEach((tile,i)=>{
       const next=p.slots[i];

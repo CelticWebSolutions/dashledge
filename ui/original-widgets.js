@@ -21,6 +21,13 @@ export function placementConnections(kind, selected, sources, limit, min = 1) {
   }).slice(0, limit);
 }
 
+// What an installed package's connector is opened with: the placement's connections, each as
+// Rust receives it. The dashboard also compares this to know when a page must be rebuilt.
+export function packageConnections(slot, entry, connections) {
+  return placementConnections(slot.kind, slot.source, connections, entry?.sources?.max || 0, entry?.sources?.min ?? 1)
+    .map(s => ({name: s.name, address: s.address, ...(s.type ? {type: s.type} : {})}));
+}
+
 export function widgetSources(kind, selected, sources) {
   const limit = sourceLimit(kind);
   if (!limit) return [];
@@ -150,8 +157,7 @@ export function mountPackage(box, slot, entry, connections, {native = false, ope
   async function connect() {
     try {
       // Every connection the placement holds, its chosen one first, up to the manifest's count.
-      const held = placementConnections(slot.kind, slot.source, connections, entry.sources?.max || 0, entry.sources?.min ?? 1)
-        .map(s => ({name: s.name, address: s.address, ...(s.type ? {type: s.type} : {})}));
+      const held = packageConnections(slot, entry, connections);
       const opened = await invoke('package_open', {kind: slot.kind, viewer, connection: held[0] || null, connections: held});
       if (closed) { invoke('package_close', {id: opened.id, viewer}).catch(() => {}); return; }
       feed = opened.id;
