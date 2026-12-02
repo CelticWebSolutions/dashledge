@@ -12,7 +12,19 @@ audio.preservesPitch = true;
 let book = null; // {session, tracks, meta, index, rate, sleepAt, retried}
 let reportedAt = 0, playingSince = 0, listened = 0, pendingSeek = null;
 
-const position = () => (book ? book.tracks[book.index].start + (audio.currentTime || 0) : 0);
+// Until a track's metadata loads, its place is the seek still pending, not 0.
+const position = () => (book ? book.tracks[book.index].start + (pendingSeek ?? (audio.currentTime || 0)) : 0);
+
+// Start again from where it was: after a failed stream, play() on the same element only
+// rejects, so a tap on Play reloads the track.
+function reload() {
+  const at = locate(book.tracks, clampPosition(book.tracks, position())) || {index: book.index, offset: 0};
+  book.error = '';
+  book.retried = false;
+  load(at.index, at.offset, true);
+  report(true);
+}
+const resume = () => { if (book.error || audio.error) reload(); else audio.play().catch(() => {}); };
 
 function status() {
   if (!book) return 'stopped';
@@ -68,7 +80,7 @@ function nowPlaying() {
   } catch {}
   const chapters = book.meta.chapters || [];
   const handlers = {
-    play: () => audio.play().catch(() => {}),
+    play: () => book && resume(),
     pause: () => audio.pause(),
     seekbackward: e => seek(position() - (e?.seekOffset || 15)),
     seekforward: e => seek(position() + (e?.seekOffset || 30)),
@@ -101,7 +113,7 @@ const commands = {
     load(at.index, at.offset, true);
     report(true);
   },
-  play: () => { if (book.ended) seek(0, true); else audio.play().catch(() => {}); },
+  play: () => { if (book.ended) seek(0, true); else resume(); },
   pause: () => audio.pause(),
   seek: c => seek(c.value),
   skip: c => seek(position() + c.value),
@@ -147,7 +159,8 @@ audio.addEventListener('error', () => {
     setTimeout(() => { if (book) { const l = locate(book.tracks, at); load(l.index, l.offset, true); } }, 1500);
     return;
   }
-  book.error = 'Dashledge couldn’t stream this from the server.';
+  // Rust replaces this with why a read failed, when one did.
+  book.error = audio.error?.code === 4 ? 'This file’s format didn’t play on this Mac.' : 'Dashledge couldn’t stream this from the server.';
   book.loading = false;
   report(true);
 });

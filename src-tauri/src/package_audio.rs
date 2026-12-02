@@ -73,6 +73,8 @@ struct Session {
     done: bool,
     /// Ended, stopped or failed: the feed no longer needs to stay open for it.
     idle: bool,
+    /// Why the last read from the server failed, which the player's error reports.
+    failure: Option<String>,
 }
 
 static SESSION: LazyLock<Mutex<Option<Session>>> = LazyLock::new(Default::default);
@@ -133,6 +135,9 @@ pub(crate) fn ensure_window(app: &tauri::AppHandle) -> Result<(), String> {
     if app.get_webview_window(WINDOW).is_none() {
         tauri::WebviewWindowBuilder::new(app, WINDOW, tauri::WebviewUrl::App("audio.html".into()))
             .title("Dashledge Audio").visible(false).focused(false).skip_taskbar(true)
+            // A hidden window's web process is suspended between commands; the player's
+            // timers (the sleep timer, reports) and its loads must keep running.
+            .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
             .build().map_err(|e| e.to_string())?;
     }
     Ok(())
@@ -189,7 +194,7 @@ pub async fn package_audio_open(app: tauri::AppHandle, id: String, viewer: Strin
         let previous = slot.take().filter(|s| !s.done).map(|s| (s.feed, s.key, s.state));
         *slot = Some(Session { id: session.clone(), kind: kind.clone(), feed: id, target, auth, tracks: list.clone(), key: key.clone(), meta: meta.clone(),
             state: json!({"status": "loading", "position": position, "duration": total, "rate": rate}), listened: 0.0,
-            notified: Instant::now(), notified_status: String::new(), done: false, idle: false });
+            notified: Instant::now(), notified_status: String::new(), done: false, idle: false, failure: None });
         previous
     };
     CACHE.lock().unwrap().clear();
@@ -256,7 +261,7 @@ pub fn package_audio_report(app: tauri::AppHandle, window: tauri::WebviewWindow,
     if !["loading", "playing", "paused", "ended", "stopped", "error"].contains(&status.as_str()) {
         return Err("Unknown status.".into());
     }
-    let clean = json!({
+    let mut clean = json!({
         "status": status,
         "position": seconds(state.get("position")),
         "duration": seconds(state.get("duration")),
@@ -268,6 +273,12 @@ pub fn package_audio_report(app: tauri::AppHandle, window: tauri::WebviewWindow,
     let (kind, feed, key, view_state, tell) = {
         let mut slot = SESSION.lock().unwrap();
         let Some(s) = slot.as_mut().filter(|s| s.id == session) else { return Ok(()) };
+        // The player only knows its stream failed; Rust knows why.
+        if status == "error" {
+            if let Some(why) = &s.failure { clean["error"] = json!(why); }
+        } else if status == "playing" {
+            s.failure = None;
+        }
         s.state = clean.clone();
         s.listened += listened;
         let finished = matches!(status.as_str(), "ended" | "stopped" | "error");
@@ -390,6 +401,18 @@ async fn block(src: &Source, index: u64) -> Result<(Arc<Vec<u8>>, u64, String), 
     result
 }
 
+/// A read for the player failed: keep the reason for the player's error, log it where the
+/// widget's page in Settings shows it, and answer 502. Reasons are fixed text, never a URL.
+fn failed(src: &Source, token: &str, reason: &str) -> (u16, Vec<(&'static str, String)>, Vec<u8>) {
+    let reason: String = reason.chars().take(200).collect();
+    if let Some(s) = SESSION.lock().unwrap().as_mut().filter(|s| s.tracks.iter().any(|t| t.token == token)) {
+        s.failure = Some(reason.clone());
+    }
+    package_connector::log_line(&src.kind, "error", &format!("Audio: {reason}"));
+    crate::log(&format!("audio: {} couldn’t read a block: {reason}", src.kind));
+    (502, vec![], vec![])
+}
+
 /// Answer the player's request for `/<token>` with the bytes it asked for, one block at a
 /// time, and read the next block ahead.
 pub async fn serve(path: &str, range_header: Option<String>) -> (u16, Vec<(&'static str, String)>, Vec<u8>) {
@@ -399,7 +422,7 @@ pub async fn serve(path: &str, range_header: Option<String>) -> (u16, Vec<(&'sta
         Some(size) => size,
         None => match block(&src, 0).await {
             Ok((_, size, _)) => size,
-            Err(_) => return (502, vec![], vec![]),
+            Err(e) => return failed(&src, token, &e),
         },
     };
     let src = source(token).unwrap_or(src);
@@ -411,7 +434,7 @@ pub async fn serve(path: &str, range_header: Option<String>) -> (u16, Vec<(&'sta
     let (index, start, end) = plan(start, end);
     let (bytes, size, mime) = match block(&src, index).await {
         Ok(b) => b,
-        Err(_) => return (502, vec![], vec![]),
+        Err(e) => return failed(&src, token, &e),
     };
     let offset = (start - index * BLOCK) as usize;
     let last = ((end - index * BLOCK) as usize).min(bytes.len().saturating_sub(1));
@@ -517,7 +540,7 @@ mod tests {
     fn session_with(url: reqwest::Url, token: &str) {
         *SESSION.lock().unwrap() = Some(Session { id: "s".into(), kind: "plugin.x".into(), feed: "f".into(), target: None, auth: Auth::None,
             tracks: vec![Track { token: token.into(), url, start: 0.0, duration: 3600.0, size: None, mime: None }], key: "k".into(), meta: json!({}),
-            state: json!({}), listened: 0.0, notified: Instant::now(), notified_status: String::new(), done: false, idle: false });
+            state: json!({}), listened: 0.0, notified: Instant::now(), notified_status: String::new(), done: false, idle: false, failure: None });
         CACHE.lock().unwrap().clear();
     }
 
@@ -561,6 +584,10 @@ mod tests {
         let (status, _, body) = tauri::async_runtime::block_on(serve("/tok-page", Some("bytes=1500000-".into())));
         assert_eq!((status, body.len()), (502, 0), "nothing of a web page plays, even from its middle");
         assert!(sent.lock().unwrap().iter().any(|(a, _)| *a == 0), "the track's start was checked first");
+        let failure = SESSION.lock().unwrap().as_ref().and_then(|s| s.failure.clone());
+        assert_eq!(failure.as_deref(), Some("That isn’t an audio file Dashledge plays."), "the reason is kept for the player's error");
+        assert!(package_connector::logs_for("plugin.x").iter().any(|l| l.level == "error" && l.text.contains("isn’t an audio file")),
+            "and shown on the widget's page");
         *SESSION.lock().unwrap() = None;
     }
 
