@@ -177,7 +177,7 @@ That's a complete plugin. No package code runs outside the view, and the API key
 
 ## When you need a connector
 
-A connector is `connector.js`, run in its own JavaScript context with no files, processes or modules. It reaches only the connection's address and the extra `hosts` you declare, and Dashledge adds the credential to requests for the connection. It sends data to the view with `dashledge.emit(data)`.
+A connector is `connector.js`, run in its own JavaScript context with no files, processes or modules. It reaches only the connection's address and the extra `hosts` you declare (up to 48 origins), and Dashledge adds the credential to requests for the connection. It sends data to the view with `dashledge.emit(data)`.
 
 **A connector replaces `data` polls.** When the manifest has a `connector`, Dashledge doesn't poll `data` routes, so the connector fetches everything itself. The view then receives exactly what you emit: `data.queue` below, not `data.queue.value`. `actions`, `images` and `streams` keep working beside a connector.
 

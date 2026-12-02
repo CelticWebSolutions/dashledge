@@ -14,6 +14,33 @@ export const EVERY = '*';
 const isEvery = value => Array.isArray(value) && value.length === 1 && value[0] === EVERY;
 const copy = value => Array.isArray(value) ? [...value] : value && typeof value === 'object' ? {...value} : value;
 
+// A multi setting's list gets a search field past this many options.
+export const SEARCH_AFTER = 8;
+
+// Whether an option matches what's typed in a list's search field: every word, in its
+// label, detail or value, ignoring case.
+export function optionMatches(option, query) {
+  const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const haystack = [option.label, option.detail, option.value].filter(Boolean).join(' ').toLowerCase();
+  return words.every(word => haystack.includes(word));
+}
+
+// An ordered multi setting's chosen options first, in their saved order, then the rest
+// in the order they were offered.
+export function chosenFirst(options, chosen) {
+  const at = new Map((Array.isArray(chosen) ? chosen : []).map((value, i) => [value, i]));
+  const picked = options.filter(option => at.has(option.value)).sort((a, b) => at.get(a.value) - at.get(b.value));
+  return [...picked, ...options.filter(option => !at.has(option.value))];
+}
+
+// Move one chosen value up (-1) or down (+1) in a multi setting's list.
+export function moveChoice(list, value, step) {
+  const out = [...list], from = out.indexOf(value), to = from + step;
+  if (from < 0 || to < 0 || to >= out.length) return out;
+  [out[from], out[to]] = [out[to], out[from]];
+  return out;
+}
+
 function fallback(setting) {
   if (setting.default !== undefined) return copy(setting.default);
   if (setting.type === 'number') return setting.min ?? 0;
@@ -137,29 +164,64 @@ export function settingsForm({schema = [], draft, touch = false, brand = '', ico
       draw();
       changed();
     };
+    // A long list gets a search field; it only filters what's shown, never the value.
+    let query = '';
+    const search = el('input', 'package-settings-search');
+    search.type = 'search';
+    search.placeholder = 'Search ' + setting.label.toLowerCase();
+    search.setAttribute('aria-label', 'Search ' + setting.label);
+    search.oninput = () => { query = search.value; draw(); };
+    if (touch) keyboardFor(search, 'Search ' + setting.label, {maxLength: 64}, text => { query = text; draw(); });
+    const move = (value, step, label) => {
+      const control = button(step < 0 ? '↑' : '↓', () => {
+        draft[id] = moveChoice(draft[id], value, step);
+        draw();
+        changed();
+      }, 'package-settings-move');
+      control.setAttribute('aria-label', (step < 0 ? 'Move up: ' : 'Move down: ') + label);
+      return control;
+    };
     const draw = () => {
       const all = isEvery(draft[id]);
       every.checked = all;
       list.replaceChildren();
-      const options = optionsOf(setting, draft[id]);
-      if (!options.length) list.append(el('p', 'sub', setting.dynamic ? 'Nothing found yet.' : 'No options.'));
-      for (const option of options) {
+      const offered = optionsOf(setting, draft[id]);
+      const searching = offered.length > SEARCH_AFTER;
+      search.hidden = !searching;
+      // An ordered list shows the chosen options first, in their order.
+      const options = setting.ordered && !all ? chosenFirst(offered, draft[id]) : offered;
+      const shown = searching ? options.filter(option => optionMatches(option, query)) : options;
+      if (!offered.length) list.append(el('p', 'sub', setting.dynamic ? 'Nothing found yet.' : 'No options.'));
+      else if (!shown.length) list.append(el('p', 'sub', 'Nothing matches “' + query.trim() + '”.'));
+      const chosen = all ? [] : draft[id];
+      for (const option of shown) {
         const box = el('input'), row = el('label', 'package-settings-row');
         box.type = 'checkbox';
-        box.checked = all || draft[id].includes(option.value);
+        box.checked = all || chosen.includes(option.value);
         box.disabled = all;
         box.onchange = () => {
           const rest = draft[id].filter(value => value !== option.value);
           draft[id] = box.checked ? [...rest, option.value] : rest;
+          if (setting.ordered) draw();
           changed();
         };
         row.append(box, optionText(option));
+        const at = chosen.indexOf(option.value);
+        if (setting.ordered && at >= 0 && chosen.length > 1) {
+          const up = move(option.value, -1, option.label), down = move(option.value, 1, option.label);
+          up.disabled = at === 0;
+          down.disabled = at === chosen.length - 1;
+          const arrows = el('span', 'package-settings-moves');
+          arrows.append(up, down);
+          row.append(arrows);
+        }
         list.append(row);
       }
     };
     redraws.push(draw);
     draw();
-    wrap.append(everyLabel, list);
+    wrap.append(everyLabel, search, list);
+    if (setting.ordered) wrap.append(el('small', 'sub', 'Shown in this order. Ticked items come first; use the arrows to arrange them.'));
     if (setting.dynamic && choices) wrap.append(checkNow());
     return wrap;
   }

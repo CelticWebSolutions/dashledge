@@ -195,10 +195,18 @@ pub struct Setting {
     /// For a `names` setting: the `choice` or `multi` setting whose options it names.
     #[serde(default, rename = "for", skip_serializing_if = "Option::is_none")]
     pub for_setting: Option<String>,
+    /// For a `multi` setting: the order of the chosen options matters, so the editor
+    /// lets the user arrange them. The value lists them in that order.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ordered: bool,
 }
 
 /// The most options a view may offer for one dynamic setting, and a multi value's length.
 pub const MAX_CHOICES: usize = 64;
+
+/// The most hosts a connector may declare. Each is a grant the user approves, so a
+/// plugin that watches many public services, such as status pages, can list them all.
+pub const MAX_CONNECTOR_HOSTS: usize = 48;
 
 /// A value a view may offer for a dynamic setting, and a `names` key: 1–128 ASCII
 /// letters, digits, `.`, `_`, `:`, `@`, `/` or `-`, so `front_door` and `user@host` fit.
@@ -1306,10 +1314,14 @@ pub fn validate(raw: &Value, origin: Origin) -> Result<Manifest, String> {
     }
     if let Some(connector) = &mut manifest.connector {
         file_with(&connector.entry, "Connector entry", &[".js"])?;
-        if connector.hosts.len() > 8 {
-            return fail("A connector may declare at most 8 hosts.");
+        if connector.hosts.len() > MAX_CONNECTOR_HOSTS {
+            return fail(format!("A connector may declare at most {MAX_CONNECTOR_HOSTS} hosts."));
         }
         connector.hosts = connector.hosts.iter().map(|h| host_origin(h)).collect::<Result<_, _>>()?;
+        let mut seen = HashSet::new();
+        if let Some(host) = connector.hosts.iter().find(|h| !seen.insert(h.as_str())) {
+            return fail(format!("Connector host “{host}” is declared twice."));
+        }
         if connector.storage > 1024 * 1024 {
             return fail("Connector storage is limited to 1 MiB.");
         }
@@ -1471,6 +1483,9 @@ fn normalize_setting(setting: &mut Setting) -> Result<(), String> {
     }
     if setting.dynamic && !setting.options.is_empty() {
         return fail(format!("Setting “{id}”: a dynamic setting gets its options from the view, not from options."));
+    }
+    if setting.ordered && setting.kind != SettingKind::Multi {
+        return fail(format!("Setting “{id}”: only multi settings can be ordered."));
     }
     if (setting.kind == SettingKind::Names) != setting.for_setting.is_some() {
         return fail(format!("Setting “{id}”: names settings, and only they, declare `for`."));
@@ -2044,6 +2059,19 @@ mod tests {
     }
 
     #[test]
+    fn connector_hosts_are_capped_and_unique() {
+        let many: Vec<String> = (0..MAX_CONNECTOR_HOSTS).map(|i| format!("https://status{i}.example.com")).collect();
+        assert!(validate(&with(installed(), "/connector/hosts", json!(many)), Origin::Installed).is_ok(), "48 hosts fit");
+        let mut over = many.clone();
+        over.push("https://one-more.example.com".into());
+        let err = validate(&with(installed(), "/connector/hosts", json!(over)), Origin::Installed).unwrap_err();
+        assert!(err.contains("at most 48 hosts"), "{err}");
+        // The same origin twice, even spelled differently, is one grant listed twice.
+        let twice = json!(["https://status.example.com", "https://STATUS.example.com/"]);
+        assert!(validate(&with(installed(), "/connector/hosts", twice), Origin::Installed).is_err());
+    }
+
+    #[test]
     fn routes_are_relative_and_placeholders_only_in_actions() {
         for bad in ["/api/status", "https://evil.example/x", "api/../admin", "api//x"] {
             assert!(validate(&with(installed(), "/data/0/path", json!(bad)), Origin::Installed).is_err(), "{bad}");
@@ -2193,6 +2221,23 @@ mod tests {
         assert!(dynamic(json!([{"id": "a", "label": "A", "type": "toggle", "dynamic": true}])).is_err());
         let pin = dynamic(json!([{"id": "pin", "label": "Pin", "type": "choice", "dynamic": true}])).unwrap();
         assert_eq!(pin.settings[0].default, Some(json!("")));
+    }
+
+    #[test]
+    fn only_multi_settings_are_ordered() {
+        let ordered = dynamic(json!([{"id": "a", "label": "A", "type": "multi", "dynamic": true, "ordered": true,
+            "default": ["github", "page:status.example.com"]}])).unwrap();
+        assert!(ordered.settings[0].ordered);
+        assert_eq!(serde_json::to_value(&ordered).unwrap()["settings"][0]["ordered"], json!(true));
+        let plain = dynamic(json!([{"id": "a", "label": "A", "type": "multi", "dynamic": true}])).unwrap();
+        assert!(!plain.settings[0].ordered);
+        assert!(serde_json::to_value(&plain).unwrap()["settings"][0].get("ordered").is_none(), "left out when false");
+        for kind in ["choice", "text", "toggle"] {
+            let mut setting = json!({"id": "a", "label": "A", "type": kind, "ordered": true});
+            if kind == "choice" { setting["dynamic"] = json!(true); }
+            let list = json!([{"id": "m", "label": "M", "type": "multi", "dynamic": true}, setting]);
+            assert!(dynamic(list).unwrap_err().contains("only multi settings can be ordered"), "{kind}");
+        }
     }
 
     #[test]
