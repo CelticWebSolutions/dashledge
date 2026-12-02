@@ -5,7 +5,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {addOriginalPages,initial,originalKinds,pagelessKinds} from '../ui/model.js';
-import {widgetSources, placementConnections} from '../ui/original-widgets.js';
+import {widgetSources, placementConnections, packageConnections} from '../ui/original-widgets.js';
 import {modelControls} from '../widgets/packages/omlx/collector/model-control.mjs';
 
 test('upgrade adds missing full-screen dashboards once and honors later edits', () => {
@@ -91,6 +91,31 @@ test('an installed package gets its chosen connection first, then its others, on
   assert.deepEqual(placementConnections('plugin.media', 'b', sources, 4).map(s => s.id), ['b', 'a', 'e']);
   assert.deepEqual(placementConnections('plugin.media', 'b', sources, 1).map(s => s.id), ['b']);
   assert.deepEqual(placementConnections('plugin.media', 'missing', sources, 4), []);
+});
+
+test('a plugin placement\'s connections change when any of them is added, edited or removed', async () => {
+  const entry = {id: 'plugin.lab', sources: {min: 1, max: 4}};
+  const slot = {kind: 'plugin.lab', source: 'a'};
+  const sources = [
+    {id: 'a', kind: 'plugin.lab', name: '', address: 'http://one.local:8188/', type: 'comfyui'},
+    {id: 'b', kind: 'plugin.lab', name: '', address: 'http://one.local:8189/', type: 'lab'},
+  ];
+  const before = JSON.stringify(packageConnections(slot, entry, sources));
+  assert.deepEqual(JSON.parse(before), [
+    {name: '', address: 'http://one.local:8188/', type: 'comfyui'},
+    {name: '', address: 'http://one.local:8189/', type: 'lab'},
+  ]);
+  const added = [...sources, {id: 'c', kind: 'plugin.lab', name: '', address: 'http://two.local:8189/', type: 'lab'}];
+  assert.notEqual(JSON.stringify(packageConnections(slot, entry, added)), before, 'a connection the placement did not choose');
+  const edited = sources.map(s => s.id === 'b' ? {...s, address: 'http://one.local:9000/'} : s);
+  assert.notEqual(JSON.stringify(packageConnections(slot, entry, edited)), before, 'another connection\'s address');
+  assert.notEqual(JSON.stringify(packageConnections(slot, entry, sources.slice(0, 1))), before, 'a removed connection');
+  const other = [...sources, {id: 'z', kind: 'plugin.other', name: '', address: 'http://x.local/'}];
+  assert.equal(JSON.stringify(packageConnections(slot, entry, other)), before, 'another widget\'s connection changes nothing');
+  assert.deepEqual(packageConnections(slot, {id: 'plugin.lab'}, sources), [], 'a package without connections holds none');
+  // The dashboard rebuilds a page from this list, not from the chosen connection alone.
+  const dashboard = await (await import('node:fs/promises')).readFile(new URL('../ui/dashboard.js', import.meta.url), 'utf8');
+  assert.match(dashboard, /const signature=[^;]*packageConnections\(s,plugin\(s\),config\.sources\)/);
 });
 
 test('a widget whose connections are optional gets its saved ones without choosing one', () => {
