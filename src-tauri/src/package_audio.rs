@@ -51,6 +51,16 @@ struct Track {
     duration: f64,
     size: Option<u64>,
     mime: Option<String>,
+    part: Part,
+}
+
+/// What a token answers: a file streamed in blocks, an HLS playlist (rewritten to this
+/// scheme's tokens, kept whole), or one of that playlist's segments.
+#[derive(Clone)]
+enum Part {
+    File,
+    Playlist(Arc<String>),
+    Segment,
 }
 
 struct Session {
@@ -75,6 +85,8 @@ struct Session {
     idle: bool,
     /// Why the last read from the server failed, which the player's error reports.
     failure: Option<String>,
+    /// The segments of an HLS track's playlist, by token.
+    segments: Vec<Track>,
 }
 
 static SESSION: LazyLock<Mutex<Option<Session>>> = LazyLock::new(Default::default);
@@ -168,13 +180,33 @@ pub async fn package_audio_open(app: tauri::AppHandle, id: String, viewer: Strin
     let target = connection.as_ref().map(|c| Target::new(&kind, &c.address)).transpose()?;
     let auth = manifest.auth_for(connection.as_ref().and_then(|c| c.source_type.as_deref()));
     let mut list = Vec::with_capacity(tracks.len());
+    let mut segments = Vec::new();
     let mut start = 0.0;
     for t in &tracks {
         if !t.duration.is_finite() || t.duration <= 0.0 || t.duration > 200.0 * 3600.0 {
             return Err("Each track needs its length in seconds.".into());
         }
         let url = crate::package_media::declared_url(&manifest, &manifest.media, "audio file", target.as_ref(), &t.path)?;
-        list.push(Track { token: random_id(), url, start, duration: t.duration, size: None, mime: None });
+        let token = random_id();
+        if url.path().ends_with(".m3u8") {
+            // A server converting as it plays (HLS): the playlist is read now, its segments
+            // checked against the manifest's `media` routes and given tokens of their own.
+            let target = target.as_ref().ok_or("Choose a connection for this widget.")?;
+            let text = read_playlist(&kind, target, &auth, url.clone()).await?;
+            let (rewritten, parts) = rewrite_playlist(&text, &url, &target.base, |path| {
+                crate::package_media::declared_url(&manifest, &manifest.media, "audio file", Some(target), path)
+            })?;
+            if segments.len() + parts.len() > MAX_SEGMENTS {
+                return Err("That stream has too many segments.".into());
+            }
+            for (token, url) in parts {
+                segments.push(Track { token, url, start: 0.0, duration: 0.0, size: None, mime: None, part: Part::Segment });
+            }
+            let size = rewritten.len() as u64;
+            list.push(Track { token, url, start, duration: t.duration, size: Some(size), mime: Some(PLAYLIST.into()), part: Part::Playlist(Arc::new(rewritten)) });
+        } else {
+            list.push(Track { token, url, start, duration: t.duration, size: None, mime: None, part: Part::File });
+        }
         start += t.duration;
     }
     let total = start;
@@ -185,16 +217,18 @@ pub async fn package_audio_open(app: tauri::AppHandle, id: String, viewer: Strin
     let session = random_id();
     // Check the first track it will play is audio before anything starts.
     let at = locate(&list.iter().map(|t| (t.start, t.duration)).collect::<Vec<_>>(), position).map_or(0, |(i, _)| i);
-    let probe = package_connector::open_range(&kind, target.as_ref(), &auth, list[at].url.clone(), 0, 63, None, "audio/*", READ_TIMEOUT).await?;
-    let mime = audio_kind(&probe.bytes)?;
-    list[at].size = Some(probe.size);
-    list[at].mime = Some(audio_mime(mime).into());
+    if matches!(list[at].part, Part::File) {
+        let probe = package_connector::open_range(&kind, target.as_ref(), &auth, list[at].url.clone(), 0, 63, None, "audio/*", READ_TIMEOUT).await?;
+        let mime = audio_kind(&probe.bytes)?;
+        list[at].size = Some(probe.size);
+        list[at].mime = Some(audio_mime(mime).into());
+    }
     let previous = {
         let mut slot = SESSION.lock().unwrap();
         let previous = slot.take().filter(|s| !s.done).map(|s| (s.feed, s.key, s.state));
         *slot = Some(Session { id: session.clone(), kind: kind.clone(), feed: id, target, auth, tracks: list.clone(), key: key.clone(), meta: meta.clone(),
             state: json!({"status": "loading", "position": position, "duration": total, "rate": rate}), listened: 0.0,
-            notified: Instant::now(), notified_status: String::new(), done: false, idle: false, failure: None });
+            notified: Instant::now(), notified_status: String::new(), done: false, idle: false, failure: None, segments });
         previous
     };
     CACHE.lock().unwrap().clear();
@@ -207,6 +241,81 @@ pub async fn package_audio_open(app: tauri::AppHandle, id: String, viewer: Strin
     let tracks: Vec<Value> = list.iter().map(|t| json!({"url": format!("{SCHEME}://localhost/{}", t.token), "start": t.start, "duration": t.duration})).collect();
     emit_command(&app, json!({"op": "load", "session": session, "tracks": tracks, "position": position, "rate": rate, "meta": meta}))?;
     Ok(json!({"session": session, "duration": total}))
+}
+
+const PLAYLIST: &str = "application/vnd.apple.mpegurl";
+const MAX_PLAYLIST: u64 = 2 * 1024 * 1024;
+const MAX_SEGMENTS: usize = 20_000;
+
+/// Read an HLS playlist with the connection's credential, masked like any reply.
+async fn read_playlist(kind: &str, target: &Target, auth: &Auth, url: reqwest::Url) -> Result<String, String> {
+    let request = package_connector::Request { url, method: "GET".into(), headers: vec![("Accept".into(), format!("{PLAYLIST}, audio/mpegurl"))],
+        body: None, timeout: Some(READ_TIMEOUT), range: None };
+    let mut reply = package_connector::open(kind, Some(target), auth, request).await?;
+    if reply.status != 200 {
+        return Err(format!("The server returned HTTP {} for the stream.", reply.status));
+    }
+    let mut masker = reply.masker();
+    let mut body = Vec::new();
+    while let Some(piece) = reply.chunk().await? {
+        body.extend(masker.push(&piece));
+        if body.len() as u64 > MAX_PLAYLIST { return Err("That stream’s playlist is too large.".into()); }
+    }
+    body.extend(masker.finish());
+    String::from_utf8(body).map_err(|_| "That stream’s playlist isn’t text.".to_string())
+}
+
+/// Point an HLS media playlist's segments (and an fMP4 init section) at this scheme's
+/// tokens. Each URI is resolved against the playlist and must lie under the connection's
+/// address and match `declare` (the manifest's `media` routes). A master playlist, an
+/// encrypted one, or a URI elsewhere is refused.
+fn rewrite_playlist(text: &str, playlist: &reqwest::Url, base: &reqwest::Url,
+    declare: impl Fn(&str) -> Result<reqwest::Url, String>) -> Result<(String, Vec<(String, reqwest::Url)>), String> {
+    if !text.trim_start().starts_with("#EXTM3U") {
+        return Err("That isn’t a stream playlist.".into());
+    }
+    let mut parts = Vec::new();
+    let mut resolve = |uri: &str| -> Result<String, String> {
+        let full = playlist.join(uri.trim()).map_err(|_| "A stream segment has an address Dashledge can’t read.".to_string())?;
+        let path = full.as_str().strip_prefix(base.as_str()).filter(|_| full.origin() == base.origin())
+            .ok_or("A stream segment is outside this connection.")?;
+        let url = declare(path)?;
+        let token = random_id();
+        parts.push((token.clone(), url));
+        Ok(format!("{SCHEME}://localhost/{token}"))
+    };
+    let mut out = String::with_capacity(text.len() + 64);
+    for line in text.lines() {
+        let line = line.trim_end();
+        if line.starts_with("#EXT-X-STREAM-INF") || line.starts_with("#EXT-X-I-FRAME-STREAM-INF") {
+            return Err("Ask the server for one rendition, not a choice of them.".into());
+        }
+        if line.starts_with("#EXT-X-KEY") && !line.contains("METHOD=NONE") {
+            return Err("That stream is encrypted.".into());
+        }
+        if let Some(rest) = line.strip_prefix("#EXT-X-MAP:") {
+            let uri = rest.split("URI=\"").nth(1).and_then(|r| r.split('"').next()).ok_or("A stream's init section has no address.")?;
+            out.push_str(&format!("#EXT-X-MAP:URI=\"{}\"", resolve(uri)?));
+        } else if line.is_empty() || line.starts_with('#') {
+            out.push_str(line);
+        } else {
+            out.push_str(&resolve(line)?);
+        }
+        out.push('\n');
+    }
+    Ok((out, parts))
+}
+
+/// What an HLS segment's first bytes say it is: MPEG-TS, fragmented MP4, or ADTS AAC.
+fn segment_kind(head: &[u8]) -> Option<&'static str> {
+    match head {
+        [0x47, ..] => Some("video/mp2t"),
+        [_, _, _, _, b's' | b'f' | b'm', b't' | b'y' | b'o', b'y' | b'o', b'p' | b'f', ..] => Some("audio/mp4"),
+        [_, _, _, _, b's', b'i', b'd', b'x', ..] => Some("audio/mp4"),
+        [0xff, 0xf1 | 0xf9, ..] => Some("audio/aac"),
+        [b'I', b'D', b'3', ..] => Some("audio/aac"),
+        _ => None,
+    }
 }
 
 /// What a track's first bytes say it is, for the player. Matroska (`.mka`, `.mkv`) shares
@@ -370,13 +479,13 @@ struct Source {
 fn source(token: &str) -> Option<Source> {
     let slot = SESSION.lock().unwrap();
     let s = slot.as_ref().filter(|s| !s.done)?;
-    let track = s.tracks.iter().find(|t| t.token == token)?.clone();
+    let track = s.tracks.iter().chain(s.segments.iter()).find(|t| t.token == token)?.clone();
     Some(Source { kind: s.kind.clone(), target: s.target.clone(), auth: s.auth.clone(), track })
 }
 
 fn learned(token: &str, size: u64, mime: Option<String>) {
     if let Some(s) = SESSION.lock().unwrap().as_mut() {
-        if let Some(t) = s.tracks.iter_mut().find(|t| t.token == token) {
+        if let Some(t) = s.tracks.iter_mut().chain(s.segments.iter_mut()).find(|t| t.token == token) {
             t.size = Some(size);
             if mime.is_some() { t.mime = mime; }
         }
@@ -410,8 +519,11 @@ async fn block(src: &Source, index: u64) -> Result<(Arc<Vec<u8>>, u64, String), 
         let ranged = package_connector::open_range(&src.kind, src.target.as_ref(), &src.auth, t.url.clone(), index * BLOCK, (index + 1) * BLOCK - 1,
             t.size, "audio/*", READ_TIMEOUT).await?;
         let mime = if index == 0 {
-            let kind = audio_kind(&ranged.bytes)?;
-            Some(audio_mime(kind).to_string())
+            if matches!(t.part, Part::Segment) {
+                Some(segment_kind(&ranged.bytes).ok_or("A segment of that stream isn’t audio Dashledge plays.")?.to_string())
+            } else {
+                Some(audio_mime(audio_kind(&ranged.bytes)?).to_string())
+            }
         } else { None };
         learned(&t.token, ranged.size, mime);
         let bytes = Arc::new(ranged.bytes);
@@ -427,7 +539,7 @@ async fn block(src: &Source, index: u64) -> Result<(Arc<Vec<u8>>, u64, String), 
 /// widget's page in Settings shows it, and answer 502. Reasons are fixed text, never a URL.
 fn failed(src: &Source, token: &str, reason: &str) -> (u16, Vec<(&'static str, String)>, Vec<u8>) {
     let reason: String = reason.chars().take(200).collect();
-    if let Some(s) = SESSION.lock().unwrap().as_mut().filter(|s| s.tracks.iter().any(|t| t.token == token)) {
+    if let Some(s) = SESSION.lock().unwrap().as_mut().filter(|s| s.tracks.iter().chain(s.segments.iter()).any(|t| t.token == token)) {
         s.failure = Some(reason.clone());
     }
     package_connector::log_line(&src.kind, "error", &format!("Audio: {reason}"));
@@ -441,6 +553,10 @@ fn failed(src: &Source, token: &str, reason: &str) -> (u16, Vec<(&'static str, S
 pub async fn serve(path: &str, range_header: Option<String>) -> (u16, Vec<(&'static str, String)>, Vec<u8>) {
     let token = path.trim_start_matches('/');
     let Some(src) = source(token) else { return (404, vec![], vec![]) };
+    if let Part::Playlist(text) = &src.track.part {
+        return (200, vec![("Content-Type", PLAYLIST.into()), ("Cache-Control", "no-store".into()), ("Content-Length", text.len().to_string())],
+            text.as_bytes().to_vec());
+    }
     let size = match src.track.size {
         Some(size) => size,
         None => match block(&src, 0).await {
@@ -562,8 +678,8 @@ mod tests {
 
     fn session_with(url: reqwest::Url, token: &str) {
         *SESSION.lock().unwrap() = Some(Session { id: "s".into(), kind: "plugin.x".into(), feed: "f".into(), target: None, auth: Auth::None,
-            tracks: vec![Track { token: token.into(), url, start: 0.0, duration: 3600.0, size: None, mime: None }], key: "k".into(), meta: json!({}),
-            state: json!({}), listened: 0.0, notified: Instant::now(), notified_status: String::new(), done: false, idle: false, failure: None });
+            tracks: vec![Track { token: token.into(), url, start: 0.0, duration: 3600.0, size: None, mime: None, part: Part::File }], key: "k".into(), meta: json!({}),
+            state: json!({}), listened: 0.0, notified: Instant::now(), notified_status: String::new(), done: false, idle: false, failure: None, segments: vec![] });
         CACHE.lock().unwrap().clear();
     }
 
@@ -626,6 +742,40 @@ mod tests {
         assert!(audio_kind(&header("matroska")).unwrap_err().contains("Matroska"));
         assert!(audio_kind(&[0x1a, 0x45, 0xdf, 0xa3, 0x80]).is_err(), "no DocType to read: not played as WebM");
         assert_eq!(audio_kind(b"ID3\x03\0\0\0\0\0\0"), Ok("audio/mpeg"));
+    }
+
+    #[test]
+    fn an_hls_playlist_points_its_segments_at_tokens_and_stays_on_the_connection() {
+        let base = reqwest::Url::parse("http://abs.test/audiobookshelf/").unwrap();
+        let list = base.join("hls/s1/output.m3u8").unwrap();
+        let declare = |path: &str| if path.starts_with("hls/") { Ok(base.join(path).unwrap()) } else { Err(format!("not declared: {path}")) };
+        let text = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:6.0,\noutput-0.ts\n#EXTINF:6.0,\n/audiobookshelf/hls/s1/output-1.ts\n#EXT-X-ENDLIST\n";
+        let (out, parts) = rewrite_playlist(text, &list, &base, declare).unwrap();
+        let urls: Vec<String> = parts.iter().map(|(_, u)| u.to_string()).collect();
+        assert_eq!(urls, ["http://abs.test/audiobookshelf/hls/s1/init.mp4", "http://abs.test/audiobookshelf/hls/s1/output-0.ts",
+            "http://abs.test/audiobookshelf/hls/s1/output-1.ts"]);
+        assert!(!out.contains("output-") && !out.contains("init.mp4"), "no server address reaches the player");
+        assert_eq!(out.matches("dashledge-audio://localhost/").count(), 3);
+        assert!(out.contains("#EXTINF:6.0,") && out.contains("#EXT-X-ENDLIST"));
+        for (bad, why) in [
+            ("#EXTM3U\n#EXTINF:6,\nhttp://elsewhere.test/hls/s1/a.ts\n", "outside"),
+            ("#EXTM3U\n#EXTINF:6,\n../../api/me\n", "not declared"),
+            ("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8\n", "rendition"),
+            ("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n", "encrypted"),
+            ("<html>", "playlist"),
+        ] {
+            let error = rewrite_playlist(bad, &list, &base, declare).unwrap_err();
+            assert!(error.contains(why), "{bad}: {error}");
+        }
+    }
+
+    #[test]
+    fn segments_must_look_like_audio_segments() {
+        assert_eq!(segment_kind(&[0x47, 0x40, 0x11]), Some("video/mp2t"));
+        assert_eq!(segment_kind(b"\0\0\0\x18stypmsdh"), Some("audio/mp4"));
+        assert_eq!(segment_kind(b"\0\0\0\x18ftypiso5"), Some("audio/mp4"));
+        assert_eq!(segment_kind(b"\0\0\0\x18moof"), Some("audio/mp4"));
+        assert_eq!(segment_kind(b"<html>"), None);
     }
 
     #[test]
