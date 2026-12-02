@@ -44,7 +44,7 @@ test('each plugin shows where it stands and offers the right action', () => {
 
   const fromFile = plugin({installed: '1.1.0', origin: 'installed'});
   assert.equal(pluginStatus(fromFile).label, 'Unverified');
-  assert.equal(pluginAction(fromFile).label, 'Replace with Marketplace version');
+  assert.equal(pluginAction(fromFile).label, 'Replace with Plugin Directory version');
 
   const unpacked = plugin({installed: '1.1.0', origin: 'unpacked'});
   assert.equal(pluginStatus(unpacked).label, 'Unpacked');

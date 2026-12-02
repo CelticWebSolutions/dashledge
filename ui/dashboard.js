@@ -149,8 +149,8 @@ function renderTile(t){
   }
   if(custom?.disabled){
     const note=el('div','package-disabled');
-    note.append(el('strong','',title+' is turned off'),el('p','','The Marketplace pulled this version: '+custom.disabled+' Update or remove it in Settings › Marketplace.'));
-    note.append(button('Open in Marketplace',()=>openSettingsAt({tab:'Marketplace',widget:kind}).catch(e=>{note.querySelector('p').textContent=String(e)})));
+    note.append(el('strong','',title+' is turned off'),el('p','','The Plugin Directory pulled this version: '+custom.disabled+' Update or remove it in Settings › Widgets › Plugin Directory.'));
+    note.append(button('Open in Plugin Directory',()=>openSettingsAt({tab:'Marketplace',widget:kind}).catch(e=>{note.querySelector('p').textContent=String(e)})));
     box.replaceChildren(note);return;
   }
   // A widget alone on its page renders at the display's real size if its manifest asks.

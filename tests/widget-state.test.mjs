@@ -19,7 +19,7 @@ test('trust says who a widget comes from', () => {
   const config = layout(), market = new Set(['plugin.dashledge.status', 'plugin.someone.clock']);
   assert.equal(widgetTrust(config, 'cpu').label, 'Built in');
   assert.equal(widgetTrust(config, 'plugin.dashledge.status', {marketIds: market}).label, 'Dashledge');
-  assert.equal(widgetTrust(config, 'plugin.someone.clock', {marketIds: market}).label, 'Marketplace');
+  assert.equal(widgetTrust(config, 'plugin.someone.clock', {marketIds: market}).label, 'Community');
   assert.equal(widgetTrust(config, 'plugin.someone.clock').label, 'Unverified', 'installed from a file');
   config.plugins[1].unpacked = true;
   assert.equal(widgetTrust(config, 'plugin.someone.clock', {marketIds: market}).label, 'Unpacked', 'a loaded folder wins');

@@ -47,7 +47,7 @@ impl Registry {
             return Ok(registry);
         }
         if KEYS.is_empty() {
-            return Err("The Marketplace isn’t available in this build yet.".into());
+            return Err("The Plugin Directory isn’t available in this build yet.".into());
         }
         Ok(Registry { base: Url::parse(REGISTRY).map_err(|e| e.to_string())?, keys: KEYS.iter().map(|k| k.to_string()).collect() })
     }
@@ -151,19 +151,19 @@ fn client(timeout: u64) -> Result<Client, String> {
 
 /// GET a registry file, refusing redirects and anything larger than `max`.
 async fn get(url: Url, max: usize, timeout: u64) -> Result<Vec<u8>, String> {
-    let unreachable = |_| "Could not reach the Marketplace. Check this Mac’s connection and try again.".to_string();
+    let unreachable = |_| "Could not reach the Plugin Directory. Check this Mac’s connection and try again.".to_string();
     let mut res = client(timeout)?.get(url).send().await.map_err(unreachable)?;
     if !res.status().is_success() {
-        return Err(format!("The Marketplace answered {}.", res.status()));
+        return Err(format!("The Plugin Directory answered {}.", res.status()));
     }
     if res.content_length().is_some_and(|n| n > max as u64) {
-        return Err("A Marketplace download is larger than allowed.".into());
+        return Err("A Plugin Directory download is larger than allowed.".into());
     }
     let mut out = Vec::new();
     while let Some(chunk) = res.chunk().await.map_err(unreachable)? {
         out.extend_from_slice(&chunk);
         if out.len() > max {
-            return Err("A Marketplace download is larger than allowed.".into());
+            return Err("A Plugin Directory download is larger than allowed.".into());
         }
     }
     Ok(out)
@@ -201,13 +201,13 @@ fn download_key(registry: &Registry, id: &str, version: &str) -> String {
 
 /// The package bytes for one catalog version, checked against its sha256.
 async fn package(registry: &Registry, catalog: &Catalog, id: &str, version: &str) -> Result<Vec<u8>, String> {
-    let plugin = catalog.plugin(id).ok_or("This plugin isn’t in the Marketplace.")?;
-    let entry = plugin.versions.iter().find(|v| v.version == version).ok_or("That version isn’t in the Marketplace.")?;
+    let plugin = catalog.plugin(id).ok_or("This plugin isn’t in the Plugin Directory.")?;
+    let entry = plugin.versions.iter().find(|v| v.version == version).ok_or("That version isn’t in the Plugin Directory.")?;
     if let Some(revoked) = catalog.revoked(id, version) {
-        return Err(format!("This version was pulled from the Marketplace: {}", revoked.reason));
+        return Err(format!("This version was pulled from the Plugin Directory: {}", revoked.reason));
     }
     if catalog.expired(now()) {
-        return Err("The Marketplace catalog is out of date. Try again later.".into());
+        return Err("The Plugin Directory catalog is out of date. Try again later.".into());
     }
     let key = download_key(registry, id, version);
     if let Some((_, bytes)) = DOWNLOADS.lock().unwrap().iter().find(|(k, _)| *k == key) {
@@ -215,7 +215,7 @@ async fn package(registry: &Registry, catalog: &Catalog, id: &str, version: &str
     }
     let bytes = get(registry.url(&entry.path)?, package_store::MAX_PACKAGE, 120).await?;
     if catalog::sha256_hex(&bytes) != entry.sha256 {
-        return Err("The downloaded package doesn’t match the Marketplace catalog, so it wasn’t installed.".into());
+        return Err("The downloaded package doesn’t match the Plugin Directory catalog, so it wasn’t installed.".into());
     }
     let mut downloads = DOWNLOADS.lock().unwrap();
     downloads.retain(|(k, _)| *k != key);
@@ -242,7 +242,7 @@ pub async fn inspect(registry: &Registry, dir: &Path, id: &str, version: &str) -
     let (raw, files) = package_store::extract(&bytes)?;
     let manifest = package_store::check_for_this_app(&raw, &files)?;
     if manifest.id != id || manifest.version.as_deref() != Some(version) {
-        return Err("The downloaded package isn’t the version the Marketplace lists.".into());
+        return Err("The downloaded package isn’t the version the Plugin Directory lists.".into());
     }
     let mut sheet = package_store::sheet_info(manifest, &files, package_store::lookup_installed)?;
     sheet["marketplace"] = json!({"id": id, "version": version});
@@ -256,7 +256,7 @@ pub async fn install(registry: &Registry, dir: &Path, root: &Path, id: &str, ver
     let bytes = package(registry, &catalog, id, version).await?;
     let info = package_store::install_bytes(root, &bytes)?;
     if info.manifest.id != id {
-        return Err("The downloaded package isn’t the plugin the Marketplace lists.".into());
+        return Err("The downloaded package isn’t the plugin the Plugin Directory lists.".into());
     }
     let _guard = LOCK.lock().unwrap();
     let mut record = load(dir);
@@ -288,7 +288,7 @@ pub async fn image(registry: &Registry, dir: &Path, path: &str) -> Result<String
         .ok_or("The catalog doesn’t list that image.")?;
     let bytes = get(registry.url(&asset.path)?, MAX_IMAGE, 30).await?;
     if catalog::sha256_hex(&bytes) != asset.sha256 {
-        return Err("A Marketplace image doesn’t match the catalog.".into());
+        return Err("A Plugin Directory image doesn’t match the catalog.".into());
     }
     let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         "image/png"
@@ -297,7 +297,7 @@ pub async fn image(registry: &Registry, dir: &Path, path: &str) -> Result<String
     } else if path.ends_with(".svg") && std::str::from_utf8(&bytes).is_ok_and(|s| s.contains("<svg")) {
         "image/svg+xml"
     } else {
-        return Err("A Marketplace image isn’t a PNG, JPEG or SVG.".into());
+        return Err("A Plugin Directory image isn’t a PNG, JPEG or SVG.".into());
     };
     Ok(format!("data:{mime};base64,{}", STANDARD.encode(bytes)))
 }
@@ -476,7 +476,7 @@ pub fn submission(raw: &Value, files: &package_store::Files) -> Result<Submissio
     let manifest = package_store::check_for_this_app(raw, files)?;
     let parts: Vec<&str> = manifest.id.splitn(3, '.').collect();
     let [_, publisher, name] = parts.as_slice() else {
-        return Err("A Marketplace ID is plugin.<your GitHub login>.<name>, such as plugin.alice.radarr-queue.".into());
+        return Err("A Plugin Directory ID is plugin.<your GitHub login>.<name>, such as plugin.alice.radarr-queue.".into());
     };
     let version = manifest.version.clone().filter(|v| semver::Version::parse(v).is_ok_and(|s| s.build.is_empty()))
         .ok_or("Give widget.json a version such as 1.0.0 before you submit.")?;
@@ -539,7 +539,7 @@ pub fn open_registry_page(window: tauri::WebviewWindow, url: String) -> Result<(
     package_store::settings_only(&window)?;
     let ok = Url::parse(&url).is_ok_and(|u| u.scheme() == "https" && u.host_str() == Some("github.com") && u.path().starts_with("/dgruhin-hrizn/dashledge-plugins"));
     if !ok || !url.starts_with(REGISTRY_REPO) {
-        return Err("Only the Marketplace registry opens from here.".into());
+        return Err("Only the Plugin Directory registry opens from here.".into());
     }
     std::process::Command::new("/usr/bin/open").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
 }

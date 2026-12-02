@@ -57,4 +57,4 @@ Measure the change instead of judging it by eye. In the browser preview or the a
 3. Look for text that is closer than `--space-s` to a control above or below it.
 4. Measure every chip's height: 26px.
 
-Check Overview, Edge (with a section selected), Desktop, Widgets (Installed, Marketplace and a widget's page), Connections, This Mac (Display & touch, Appearance, Voice), Updates, and the dialogs: the connection form, Place, the install sheet and the connector log.
+Check Overview, Edge (with a section selected), Desktop, Widgets (Installed, Plugin Directory and a widget's page), Connections, This Mac (Display & touch, Appearance, Voice), Updates, and the dialogs: the connection form, Place, the install sheet and the connector log.

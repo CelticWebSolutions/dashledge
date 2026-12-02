@@ -14,7 +14,7 @@ This guide walks through building, testing and sharing a plugin. The complete AP
 - [Artwork and live video](#artwork-and-live-video)
 - [Designing for the Edge](#designing-for-the-edge)
 - [Package, install, update and share](#package-install-update-and-share)
-- [Publish to the Marketplace](#publish-to-the-marketplace)
+- [Publish to the Plugin Directory](#publish-to-the-plugin-directory)
 - [Troubleshooting](#troubleshooting)
 
 ## How a plugin works
@@ -120,7 +120,7 @@ What each part does:
 - **`displayName.serverField`** points at the server's own name inside your data. Dashledge shows the name the user gave the connection, else this field, else the host.
 - **`images`** lets the view load posters from routes that match the pattern. `*` matches within one path segment.
 - **`ui`** links Dashledge's stylesheet, with its `dl-*` classes and tokens.
-- **`category`** groups the widget in the Marketplace, Widgets and the Pages & layouts library. Use one of Dashledge's (Music & media, Productivity, Clocks, Finance, Mac system, Servers & storage, AI & development) to sit beside related widgets. A new name makes its own group. Without one, the widget goes under Installed packages.
+- **`category`** groups the widget in the Plugin Directory, Widgets and the Pages & layouts library. Use one of Dashledge's (Music & media, Productivity, Clocks, Finance, Mac system, Servers & storage, AI & development) to sit beside related widgets. A new name makes its own group. Without one, the widget goes under Installed packages.
 - Optional **`minAppVersion`**, **`homepage`** and **`license`** describe the package on the install sheet; see the [manifest reference](example/README.md#widgetjson).
 
 **2. The view.** `index.html`:
@@ -288,7 +288,7 @@ For sign-in forms, Dashledge signs in when it first needs to and keeps the sessi
 - `link` opens one https page in the browser, such as the product's guide to API keys. The form shows its label and host.
 - `address`, `username` and `credential` each take a `label`, a `placeholder` and a `hint`, a line under the field. A credential is required for a new connection unless you add `"optional": true`.
 - `name` takes the same texts, or `false` to leave the connection's name out of the form. The name is optional either way: left blank, Dashledge shows the server's own name (`displayName.serverField`) or the address's host.
-- `commands` shows up to 4 blocks the user copies to set the server side up, such as a `docker run` line or a compose file. Each block is `{"label", "text", "note"}`: a label of up to 60 characters, the full text of up to 4,000 characters, which keeps its line breaks and tabs, and an optional one-line note under it. The form shows the text in a box that scrolls sideways, with a **Copy** button, and names your widget's tier (Dashledge, Marketplace, Unverified or Unpacked) above the blocks. Dashledge never runs a command. `{thisMac}` in `text` becomes this Mac's private IPv4 addresses (10/8, 172.16/12, 192.168/16 and Tailscale's 100.64/10) as comma-separated /32s, such as `192.168.1.96/32,192.168.1.115/32`, so a socket proxy or firewall can let only this Mac in. When Dashledge finds none, the block shows `THIS-MAC-ADDRESS/32` and says so. Any other `{name}` in `text` is refused, so a typo fails at check time; `$$`, `${VAR}` and `{{.Names}}` are kept as written. A type's `commands` replace the widget's. Labels must differ, and no field may hold a control character other than a line break or tab in `text`, or an invisible or direction-changing character such as a zero-width space or a bidi override, so what the user reads is what they paste. `commands` needs Dashledge 0.30.0.
+- `commands` shows up to 4 blocks the user copies to set the server side up, such as a `docker run` line or a compose file. Each block is `{"label", "text", "note"}`: a label of up to 60 characters, the full text of up to 4,000 characters, which keeps its line breaks and tabs, and an optional one-line note under it. The form shows the text in a box that scrolls sideways, with a **Copy** button, and names your widget's tier (Dashledge, Community, Unverified or Unpacked) above the blocks. Dashledge never runs a command. `{thisMac}` in `text` becomes this Mac's private IPv4 addresses (10/8, 172.16/12, 192.168/16 and Tailscale's 100.64/10) as comma-separated /32s, such as `192.168.1.96/32,192.168.1.115/32`, so a socket proxy or firewall can let only this Mac in. When Dashledge finds none, the block shows `THIS-MAC-ADDRESS/32` and says so. Any other `{name}` in `text` is refused, so a typo fails at check time; `$$`, `${VAR}` and `{{.Names}}` are kept as written. A type's `commands` replace the widget's. Labels must differ, and no field may hold a control character other than a line break or tab in `text`, or an invisible or direction-changing character such as a zero-width space or a bidi override, so what the user reads is what they paste. `commands` needs Dashledge 0.30.0.
 
 ```json
 "commands": [
@@ -368,13 +368,13 @@ Packages are limited to 8 MiB, 4 MiB per file and 256 files. Allowed files are H
 
 **Update.** Keep the same `id` and raise `version`. Installing over the old version keeps every placement. The sheet marks everything the new version may do that the old one couldn't, such as a new host, image route, stream, command, connection type, sign-in form or capability.
 
-**Share.** A ZIP is the whole distribution. Attach it to a GitHub release of your repository, together with its source. Tell users which server versions you tested, and how to find the API key or account the widget needs. A ZIP installed this way shows as **Unverified** in Widgets. To reach people through **Settings → Marketplace** instead, publish it there.
+**Share.** A ZIP is the whole distribution. Attach it to a GitHub release of your repository, together with its source. Tell users which server versions you tested, and how to find the API key or account the widget needs. A ZIP installed this way shows as **Unverified** in Widgets. To reach people through **Settings → Plugin Directory** instead, publish it there.
 
-## Publish to the Marketplace
+## Publish to the Plugin Directory
 
-The Marketplace lists plugins that passed the registry's checks and a maintainer's review. Its registry is [dashledge-plugins](https://github.com/dgruhin-hrizn/dashledge-plugins). The rules and the reviewers' checklist are in its [CONTRIBUTING.md](https://github.com/dgruhin-hrizn/dashledge-plugins/blob/main/CONTRIBUTING.md).
+The Plugin Directory lists plugins that passed the registry's checks and a maintainer's review. Its registry is [dashledge-plugins](https://github.com/dgruhin-hrizn/dashledge-plugins). The rules and the reviewers' checklist are in its [CONTRIBUTING.md](https://github.com/dgruhin-hrizn/dashledge-plugins/blob/main/CONTRIBUTING.md).
 
-**Your plugin and Dashledge's own.** Plugins Dashledge builds itself have IDs under `plugin.dashledge.` and show as **by Dashledge** in the Marketplace. Only Dashledge maintainers can publish that namespace. Yours shows your GitHub login. Dashledge's plugins all use the `ui` kit, `view.theme` and the native viewport, and follow [Designing for the Edge](#designing-for-the-edge). Doing the same makes yours look at home next to them.
+**Your plugin and Dashledge's own.** Plugins Dashledge builds itself have IDs under `plugin.dashledge.` and show as **by Dashledge** in the Plugin Directory. Only Dashledge maintainers can publish that namespace. Yours shows your GitHub login. Dashledge's plugins all use the `ui` kit, `view.theme` and the native viewport, and follow [Designing for the Edge](#designing-for-the-edge). Doing the same makes yours look at home next to them.
 
 **Before you submit:**
 - **ID:** use your namespace, `plugin.<your GitHub login>.<name>`, such as `plugin.alice.radarr-queue`.
@@ -383,25 +383,25 @@ The Marketplace lists plugins that passed the registry's checks and a maintainer
 - **Optional fields:** add `homepage` and `license`. Add `minAppVersion` if you use something only newer Dashledge has.
 
 **Submit from Dashledge:**
-1. Load your folder with **Studio → Load unpacked package**, open its widget page and choose **Submit to Marketplace…**. Dashledge runs the registry's own checks and saves a ZIP. It then shows the listing file it will propose, `listings/<id>/<version>.json`.
+1. Load your folder with **Studio → Load unpacked package**, open its widget page and choose **Submit to Plugin Directory…**. Dashledge runs the registry's own checks and saves a ZIP. It then shows the listing file it will propose, `listings/<id>/<version>.json`.
 2. Publish a release tagged `v<version>` in your repository and attach that ZIP.
 3. Choose **Open GitHub**. GitHub fills in the listing, forks the registry and opens your pull request.
 
-**Packing in CI.** To build release ZIPs in a workflow instead, build the CLI from the Dashledge repository and run `dashledge-package pack <folder> --out <name>-<version>.zip`. It keeps the same files Submit to Marketplace does, applies the same checks and makes the same bytes each time. It prints the id, version, sha256 and grants for your listing.
+**Packing in CI.** To build release ZIPs in a workflow instead, build the CLI from the Dashledge repository and run `dashledge-package pack <folder> --out <name>-<version>.zip`. It keeps the same files Submit to Plugin Directory does, applies the same checks and makes the same bytes each time. It prints the id, version, sha256 and grants for your listing.
 
 **What happens next.**
 1. The pull request's check downloads your ZIP and verifies its sha256. It validates the package with the same Rust code the app runs and lists everything the plugin may do.
 2. A maintainer reviews that list and your code. They look hardest at a connector that reads the user's server and also declares an outside host.
-3. After the merge, the registry signs a new catalog. The plugin appears in the Marketplace within a few minutes.
+3. After the merge, the registry signs a new catalog. The plugin appears in the Plugin Directory within a few minutes.
 
 **Updates.** Submit each version the same way.
-- **Automatic:** people who installed your plugin from the Marketplace get an update on their own if it asks for nothing new.
+- **Automatic:** people who installed your plugin from the Plugin Directory get an update on their own if it asks for nothing new.
 - **Approval needed:** an update that adds a grant waits in **Needs your attention** until they approve it, with each new grant marked.
 - **Can't change:** a published version is never edited.
 
 **Pulled versions.** If a version turns out to be harmful or broken, maintainers pull it. Every Mac turns it off at its next daily check and shows the reason on the widget. Publishing a fixed version turns the widget back on.
 
-**Testing a catalog yourself.** If you build Dashledge from source, a development build (`npm run dev`) can use your own registry instead of the real one. Point `DASHLEDGE_REGISTRY` at its `v1/` folder and set `DASHLEDGE_REGISTRY_KEY` to your public key. The Dashledge repository's [`docs/widget-packages.md`](../docs/widget-packages.md#marketplace) shows how to build and sign one with `dashledge-package`. Released Dashledge always uses the real Marketplace.
+**Testing a catalog yourself.** If you build Dashledge from source, a development build (`npm run dev`) can use your own registry instead of the real one. Point `DASHLEDGE_REGISTRY` at its `v1/` folder and set `DASHLEDGE_REGISTRY_KEY` to your public key. The Dashledge repository's [`docs/widget-packages.md`](../docs/widget-packages.md#plugin-directory) shows how to build and sign one with `dashledge-package`. Released Dashledge always uses the real Plugin Directory.
 
 ## Troubleshooting
 
