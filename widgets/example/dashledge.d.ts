@@ -208,7 +208,7 @@ declare namespace DashledgeView {
     displayName(serverName?: string): string;
     /** The `sources.types` ID the placement's connection was made for, such as 'jellyfin', or '' when the manifest declares no types. */
     connectionType(): string;
-    /** Send a command the connector declares in `connector.commands` (it answers with `dashledge.onCommand`), or a low-level host command. Prefer the helpers for host features. */
+    /** Send a command the connector declares in `connector.commands` (it answers with `dashledge.onCommand`), or a low-level host command. Prefer the helpers for host features. A command also in `connector.touchCommands` runs only on screen, right after a tap in the widget or with keyboard focus; otherwise it rejects. */
     command(name: string, args?: unknown): Promise<unknown>;
 
     /** Requires the `settings` permission. */

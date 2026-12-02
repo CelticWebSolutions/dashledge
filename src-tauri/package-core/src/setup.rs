@@ -15,6 +15,16 @@
 //!   "name": false
 //! }
 //! ```
+//!
+//! `commands` adds up to four blocks the user copies into a terminal or a compose
+//! editor to set the server side up, each with a **Copy** button:
+//!
+//! ```json
+//! "commands": [{"label": "Docker Desktop", "text": "docker run -d … -e ALLOW={thisMac} …", "note": "Run it once on each host."}]
+//! ```
+//!
+//! `{thisMac}` in `text` becomes this Mac's private IPv4 addresses as /32 CIDRs when the
+//! form shows the block. Dashledge never runs a command.
 
 use crate::manifest::{Auth, Sources};
 use serde::{Deserialize, Serialize};
@@ -49,7 +59,30 @@ pub struct Setup {
     /// Only for `"auth": "snmp-usm"`: the SNMPv3 privacy (encryption) passphrase.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub privacy: Option<FieldText>,
+    /// 1–4 blocks of text the user copies to set the server side up. A type's list
+    /// replaces the widget's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commands: Option<Vec<SetupCommand>>,
 }
+
+/// A command or file the connection form shows in full, with a Copy button. Dashledge
+/// never runs it.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SetupCommand {
+    /// What it is, for example "Docker Desktop" or "Compose file". The button reads
+    /// "Copy <label>".
+    pub label: String,
+    /// The exact text copied, up to 4,000 characters, with line breaks and tabs.
+    /// `{thisMac}` is the only placeholder.
+    pub text: String,
+    /// A line under the block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// The placeholder Dashledge fills with this Mac's private IPv4 addresses as /32 CIDRs.
+pub const THIS_MAC: &str = "{thisMac}";
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -158,6 +191,9 @@ pub struct Form {
     pub steps: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<FormLink>,
+    /// Blocks to copy, with `{thisMac}` left for the form to fill.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<SetupCommand>,
     pub name: Option<FieldText>,
     pub address: FieldText,
     pub username: Option<FieldText>,
@@ -264,6 +300,7 @@ impl Sources {
         let auth = self.auth_for(kind.map(|t| t.id.as_str()));
 
         let steps = top.as_ref().and_then(|t| t.setup.filter(|s| !s.steps.is_empty())).or(base.setup).map(|s| s.steps.clone()).unwrap_or_default();
+        let commands = top.as_ref().and_then(|t| t.setup.and_then(|s| s.commands.clone())).or_else(|| base.setup.and_then(|s| s.commands.clone())).unwrap_or_default();
         let link = top.as_ref().and_then(|t| t.setup.and_then(|s| s.link.as_ref())).or_else(|| base.setup.and_then(|s| s.link.as_ref()));
         let name = top.as_ref().and_then(|t| t.setup.and_then(|s| s.name.clone())).or_else(|| base.setup.and_then(|s| s.name.clone()));
 
@@ -309,6 +346,7 @@ impl Sources {
             intro: pick(|s| s.intro.clone()),
             steps,
             link: link.map(|l| FormLink { label: l.label.clone(), host: host(&l.url) }),
+            commands,
             name: match name {
                 Some(NameField::Hidden) => None,
                 Some(NameField::Shown(text)) => Some(text),
@@ -342,6 +380,78 @@ fn text(value: &str, field: &str, max: usize) -> Result<(), String> {
 
 fn optional(value: &Option<String>, field: &str, max: usize) -> Result<(), String> {
     value.as_deref().map_or(Ok(()), |v| text(v, field, max))
+}
+
+/// Unicode format characters (category Cf): zero-width spaces and joiners, the bidi
+/// marks, embeddings, overrides and isolates, the byte order mark, tags and the like.
+/// They show as nothing, or reorder what is shown, so the text copied would differ from
+/// the text read. Generated from `\p{Cf}`.
+const FORMAT: &[(u32, u32)] = &[
+    (0xAD, 0xAD), (0x600, 0x605), (0x61C, 0x61C), (0x6DD, 0x6DD), (0x70F, 0x70F), (0x890, 0x891), (0x8E2, 0x8E2),
+    (0x180E, 0x180E), (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x2064), (0x2066, 0x206F), (0xFEFF, 0xFEFF),
+    (0xFFF9, 0xFFFB), (0x110BD, 0x110BD), (0x110CD, 0x110CD), (0x13430, 0x1343F), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A),
+    (0xE0001, 0xE0001), (0xE0020, 0xE007F),
+];
+
+/// Whether a character shows as nothing or changes the direction of what follows: a
+/// format character, a line or paragraph separator, a variation selector or a blank
+/// Hangul filler.
+pub fn invisible(c: char) -> bool {
+    let n = c as u32;
+    FORMAT.iter().any(|&(a, b)| (a..=b).contains(&n))
+        || matches!(n, 0x2028 | 0x2029 | 0x115F | 0x1160 | 0x3164 | 0xFFA0 | 0x180B..=0x180D | 0xFE00..=0xFE0F | 0xE0100..=0xE01EF)
+}
+
+/// Text shown exactly as it is copied: no control characters other than a line break
+/// and a tab (when `multiline`), and nothing invisible or direction-changing.
+pub fn check_visible(value: &str, field: &str, multiline: bool) -> Result<(), String> {
+    if let Some(c) = value.chars().find(|&c| (c.is_control() && !(multiline && (c == '\n' || c == '\t'))) || invisible(c)) {
+        return fail(format!("{field} holds U+{:04X}, which doesn't show as itself. Use plain visible text.", c as u32));
+    }
+    Ok(())
+}
+
+/// The `{name}` placeholders in a text. `${…}` (shell and compose variables) and
+/// `{{…}}` (Go templates) aren't placeholders.
+pub fn placeholders(text: &str) -> Vec<&str> {
+    let bytes = text.as_bytes();
+    let mut found = Vec::new();
+    for (i, &b) in bytes.iter().enumerate() {
+        if b != b'{' || (i > 0 && matches!(bytes[i - 1], b'$' | b'{')) || !bytes.get(i + 1).is_some_and(u8::is_ascii_alphabetic) {
+            continue;
+        }
+        let len = bytes[i + 1..].iter().take_while(|c| c.is_ascii_alphanumeric() || **c == b'_').count();
+        if bytes.get(i + 1 + len) == Some(&b'}') {
+            found.push(&text[i..i + len + 2]);
+        }
+    }
+    found
+}
+
+fn check_commands(commands: &[SetupCommand]) -> Result<(), String> {
+    if commands.is_empty() || commands.len() > 4 {
+        return fail("setup.commands holds 1–4 blocks.");
+    }
+    let mut labels = std::collections::HashSet::new();
+    for c in commands {
+        text(&c.label, "setup.commands[].label", 60)?;
+        check_visible(&c.label, "setup.commands[].label", false)?;
+        if !labels.insert(c.label.trim().to_lowercase()) {
+            return fail(format!("setup.commands has two blocks labelled \"{}\".", c.label));
+        }
+        if c.text.trim().is_empty() || c.text.chars().count() > 4000 {
+            return fail("setup.commands[].text must be 1–4000 characters.");
+        }
+        check_visible(&c.text, "setup.commands[].text", true)?;
+        if let Some(other) = placeholders(&c.text).into_iter().find(|p| *p != THIS_MAC) {
+            return fail(format!("setup.commands[].text uses {other}. The only placeholder is {THIS_MAC}."));
+        }
+        if let Some(note) = &c.note {
+            text(note, "setup.commands[].note", 240)?;
+            check_visible(note, "setup.commands[].note", false)?;
+        }
+    }
+    Ok(())
 }
 
 fn field_text(t: &FieldText, field: &str) -> Result<(), String> {
@@ -403,6 +513,9 @@ fn check_scope(scope: &Scope, uses_key: bool, uses_username: bool, uses_privacy:
             return fail("setup.privacy is only for \"auth\": \"snmp-usm\".");
         }
         field_text(t, "privacy")?;
+    }
+    if let Some(commands) = &setup.commands {
+        check_commands(commands)?;
     }
     Ok(())
 }
@@ -624,5 +737,106 @@ mod tests_support {
             "sources": {"min": 1, "max": 1, "auth": "bearer"}});
         let m = crate::manifest::validate(&raw, crate::manifest::Origin::Installed).unwrap();
         serde_json::to_value(m.sources.unwrap().form(None)).unwrap()
+    }
+}
+
+#[cfg(test)]
+mod command_tests {
+    use super::{invisible, placeholders};
+    use crate::manifest::{validate, Origin};
+    use serde_json::{json, Value};
+
+    fn forms(setup: Value) -> Result<Vec<Value>, String> {
+        let raw = json!({"apiVersion": 2, "id": "plugin.docker-test", "title": "Docker", "icon": "i.svg", "view": {"entry": "index.html"},
+            "sources": {"min": 1, "max": 4, "auth": "none", "setup": setup}});
+        let m = validate(&raw, Origin::Installed)?;
+        Ok(m.sources.unwrap().forms().into_iter().map(|f| serde_json::to_value(f).unwrap()).collect())
+    }
+    fn block(text: &str) -> Value {
+        json!({"commands": [{"label": "Compose file", "text": text}]})
+    }
+
+    const COMPOSE: &str = "services:\n  socket-proxy:\n    image: lscr.io/linuxserver/socket-proxy:latest\n    environment:\n\t- ALLOWED_IPS={thisMac}\n      - HEALTH=$$HOME ${PORT:-2375}\n    command: docker ps --format '{{.Names}}'\n";
+
+    #[test]
+    fn a_good_block_reaches_the_form_unchanged() {
+        let f = &forms(json!({"commands": [
+            {"label": "Docker Desktop", "text": "docker run -d -e ALLOW_FROM={thisMac},{thisMac} -p 2375:2375 proxy", "note": "Run it once on each host."},
+            {"label": "Compose file", "text": COMPOSE}
+        ]}))
+        .unwrap()[0];
+        assert_eq!(f["commands"][0], json!({"label": "Docker Desktop", "text": "docker run -d -e ALLOW_FROM={thisMac},{thisMac} -p 2375:2375 proxy", "note": "Run it once on each host."}));
+        assert_eq!(f["commands"][1]["text"], COMPOSE, "$$, shell variables, Go templates, tabs and line breaks are kept as written");
+        assert!(f["commands"][1].get("note").is_none());
+        assert!(forms(json!({})).unwrap()[0].get("commands").is_none(), "no commands, no key");
+    }
+
+    #[test]
+    fn a_type_s_commands_replace_the_widget_s() {
+        let raw = json!({"apiVersion": 2, "id": "plugin.docker-test", "title": "Docker", "icon": "i.svg", "view": {"entry": "index.html"},
+            "sources": {"min": 1, "max": 4, "auth": "none", "setup": {"commands": [{"label": "Widget", "text": "a"}]},
+                "types": [{"id": "desktop", "label": "Docker Desktop", "setup": {"commands": [{"label": "Desktop", "text": "b"}, {"label": "Other", "text": "c"}]}},
+                          {"id": "nas", "label": "NAS"}]}});
+        let s = validate(&raw, Origin::Installed).unwrap().sources.unwrap();
+        let list: Vec<Value> = s.forms().into_iter().map(|f| serde_json::to_value(f).unwrap()).collect();
+        assert_eq!(list[0]["commands"], json!([{"label": "Desktop", "text": "b"}, {"label": "Other", "text": "c"}]));
+        assert_eq!(list[1]["commands"], json!([{"label": "Widget", "text": "a"}]));
+    }
+
+    #[test]
+    fn blocks_are_counted_measured_and_uniquely_labelled() {
+        let one = |label: &str| json!({"label": label, "text": "x"});
+        let bad = [
+            json!({"commands": []}),
+            json!({"commands": [one("a"), one("b"), one("c"), one("d"), one("e")]}),
+            json!({"commands": [one("Compose"), one("compose ")]}),
+            json!({"commands": [one("")]}),
+            json!({"commands": [one(&"x".repeat(61))]}),
+            json!({"commands": [{"label": "a", "text": "x".repeat(4001)}]}),
+            json!({"commands": [{"label": "a", "text": "  \n"}]}),
+            json!({"commands": [{"label": "a", "text": "x", "note": ""}]}),
+            json!({"commands": [{"label": "a", "text": "x", "note": "n".repeat(241)}]}),
+            json!({"commands": [{"label": "a"}]}),
+            json!({"commands": [{"label": "a", "text": "x", "run": true}]}),
+        ];
+        for setup in bad {
+            assert!(forms(setup.clone()).is_err(), "{setup}");
+        }
+        assert!(forms(json!({"commands": [one("a"), one("b"), one("c"), one("d")]})).is_ok());
+        assert!(forms(block(&"x".repeat(4000))).is_ok());
+    }
+
+    #[test]
+    fn only_visible_text_is_copied() {
+        let hidden = [
+            '\u{202E}', '\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}', '\u{202A}', '\u{2066}', '\u{2069}', '\u{200E}', '\u{200F}', '\u{061C}', '\u{00AD}',
+            '\u{E0041}', '\u{2028}',
+        ];
+        for c in hidden {
+            let code = format!("U+{:04X}", c as u32);
+            assert!(invisible(c), "{code}");
+            assert!(forms(block(&format!("docker run{c} proxy"))).unwrap_err().contains(&code), "text with {code}");
+            assert!(forms(json!({"commands": [{"label": format!("Copy{c}"), "text": "x"}]})).is_err(), "label with {code}");
+            assert!(forms(json!({"commands": [{"label": "a", "text": "x", "note": format!("n{c}")}]})).is_err(), "note with {code}");
+        }
+        for c in ['\r', '\u{0}', '\u{1B}', '\u{7F}', '\u{85}'] {
+            assert!(forms(block(&format!("a{c}b"))).is_err(), "text with control U+{:04X}", c as u32);
+        }
+        assert!(forms(block("one\r\ntwo")).is_err(), "CRLF line breaks are refused");
+        assert!(forms(json!({"commands": [{"label": "a", "text": "x", "note": "two\nlines"}]})).is_err(), "a note is one line");
+        assert!(forms(block("line\n\tindented — ünïcode ✓ 日本")).is_ok());
+        assert!(!invisible(' ') && !invisible('é') && !invisible('—'));
+    }
+
+    #[test]
+    fn this_mac_is_the_only_placeholder() {
+        assert_eq!(placeholders("a {thisMac} ${HOME} $${X} {{.Names}} {x1_y} {1} { a } {"), vec!["{thisMac}", "{x1_y}"]);
+        for typo in ["{thismac}", "{thisMAC}", "{mac}", "{this_mac}"] {
+            let err = forms(block(&format!("ALLOW={typo}"))).unwrap_err();
+            assert!(err.contains(typo) && err.contains("{thisMac}"), "{err}");
+        }
+        for fine in ["ALLOW={thisMac}", "echo ${HOME} $$PATH", "docker ps --format '{{.Names}}'", "json: {\"a\": 1}", "{ }"] {
+            assert!(forms(block(fine)).is_ok(), "{fine}");
+        }
     }
 }
