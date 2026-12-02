@@ -158,6 +158,39 @@
       return {url, type: opened.type, size: opened.size, close: () => api.command('media.close', {url: opened.url}).catch(() => false)};
     },
   };
+  // audio: long-form audio (an audiobook, a podcast) that Dashledge itself plays, streamed
+  // from the manifest's `media` routes in byte ranges, never downloaded whole, and kept
+  // playing across page changes until the user stops it. One book plays at a time, for the
+  // whole Mac. play({tracks: [{path, duration}], position, rate, key, meta: {title, artist,
+  // album, chapters: [{start, end, title}]}}) starts it (only on screen, after a tap);
+  // `key` is the package's own name for it, which state and the connector's onAudio carry.
+  // The rest control what this package started: pause(), resume(), seek(seconds),
+  // skip(seconds), rate(0.5–3), sleep(minutes or null), stop(). state() resolves with
+  // {status, position, duration, rate, sleep, error, key, meta} or null; onState(fn) hears
+  // every change, about once a second while it plays.
+  const audioListeners = new Set();
+  let audioState = null;
+  const control = (op, value) => api.command('audio.control', {op, value});
+  api.audio = {
+    play(options = {}) {
+      const tracks = Array.isArray(options.tracks) ? options.tracks.map(t => ({path: String(t?.path ?? ''), duration: Number(t?.duration)})) : [];
+      return api.command('audio.play', {tracks, position: Number(options.position) || 0, rate: Number(options.rate) || 1,
+        key: String(options.key ?? ''), meta: options.meta && typeof options.meta === 'object' ? options.meta : {}, connection: options.connection});
+    },
+    pause: () => control('pause'),
+    resume: () => control('play'),
+    seek: seconds => control('seek', Number(seconds)),
+    skip: seconds => control('skip', Number(seconds)),
+    rate: rate => control('rate', Number(rate)),
+    sleep: minutes => control('sleep', minutes == null ? null : Number(minutes)),
+    stop: () => control('stop'),
+    async state() { audioState = await api.command('audio.state'); return audioState; },
+    onState(callback) {
+      audioListeners.add(callback);
+      if (audioState) callback(audioState);
+      return () => audioListeners.delete(callback);
+    },
+  };
   // stream: a route the manifest's `streams` declare, opened by Dashledge on the
   // connection: a WebSocket, or an HTTP body of live audio or video. The handle works like
   // a WebSocket: onopen, onmessage (data is a string or an ArrayBuffer), onerror, onclose,
@@ -401,6 +434,9 @@
       emitMetrics(message.metrics);
     } else if (message.type === 'refresh') {
       for (const callback of refreshListeners) callback();
+    } else if (message.type === 'audio') {
+      audioState = message.state ?? null;
+      for (const callback of audioListeners) callback(audioState);
     } else if (message.type === 'stream') {
       streamMessage(message);
     } else if (message.type === 'keyboard') {

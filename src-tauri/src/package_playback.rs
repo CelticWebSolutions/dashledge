@@ -123,7 +123,7 @@ fn trim(dir: &Path, now: u64) {
 
 /// Download `url` into `dest`, checking its type, size and first bytes. Returns its type.
 async fn download(kind: &str, target: Option<&Target>, auth: &crate::package_manifest::Auth, url: reqwest::Url, dest: &Path) -> Result<String, String> {
-    let request = Request { url, method: "GET".into(), headers: vec![("Accept".into(), "video/*, audio/*".into())], body: None, timeout: Some(DOWNLOAD) };
+    let request = Request { url, method: "GET".into(), headers: vec![("Accept".into(), "video/*, audio/*".into())], body: None, timeout: Some(DOWNLOAD), range: None };
     let mut reply = tokio::time::timeout(ANSWER, package_connector::open(kind, target, auth, request)).await
         .map_err(|_| "The server didn’t answer.".to_string())??;
     if (300..400).contains(&reply.status) {

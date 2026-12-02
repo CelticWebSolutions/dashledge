@@ -12,7 +12,7 @@
 // ---------------------------------------------------------------- views ----
 
 declare namespace DashledgeView {
-  type Permission = 'settings' | 'settings.choices' | 'keyboard' | 'ui' | 'mac.metrics' | 'reminders' | 'images' | 'media' | 'stream' | 'speech' | 'links';
+  type Permission = 'settings' | 'settings.choices' | 'keyboard' | 'ui' | 'mac.metrics' | 'reminders' | 'images' | 'media' | 'audio' | 'stream' | 'speech' | 'links';
   /** `multi` settings hold a list (`["*"]` is every option, including later ones); `names` settings map option values to names. */
   type SettingValue = string | number | boolean | string[] | Record<string, string>;
 
@@ -172,6 +172,32 @@ declare namespace DashledgeView {
     connection?: number;
   }
 
+  /** What a package's long-form audio is doing (the `audio` permission). */
+  interface AudioState {
+    status: 'loading' | 'playing' | 'paused' | 'ended' | 'stopped' | 'error';
+    /** Seconds into the whole book, across its tracks. */
+    position: number;
+    /** The whole book's length in seconds. */
+    duration: number;
+    /** 0.5 to 3. */
+    rate: number;
+    /** Seconds until the sleep timer pauses it, or null. */
+    sleep: number | null;
+    /** Why it stopped, when `status` is `error`. */
+    error: string;
+    /** The package's own name for what plays, as given to `play()`. */
+    key: string;
+    meta: AudioMeta;
+  }
+
+  interface AudioMeta {
+    title?: string;
+    artist?: string;
+    album?: string;
+    /** Seconds into the whole book. The player's previous and next go by these. */
+    chapters?: {start: number; end: number; title?: string}[];
+  }
+
   /** A clip Dashledge downloaded for the view. */
   interface Clip {
     /** A `tauri://localhost/widget-media/…` URL for a `<video>` or `<audio>` `src`. It plays and seeks in byte ranges until `close()`. */
@@ -230,6 +256,29 @@ declare namespace DashledgeView {
     media: {
       /** Download a clip the manifest's `media` patterns allow (a path under the connection's address, or a full URL on a connector host) and play it from this Mac. MP4, MOV, M4A, WebM, MP3, Ogg, WAV, FLAC and AAC files up to 256 MiB play; HLS playlists and web pages don't. Dashledge keeps the file for an hour, or until `keepUntil` (a `Date` or epoch milliseconds, at most 8 days ahead); opening it again in that time plays the kept copy without asking the server. At most 8 clips per placement are open at once; past that it rejects with an Error whose message starts with `Media limit:`. Create the `<video>` with `document.createElement`, not by cloning a `<template>`. */
       open(path: string, options?: {keepUntil?: Date | number} & ConnectionOption): Promise<Clip>;
+    };
+    /** Requires the `audio` permission. Long-form audio Dashledge plays itself, in its own hidden player: streamed in byte ranges from the manifest's `media` routes (never downloaded whole), and playing on across page changes until the user pauses or stops it. One book plays at a time, for the whole Mac; starting another stops the last. */
+    audio: {
+      /** Play a book: its tracks in order, each a path the `media` routes allow with its length in seconds (MP3, M4A/M4B, AAC, FLAC, Ogg or WAV; not HLS), from `position` seconds into the whole book. Only on screen and right after a tap in the view. `key` is the package's own name for it, carried in state and `onAudio`. */
+      play(options: {tracks: {path: string; duration: number}[]; position?: number; rate?: number; key?: string; meta?: AudioMeta} & ConnectionOption): Promise<{session: string; duration: number}>;
+      /** Pause. Works any time. */
+      pause(): Promise<true>;
+      /** Play again. Only on screen and right after a tap. */
+      resume(): Promise<true>;
+      /** Go to a point in the whole book, in seconds. Only on screen. */
+      seek(seconds: number): Promise<true>;
+      /** Go back (negative) or ahead, in seconds. Only on screen. */
+      skip(seconds: number): Promise<true>;
+      /** Playback speed, 0.5 to 3, keeping the voice's pitch. Only on screen. */
+      rate(rate: number): Promise<true>;
+      /** Pause after this many minutes, or `null` to cancel. Only on screen. */
+      sleep(minutes: number | null): Promise<true>;
+      /** Stop and let go of the book. Works any time. */
+      stop(): Promise<true>;
+      /** What this package's audio is doing now, or null. */
+      state(): Promise<AudioState | null>;
+      /** Hear every change, about once a second while it plays. Returns an unsubscribe function. */
+      onState(callback: (state: AudioState | null) => void): () => void;
     };
     /** Requires the `stream` permission. */
     stream: {
@@ -315,6 +364,8 @@ declare namespace DashledgeConnector {
     onCommand(name: string, handler: (args: unknown) => unknown): void;
     /** Send data to every view of this connector. Views receive it through `Dashledge.onData`. */
     emit(data: unknown): void;
+    /** With the `audio` permission: hear what the package's audio is doing when it starts, pauses, ends or stops, and about every 15 seconds while it plays, with or without a view open. `listened` is the real time played since the last call, in seconds, whatever the rate. */
+    onAudio(handler: (state: {status: AudioState['status']; position: number; duration: number; rate: number; key: string; listened: number; sleep: number | null; error: string}) => void): void;
     /** A small per-package store that survives restarts (`connector.storage` bytes, default 64 KiB). */
     readonly storage: {
       get(key: string): unknown;

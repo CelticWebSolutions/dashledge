@@ -126,7 +126,7 @@ fn fail(socket: i64, message: &str, status: Option<u16>) {
 /// Open an HTTP stream and relay its body until it ends, stalls or is closed.
 async fn relay(socket: i64, kind: String, target: Target, auth: Auth, url: Url) {
     let request = Request { url, method: "GET".into(), headers: vec![("Accept".into(), "video/*, audio/*, */*;q=0.1".into())],
-        body: None, timeout: Some(HTTP_LIFETIME) };
+        body: None, timeout: Some(HTTP_LIFETIME), range: None };
     let mut reply = match tokio::time::timeout(HTTP_ANSWER, package_connector::open(&kind, Some(&target), &auth, request)).await {
         Err(_) => return fail(socket, "The server didn’t answer.", None),
         Ok(Err(error)) => return fail(socket, &error, None),
