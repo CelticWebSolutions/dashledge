@@ -11,6 +11,7 @@
     return reply.ok;
   };
   let next = 1;
+  let audioHandler = null;
   const fetches = new Map(), timers = new Map(), sockets = new Map(), commands = new Map(), snmpCalls = new Map();
 
   // Bytes cross the host call as base64. The context has no TextEncoder or atob.
@@ -229,6 +230,14 @@
         commands.set(String(name), handler);
       },
       emit: data => call('emit', {data}),
+      // What the package's audio is doing (the `audio` permission): {status, position,
+      // duration, rate, key, listened}, when it starts, pauses, ends or stops, and about
+      // every 15 seconds while it plays, whether or not a view is open. `listened` is the
+      // real time played since the last call, in seconds.
+      onAudio(handler) {
+        if (typeof handler !== 'function') throw new Error('onAudio needs a function');
+        audioHandler = handler;
+      },
       // A LEAP session with the placement's i-th connection (lutron-leap auth).
       leap: (connection = 0) => new LeapSession(connection),
       storage,
@@ -259,6 +268,8 @@
       const answer = (value, error) => call('commandReply', error == null ? {id: event.id, value: value ?? null} : {id: event.id, error: String(error)});
       if (!handler) return answer(null, 'The connector doesn’t handle “' + event.name + '”.');
       Promise.resolve().then(() => handler(event.args)).then(value => answer(value), error => answer(null, error?.message || error));
+    } else if (event.type === 'audio') {
+      if (audioHandler) Promise.resolve().then(() => audioHandler(event.state)).catch(error => console.error('onAudio: ' + (error?.message || error)));
     } else if (event.type === 'leap') {
       const session = leaps.get(event.id);
       if (!session) return;

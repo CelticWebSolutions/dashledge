@@ -77,6 +77,26 @@ function linkRefusal(entry) {
   if (focused(entry) && !entry.linkFocusSpent) return null;
   return 'Links open only after a tap in the widget';
 }
+// Which audio controls a view may use when. Pausing and stopping only quiet things, so
+// they always work; resuming makes sound, so it needs a tap; the rest change what plays,
+// so they need the view on screen.
+export function audioRefusal(entry, op) {
+  if (op === 'pause' || op === 'stop') return null;
+  if (op === 'play') return touchCommandRefusal(entry);
+  if (['seek', 'skip', 'rate', 'sleep'].includes(op)) return onScreen(entry) ? null : 'This works only while the widget is on screen';
+  return 'Unknown audio control';
+}
+
+// What the package's audio is doing reaches its own views, in every window, and no other
+// package's. Rust sends it with the package's kind.
+const tauriEvents = (globalThis.window?.__TAURI__ || (globalThis.window && window.parent !== window && window.parent.__TAURI__))?.event;
+export function deliverAudio(payload) {
+  if (!payload || typeof payload.kind !== 'string') return;
+  for (const entry of entries)
+    if (entry.ready && entry.kind === payload.kind && granted(entry, 'audio')) post(entry, {type: 'audio', state: payload.state ?? null});
+}
+tauriEvents?.listen?.('package-audio-state', ({payload}) => deliverAudio(payload));
+
 async function openLink(entry, args) {
   const refused = linkRefusal(entry);
   if (refused) throw new Error(refused);
@@ -504,6 +524,29 @@ export async function handleMessage(entry, message) {
           await invoke('package_media_close', {id: entry.feed, viewer: entry.viewer, url});
           return reply(true);
         }
+        // audio: long-form audio Dashledge plays in its hidden player, streamed in byte
+        // ranges from the manifest's `media` routes. Starting it (or resuming it) makes
+        // sound, so it needs the frame on screen and a fresh touch; seeking, skipping, the
+        // rate and the sleep timer need it on screen; pausing and stopping don't. Rust lets
+        // only the package that started it control it.
+        if (message.name === 'audio.play' && granted(entry, 'audio')) {
+          const refusal = touchCommandRefusal(entry);
+          if (refusal) return reply(undefined, refusal);
+          const args = message.args && typeof message.args === 'object' ? message.args : {};
+          return reply(await invoke('package_audio_open', {id: entry.feed, viewer: entry.viewer,
+            tracks: Array.isArray(args.tracks) ? args.tracks.slice(0, 512) : [], position: Number(args.position) || 0, rate: Number(args.rate) || 1,
+            key: String(args.key ?? '').slice(0, 200), meta: args.meta && typeof args.meta === 'object' ? args.meta : {}, ...connectionIndex(args.connection)}));
+        }
+        if (message.name === 'audio.control' && granted(entry, 'audio')) {
+          const op = String(message.args?.op ?? '');
+          const refusal = audioRefusal(entry, op);
+          if (refusal) return reply(undefined, refusal);
+          const value = message.args?.value;
+          return reply(await invoke('package_audio_control', {id: entry.feed, viewer: entry.viewer, op,
+            value: typeof value === 'number' && Number.isFinite(value) ? value : null}));
+        }
+        if (message.name === 'audio.state' && granted(entry, 'audio'))
+          return reply(await invoke('package_audio_state', {id: entry.feed, viewer: entry.viewer}));
         // stream: a WebSocket the manifest declares, opened by Rust on the connection.
         if (message.name === 'stream.open' && granted(entry, 'stream')) return reply(await openStream(entry, message.args));
         if ((message.name === 'stream.send' || message.name === 'stream.close') && granted(entry, 'stream')) {

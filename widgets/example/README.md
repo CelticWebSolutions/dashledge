@@ -188,6 +188,11 @@ snapshot.src = await Dashledge.image('api/front_door/latest.jpg?h=360', {fresh: 
 const clip = await Dashledge.media.open('https://cdn.example.com/clips/12/goal.mp4', {keepUntil: endOfToday});
 video.src = clip.url;      // plays and seeks from this Mac; clip.close() when done
 
+// audio: an audiobook or podcast Dashledge plays itself, streamed from your `media` routes.
+await Dashledge.audio.play({tracks: [{path: 'api/items/7/file/12', duration: 41400}], position: 3600, key: 'session-42',
+  meta: {title: 'Dracula', artist: 'Bram Stoker', chapters: [{start: 0, end: 1800, title: 'Chapter 1'}]}});
+Dashledge.audio.onState(({status, position, duration}) => { /* … */ }); // pause(), resume(), seek(s), skip(s), rate(r), sleep(min), stop()
+
 // stream: a WebSocket your manifest's `streams` declare, opened on the connection.
 const live = await Dashledge.stream.open('live', {camera: 'front_door'});
 live.onmessage = ({data}) => typeof data === 'string' ? handshake(data) : append(data);
@@ -242,6 +247,19 @@ const player = playClip(stage, clip.mp4, {title: clip.title, keepUntil: endOfTod
 
 `playClip` creates the `<video>` itself, starts with sound and falls back to muted with a "Tap for sound" button, and `stop()` releases the clip. Show a thumbnail with `Dashledge.image` and start the clip only when the user taps it: each open downloads the whole file.
 
+### Audiobooks and podcasts
+
+Declare the audio routes in `media` and add `audio`:
+
+```json
+"permissions": ["audio", "images"],
+"media": ["api/items/*/file/*"]
+```
+
+Start a book from a tap with `Dashledge.audio.play()`, giving each track's path and length in seconds; a book in many files plays as one. Dashledge plays it in its own player: streamed in byte ranges, never downloaded whole, and playing on across page changes until the user pauses or stops it. One book plays at a time, for the whole Mac. Starting and resuming work only on screen after a tap; seeking, skipping, the rate and the sleep timer only on screen; pausing and stopping always. Only your package controls or hears what it started.
+
+Your connector saves progress: `dashledge.onAudio(state => …)` hears each change of `status` and about every 15 seconds while it plays, with `position`, `duration`, `rate`, your `key` and `listened` (real seconds played since the last call). It runs even when no view is open, because Dashledge keeps your connector while its audio plays. HLS playlists don't play: ask the server for the original file.
+
 ### Commands to your connector
 
 Declare `"connector": {"entry": "connector.js", "commands": ["pause", "load-model"]}` and the view can ask the connector to act:
@@ -287,6 +305,7 @@ const r = await fetch(url, {method, headers, body, timeout, connection});
 const socket = new WebSocket('wss://…'); // onopen, onmessage, onclose, onerror, send(), close()
 const bridge = dashledge.leap(i);    // a LEAP session with a Lutron bridge ("lutron-leap" auth only)
 dashledge.onCommand(name, handler); // answer Dashledge.command(name, args) from the view
+dashledge.onAudio(handler);          // with `audio`: what your audio is doing, every 15 s while it plays
 setTimeout(fn, ms); setInterval(fn, ms); clearTimeout(id); clearInterval(id); queueMicrotask(fn);
 dashledge.storage.get(key); dashledge.storage.set(key, value); // persists across restarts
 dashledge.emit(data);               // send JSON-compatible data (up to 1 MiB) to the view

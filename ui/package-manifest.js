@@ -32,6 +32,7 @@ const capabilityLines = {
   images: 'Shows images from that connection, such as posters and camera snapshots.',
   media: 'Plays video and audio clips from that connection, such as game highlights, and keeps them on this Mac for a while.',
   stream: 'Plays live streams from that connection, such as camera video or TV channels.',
+  audio: 'Plays audiobooks and podcasts from that connection through this Mac, streaming as it goes, and keeps playing when you change pages until you pause or stop it.',
   speech: 'Speak aloud: can say things in your Dashledge voice while it’s on screen.',
 };
 
