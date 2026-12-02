@@ -56,7 +56,7 @@ The user installs your package, adds a **connection** (the server's address and 
 The example is a weather widget with a connector that reads Open-Meteo.
 
 1. Open `widget.json` and change the `id` to your own, for example `plugin.my-weather`, and the `title`. The `id` is your widget's identity: placements and saved connections follow it, so choose it before you place the widget.
-2. In **Studio**, choose **Load unpacked package** and pick the folder. Dashledge checks it as if you'd installed it, then runs it straight from that folder.
+2. In **Studio**, choose **Load unpacked package** and pick the folder. Dashledge checks it as if you'd installed it, then runs it straight from that folder. If it refuses the folder, Studio says why under it. **Remove** next to the folder stops loading it and leaves your files on disk.
 3. In **Pages & layouts**, add a page and choose **Add widget**, then your widget. Watch it on the live page there or in the window preview. When you change `widget.json` later, choose **Reload** on the widget's page in **Widgets**. Other files reload by themselves.
 4. In `connector.js`, change `PLACE` to your city and save. The connector restarts and the view updates.
 5. Add `console.log('reading', reading)` before `dashledge.emit(...)` and save. Open the widget's page in **Widgets**. **Connector log** shows the last 50 lines and any error that stopped the connector.

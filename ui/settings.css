@@ -177,6 +177,7 @@
 /* An unpacked package's author tools, under its badges at the top of its page. */
 .author-bar {display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-m) 20px;margin:0 0 var(--space-l);padding:var(--space-l) var(--space-l) var(--space-l) 18px;border:1px dashed #4a473f;border-radius:11px;background:#1f1e1b}
 .author-folder {flex:1 1 18em;min-width:0;display:grid;gap:3px}.author-folder small {font-size:var(--text-caption)}
+.unpacked-refused {color:#ffc94d;overflow-wrap:anywhere}
 .author-folder code {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg);font-size:var(--text-meta);line-height:1.5}
 .settings .author-bar>.row {margin:0;gap:10px}
 /* A widget page's defaults: room between the intro, each setting and Save. */

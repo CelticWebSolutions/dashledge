@@ -13,7 +13,7 @@ Every widget with its own view is a **package**: a folder with a `widget.json` m
 | `widgets/packages/<kind>/` | Bundled packages: `widget.json`, `view/`, `collector/`, optional `DESIGN.md` |
 | `widgets/packages/_shared/` | Code shared by bundled collectors (`context.mjs`, `gpu-sampler.mjs`) |
 | `<app_data>/packages/<id>/` | Installed third-party packages (view and connector only) |
-| `<app_data>/packages-unpacked.json` | Folders loaded with **Load unpacked package**, served in place |
+| `<app_data>/packages-unpacked.json` | Folders loaded with **Load unpacked package**, served in place until Studio's **Remove** drops them |
 | `widgets/README.md` | The walkthrough for widget authors outside the project, linked from the main README |
 | `widgets/example/` | The downloadable example package, its reference guide (compiled into the ZIP by `widget_package.rs`), `samples/`, `dashledge.d.ts` |
 | `src-tauri/package-core/src/manifest.rs` | The manifest schema and **the only validator**. The app uses it as `crate::package_manifest` |
@@ -21,7 +21,7 @@ Every widget with its own view is a **package**: a folder with a `widget.json` m
 | `src-tauri/package-core/src/grants.rs` | Everything a manifest may do, as a set; `added_grants` for the update sheet and automatic updates |
 | `src-tauri/package-core/src/catalog.rs` | The Marketplace catalog: listing rules, `build`, Ed25519 `sign`/`verify`, sequence and expiry |
 | `src-tauri/package-core/src/bin/dashledge-package.rs` | The registry's CLI: `pack`, `check`, `check-listing`, `keygen`, `sign`, `verify`, `sources`, `catalog` |
-| `src-tauri/src/package_store.rs` | Install (`install_bytes`), list, look up; unpacked folders and their watcher; pulled versions in `<packages>/.disabled.json` |
+| `src-tauri/src/package_store.rs` | Install (`install_bytes`), list, look up; unpacked folders, their watcher, `list_unpacked_packages` (each folder and why it's refused) and `remove_unpacked_package`; pulled versions in `<packages>/.disabled.json` |
 | `src-tauri/src/marketplace.rs` | Pinned registry and keys; verified catalog, downloads, installs, daily checks, automatic updates, pulled versions, submissions |
 | `<app_data>/marketplace.json` | Highest catalog sequence seen, automatic updates switch, IDs and versions installed from the Marketplace |
 | `src-tauri/src/widget_host.rs` | Bundled collectors (Node), view file serving, view CSP |
@@ -202,6 +202,8 @@ Nothing else in the app changes: `list_packages` registers it in the catalog, th
 3. Pick the auth form that matches the server. Use `sources.types` when one widget serves several products.
 4. Add `images` and `stream` only if the view shows artwork or live video.
 5. Load the folder with **Load unpacked package** while developing. Files reload on save, and **Connector log** shows `console` output.
+   - A folder that fails its checks isn't loaded, and an installed copy with the same ID runs instead. Studio lists every saved folder from `list_unpacked_packages` and shows the reason under a refused one.
+   - **Remove**, next to the folder in Studio or on the widget's page, drops it from `packages-unpacked.json`, which also stops the watcher. The folder stays on disk. An installed copy with the same ID takes over its placements. With none, the layout drops the catalog entry but keeps the sections, which show **Missing widget** until the package comes back.
 6. Exercise **Test** against a real server and check the views listed under Verifying a change.
 
 **Migrating a bundled widget to a plugin:**

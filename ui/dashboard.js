@@ -140,6 +140,13 @@ function renderTile(t){
   if(kind==='shortcuts'){t.dispose??=mountShortcuts(box,s,items=>saveSection(t,'shortcuts',{shortcutPins:items}));return}
   if(kind==='spotify'){renderSpotify(box);return}
   if(kind==='rundmd'){t.dispose??=mountDmd(box);return}
+  // A placement whose package is gone, such as an unpacked folder removed from Studio
+  // with no installed copy. It keeps its section until the package comes back.
+  if(!custom&&kind!=='empty'&&!Object.hasOwn(titles,kind)){
+    const note=el('div','package-disabled');
+    note.append(el('strong','','Missing widget'),el('p','','This widget isn’t installed. Load its folder again in Studio, install it, or choose another widget for this section in Settings.'));
+    box.replaceChildren(note);return;
+  }
   if(custom?.disabled){
     const note=el('div','package-disabled');
     note.append(el('strong','',title+' is turned off'),el('p','','The Marketplace pulled this version: '+custom.disabled+' Update or remove it in Settings › Marketplace.'));

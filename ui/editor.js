@@ -7,7 +7,7 @@ import {editWatchlist} from './market-watchlist.js';
 import {marketConnection,marketPicker} from './markets.js';
 import {editPhotos} from './photos.js';
 import {editShortcuts,shortcutPins} from './mac-shortcuts.js';
-import {catalogGroups,widgetInfo,installed,connectionsFor,defaultSource,useDefault,placements,removeWidget,recordPackage,syncInstalled} from './widget-catalog.js';
+import {catalogGroups,widgetInfo,installed,connectionsFor,defaultSource,useDefault,placements,removeWidget,recordPackage,syncInstalled,unlinkUnpacked} from './widget-catalog.js';
 import {packageFacts, permissionSummary} from './package-manifest.js';
 import {settingsForm,settingValues} from './package-settings.js';
 import {savedDefaults,defaultValues,differences,setDefaults,applyEverywhere} from './setting-defaults.js';
@@ -1267,6 +1267,7 @@ function authorBar(kind,info){
       formDialog('Submit '+info.title,submissionFields(el,prepared),()=>invoke('open_registry_page',{url:prepared.newFileUrl}),'Open GitHub');
     }catch(e){notice(e.message||String(e))}
   },'quiet'));
+  tools.append(button('Remove…',()=>removeUnpackedFolder(info.path,kind,()=>go('Studio')),'quiet'));
   bar.append(where,tools);
   return bar;
 }
@@ -1334,6 +1335,9 @@ function widgetDetail(kind){
 // Remove a widget after confirming. `done` runs after it's gone, for example to redraw
 // the Marketplace.
 function removePackage(info,done,{hide=false}={}){
+  // An unpacked folder is only unlinked, and an installed copy may take its place.
+  const entry=config.plugins.find(p=>p.id===info.kind);
+  if(entry?.unpacked&&entry.path)return removeUnpackedFolder(entry.path,info.kind,done);
   const uses=placements(config,info.kind),count=uses.length;
   const message=(count?(hide?'Hiding':'Removing')+' this widget will clear '+count+' '+(count===1?'section':'sections')+' across your pages.':'This widget isn’t used on any pages.')
     +(hide?' Bring it back with Restore bundled widgets, at the top of Widgets.':'');
@@ -1345,6 +1349,28 @@ function removePackage(info,done,{hide=false}={}){
     loadMarketIds();
     await done?.();
   },hide?'Hide widget':'Remove widget');
+}
+// Stop loading a package from a folder Studio loaded. The folder stays on disk. An
+// installed copy with the same ID runs again in the same sections; with none, the
+// sections keep the widget and show it as missing until the folder is loaded again.
+async function removeUnpackedFolder(path,kind,done){
+  let folder;
+  try{folder=(await invoke('list_unpacked_packages')).find(f=>f.path===path)}catch(e){return notice(e.message||String(e))}
+  if(!folder)return notice('That folder isn’t loaded in Studio.');
+  const id=folder.id||kind,title=folder.title||widgetInfo(config,id)?.title||id||'This package';
+  const count=id?placements(config,id).length:0,sections=count+' '+(count===1?'section':'sections');
+  const what=folder.installed?'The installed version of '+title+' runs again'+(count?' in its '+sections+'.':'.')
+    :count?'Its '+sections+' stay on your pages and show it as missing until you load the folder again or install '+title+'.'
+    :title+' isn’t used on any pages.';
+  formDialog('Remove '+title+' from Studio?',[el('p','',what),el('p','sub','Dashledge stops loading and watching this folder. The folder and its files stay on disk:'),el('code','endpoint',path)],async()=>{
+    const result=await invoke('remove_unpacked_package',{path});
+    const gone=result.id||id;
+    if(result.active)installedPackages.set(result.active.id,result.active);else if(gone)installedPackages.delete(gone);
+    if(gone)change(()=>{unlinkUnpacked(config,gone,result.active);syncSourceTables()},false);else render();
+    notice(title+' removed from Studio. The folder is still on disk.');
+    loadMarketIds();
+    await done?.();
+  },'Remove folder');
 }
 // API version 2: show what the package may do, then install its files on confirm.
 function installV2(info,bytes){
@@ -2197,13 +2223,23 @@ function studioTab(){
   main.append(el('p','detail-description','Build your own widget package. The example’s README walks you through it.'));
   const start=panel('Start from the example',el('p','sub','A working package with a view, settings and a connection, as a ZIP you can unpack and edit.'),row(sample));
   const folder=panel('Work on a folder',el('p','sub','Load a package folder in place. Its view and connector reload when you save; reload after editing widget.json.'),row(unpacked));
-  const mine=config.plugins.filter(p=>p.unpacked);
-  for(const pkg of mine){
-    const line=el('div','service-row'),info=el('div','service-identity');
-    info.append(el('strong','',pkg.title||pkg.id),el('code','endpoint',pkg.path||pkg.id));
-    const open=button('Widget page',()=>widgetSettings(pkg.id));open.setAttribute('aria-label',(pkg.title||pkg.id)+' widget page');
-    line.append(tag(pkg.id),info,open);folder.append(line);
-  }
+  // Rust's list, so a folder it refused still has a row that says why.
+  const folders=el('div','unpacked-folders');folder.append(folders);
+  invoke('list_unpacked_packages').then(list=>{
+    for(const f of list){
+      const name=f.title||f.id||'Unreadable folder',line=el('div','service-row'),info=el('div','service-identity'),actions=el('div','service-actions');
+      info.append(el('strong','',name),el('code','endpoint',f.path));
+      if(f.error){
+        const why=el('small','unpacked-refused','Not loaded: '+f.error+(f.installed?' The installed version runs instead.':''));
+        why.setAttribute('role','status');info.append(why);
+      }
+      const loaded=!f.error&&config.plugins.some(p=>p.id===f.id);
+      if(loaded){const open=button('Widget page',()=>widgetSettings(f.id));open.setAttribute('aria-label',name+' widget page');actions.append(open)}
+      const remove=button('Remove',()=>removeUnpackedFolder(f.path,f.id),'quiet');remove.setAttribute('aria-label','Remove '+name+' from Studio');
+      actions.append(remove);
+      line.append(f.id?tag(f.id):el('span','kind-icon'),info,actions);folders.append(line);
+    }
+  }).catch(e=>folders.append(el('p','form-error',e.message||String(e))));
   const file=panel('Install a package file',el('p','sub','A ZIP from an author or from the dashledge-package tool. It shows as Unverified until it comes from the Marketplace.'),row(install));
   const publish=panel('Publish',el('p','sub','Open an unpacked widget’s page and choose Submit to Marketplace. Dashledge packs it with the same rules as the registry’s checker and tells you what to do next.'));
   const speak=panel('Speaking aloud');

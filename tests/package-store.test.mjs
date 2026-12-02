@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {recordPackage, packageEntry, installed, widgetInfo, syncInstalled, catalogGroups} from '../ui/widget-catalog.js';
+import {recordPackage, packageEntry, installed, widgetInfo, syncInstalled, catalogGroups, unlinkUnpacked} from '../ui/widget-catalog.js';
 import {initial} from '../ui/model.js';
 
 const info = {apiVersion: 2, id: 'plugin.status', title: 'Status', tier: 'declarative', origin: 'installed',
@@ -95,4 +95,28 @@ test('an installed package sits in the category its manifest declares', () => {
   assert.equal(catalogGroups(config).flatMap(([, kinds]) => kinds).filter(kind => kind === 'plugin.nas').length, 1, 'listed once');
   recordPackage(config, {...info, id: 'plugin.blank', title: 'Blank', category: '  '});
   assert.equal(widgetInfo(config, 'plugin.blank').category, 'Installed packages', 'a blank category counts as none');
+});
+
+test('removing an unpacked folder hands its placements to the installed copy', () => {
+  const config = initial();
+  recordPackage(config, {...info, title: 'Working copy', version: '1.1.0', origin: 'unpacked', path: '/work/status'});
+  config.pages[0].slots[0] = {...config.pages[0].slots[0], kind: 'plugin.status', source: 'conn-1'};
+  assert.equal(config.plugins[0].unpacked, true);
+  unlinkUnpacked(config, 'plugin.status', info);
+  assert.equal(config.plugins.length, 1);
+  assert.deepEqual([config.plugins[0].title, config.plugins[0].unpacked, config.plugins[0].path], ['Status', undefined, undefined]);
+  assert.deepEqual([config.pages[0].slots[0].kind, config.pages[0].slots[0].source], ['plugin.status', 'conn-1']);
+});
+
+test('removing the only copy keeps its sections, which show it as missing', () => {
+  const config = initial();
+  recordPackage(config, {...info, origin: 'unpacked', path: '/work/status'});
+  config.plugins.push({apiVersion: 1, id: 'plugin.legacy', title: 'Legacy', feed: 'json', field: 'x', view: 'number', unit: '', accent: '#b8e883'});
+  config.pages[0].slots[0] = {...config.pages[0].slots[0], kind: 'plugin.status', source: 'conn-1'};
+  unlinkUnpacked(config, 'plugin.status', null);
+  assert.deepEqual(config.plugins.map(p => p.id), ['plugin.legacy']);
+  assert.equal(widgetInfo(config, 'plugin.status'), null);
+  assert.deepEqual([config.pages[0].slots[0].kind, config.pages[0].slots[0].source], ['plugin.status', 'conn-1'], 'loading the folder again restores them');
+  recordPackage(config, {...info, origin: 'unpacked', path: '/work/status'});
+  assert.ok(installed(config, 'plugin.status'));
 });

@@ -291,7 +291,7 @@ With `"min": 0`, connections are optional: the widget works on its own, and the 
 
 ## Develop with an unpacked folder
 
-In **Studio**, choose **Load unpacked package** and pick the folder that holds `widget.json`. Dashledge checks it like an install and runs it from that folder. When a file in it changes, open views reload and the connector restarts. After editing `widget.json`, choose **Reload** on the widget's page to pick up new settings or permissions. An unpacked folder takes the place of an installed package with the same ID. Removing it unlinks the folder and leaves your files where they are.
+In **Studio**, choose **Load unpacked package** and pick the folder that holds `widget.json`. Dashledge checks it like an install and runs it from that folder. When a file in it changes, open views reload and the connector restarts. After editing `widget.json`, choose **Reload** on the widget's page to pick up new settings or permissions. An unpacked folder takes the place of an installed package with the same ID. If Dashledge refuses the folder, for example because a field is too long, Studio says why under the folder, and an installed copy with the same ID runs instead until you fix it and choose **Reload**. To stop working on a folder, choose **Remove** next to it in Studio, or on the widget's page. Dashledge stops loading and watching it and leaves your files where they are. An installed copy with the same ID runs again in the same sections. With no installed copy, those sections stay on your pages and show the widget as missing until you load the folder again or install the widget.
 
 A connector widget's page has **Connector log**, with the last 50 lines it wrote with `console` and any error that stopped it.
 
