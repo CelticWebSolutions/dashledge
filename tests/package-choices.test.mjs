@@ -77,8 +77,13 @@ test('camera names with _ travel from an offer to the saved settings unchanged',
 });
 
 test('offered options are cleaned and capped', () => {
-  const many = Array.from({length: 80}, (_, i) => ({value: 'a' + i, label: 'A' + i}));
-  assert.equal(cleanOptions(many).length, 64);
+  // A long list, such as a smart home's devices, is offered whole up to 512.
+  const many = Array.from({length: 600}, (_, i) => ({value: 'a' + i, label: 'A' + i}));
+  assert.equal(cleanOptions(many).length, 512);
+  // A group is plain text, capped, and left out when empty.
+  assert.deepEqual(cleanOptions([{value: 'light.a', label: 'Lamp', group: 'Living\u0007 room'}, {value: 'light.b', group: ' '}, {value: 'light.c', group: 'g'.repeat(80)}]),
+    [{value: 'light.a', label: 'Lamp', detail: '', group: 'Living room'}, {value: 'light.b', label: 'light.b', detail: ''},
+      {value: 'light.c', label: 'light.c', detail: '', group: 'g'.repeat(48)}]);
   assert.deepEqual(cleanOptions([{value: '*', label: 'x'}, {value: 'ok', label: 'L\u0007abel', detail: 'd'.repeat(200)}, {value: 'ok', label: 'dup'}, {value: 'a b'}]),
     [{value: 'ok', label: 'Label', detail: 'd'.repeat(120)}]);
   assert.deepEqual(cleanOptions([{value: 'x'}]), [{value: 'x', label: 'x', detail: ''}]);

@@ -11,20 +11,25 @@ const CHANGED = 'packagechoices';
 // 1–128 ASCII letters, digits, `.`, `_`, `:`, `@`, `/` or `-`.
 export const CHOICE_VALUE = /^[A-Za-z0-9._:@/-]{1,128}$/;
 export const MAX_CHOICES = 64;
+// A view may offer more options than a value may hold, so a long list such as a smart
+// home's devices can be searched and picked from; a multi value still holds at most 64.
+export const MAX_OFFERED = 512;
 
 const clean = (value, limit) => String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, limit);
 const slotKey = (kind, source) => kind + '|' + (source || '');
 
-// What a view offered, as the editor may show it: at most 64 options, each with a
-// plain value, a label and an optional detail line, every one plain text.
+// What a view offered, as the editor may show it: at most 512 options, each with a
+// plain value, a label, an optional detail line and an optional group (such as a room),
+// every one plain text.
 export function cleanOptions(list) {
   if (!Array.isArray(list)) throw new Error('Offer a list of options');
   const seen = new Set(), out = [];
-  for (const option of list.slice(0, MAX_CHOICES)) {
+  for (const option of list.slice(0, MAX_OFFERED)) {
     const value = typeof option?.value === 'string' ? option.value : '';
     if (!CHOICE_VALUE.test(value) || seen.has(value)) continue;
     seen.add(value);
-    out.push({value, label: clean(option.label, 64) || value, detail: clean(option.detail, 120)});
+    const group = clean(option.group, 48);
+    out.push({value, label: clean(option.label, 64) || value, detail: clean(option.detail, 120), ...(group ? {group} : {})});
   }
   return out;
 }

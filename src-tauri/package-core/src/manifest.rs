@@ -201,7 +201,8 @@ pub struct Setting {
     pub ordered: bool,
 }
 
-/// The most options a view may offer for one dynamic setting, and a multi value's length.
+/// The most values a multi or names setting holds. A view may offer more options than
+/// this for one dynamic setting (512, `MAX_OFFERED` in ui/package-choices.js) to pick from.
 pub const MAX_CHOICES: usize = 64;
 
 /// The most hosts a connector may declare. Each is a grant the user approves, so a
