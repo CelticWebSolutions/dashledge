@@ -92,3 +92,18 @@ test('an installed package gets its chosen connection first, then its others, on
   assert.deepEqual(placementConnections('plugin.media', 'b', sources, 1).map(s => s.id), ['b']);
   assert.deepEqual(placementConnections('plugin.media', 'missing', sources, 4), []);
 });
+
+test('a widget whose connections are optional gets its saved ones without choosing one', () => {
+  const sources = [
+    {id: 'a', kind: 'plugin.status', address: 'https://status.example.com/'},
+    {id: 'b', kind: 'plugin.status', address: 'https://status.example.com'},
+    {id: 'c', kind: 'plugin.other', address: 'https://x.example.com/'},
+    {id: 'd', kind: 'plugin.status', address: 'https://status.other.example/'},
+  ];
+  assert.deepEqual(placementConnections('plugin.status', '', sources, 20, 0).map(s => s.id), ['a', 'd']);
+  assert.deepEqual(placementConnections('plugin.status', 'd', sources, 20, 0).map(s => s.id), ['d', 'a'], 'a chosen one still comes first');
+  assert.deepEqual(placementConnections('plugin.status', '', sources, 1, 0).map(s => s.id), ['a']);
+  assert.deepEqual(placementConnections('plugin.status', '', [], 20, 0), [], 'none saved yet');
+  assert.deepEqual(placementConnections('plugin.status', '', sources, 20, 1), [], 'a required connection must be chosen');
+  assert.deepEqual(placementConnections('plugin.status', '', sources, 20), [], 'required by default');
+});

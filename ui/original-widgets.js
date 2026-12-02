@@ -6,12 +6,14 @@ import {hostOf, connectionLabel} from './display-name.js';
 import {openSettingsAt} from './settings-route.js';
 
 // A placement's connections: the one it chose, then the kind's other saved connections
-// (one per address), up to `limit`.
-export function placementConnections(kind, selected, sources, limit) {
+// (one per address), up to `limit`. A widget whose connections are optional (`min` 0),
+// such as one that adds the user's own status pages to a built-in list, gets the kind's
+// saved connections even when the placement hasn't chosen one.
+export function placementConnections(kind, selected, sources, limit, min = 1) {
   const primary = sources.find(source => source.kind === kind && source.id === selected);
-  if (!primary || !limit) return [];
+  if (!limit || (!primary && min !== 0)) return [];
   const endpoints = new Set();
-  return [primary, ...sources.filter(source => source.kind === kind)].filter(source => {
+  return [primary, ...sources.filter(source => source.kind === kind)].filter(Boolean).filter(source => {
     const address = source.address.replace(/\/+$/, '');
     if (endpoints.has(address)) return false;
     endpoints.add(address);
@@ -148,7 +150,7 @@ export function mountPackage(box, slot, entry, connections, {native = false, ope
   async function connect() {
     try {
       // Every connection the placement holds, its chosen one first, up to the manifest's count.
-      const held = placementConnections(slot.kind, slot.source, connections, entry.sources?.max || 0)
+      const held = placementConnections(slot.kind, slot.source, connections, entry.sources?.max || 0, entry.sources?.min ?? 1)
         .map(s => ({name: s.name, address: s.address, ...(s.type ? {type: s.type} : {})}));
       const opened = await invoke('package_open', {kind: slot.kind, viewer, connection: held[0] || null, connections: held});
       if (closed) { invoke('package_close', {id: opened.id, viewer}).catch(() => {}); return; }
