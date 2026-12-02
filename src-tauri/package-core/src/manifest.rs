@@ -886,6 +886,11 @@ pub struct Connector {
     /// answers them with `dashledge.onCommand(name, handler)`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<String>,
+    /// Commands that change what the server does, such as stopping a container. The bridge
+    /// forwards them only while the frame is on screen, right after a touch in it or
+    /// with keyboard focus in it. Each one must also be in `commands`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub touch_commands: Vec<String>,
 }
 fn default_storage() -> u32 {
     64 * 1024
@@ -1318,6 +1323,10 @@ pub fn validate(raw: &Value, origin: Origin) -> Result<Manifest, String> {
             if ["action", "image", "model"].contains(&command.as_str()) {
                 return fail(format!("“{command}” is reserved; choose another command name."));
             }
+        }
+        unique(connector.touch_commands.iter().map(String::as_str), "Connector touch command")?;
+        if let Some(stray) = connector.touch_commands.iter().find(|c| !connector.commands.contains(c)) {
+            return fail(format!("Connector touch command “{stray}” must also be in `commands`."));
         }
     }
     let mut granted = HashSet::new();
@@ -1978,6 +1987,25 @@ mod tests {
         for bad in [json!(["image"]), json!(["Pause"]), json!(["a", "a"]), json!(["settings.open"])] {
             assert!(commands(bad.clone()).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn connector_touch_commands_must_be_declared_commands() {
+        let touch = |commands: Value, gated: Value| {
+            let mut p = installed();
+            p["connector"]["commands"] = commands;
+            p["connector"]["touchCommands"] = gated;
+            validate(&p, Origin::Installed)
+        };
+        let ok = touch(json!(["stop", "refresh"]), json!(["stop"])).unwrap();
+        assert_eq!(ok.connector.unwrap().touch_commands, vec!["stop"]);
+        assert!(touch(json!(["refresh"]), json!(["stop"])).is_err(), "a gated command the view can't send");
+        assert!(touch(json!(["stop"]), json!(["stop", "stop"])).is_err(), "listed twice");
+        // Serialized for the UI as `touchCommands`, and left out when empty.
+        let shown = serde_json::to_value(touch(json!(["stop"]), json!(["stop"])).unwrap()).unwrap();
+        assert_eq!(shown["connector"]["touchCommands"], json!(["stop"]));
+        let plain = serde_json::to_value(touch(json!(["refresh"]), json!([])).unwrap()).unwrap();
+        assert!(plain["connector"].get("touchCommands").is_none());
     }
 
     #[test]
