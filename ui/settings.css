@@ -341,6 +341,20 @@
 .guide-steps {margin:0;padding-left:1.4em;display:grid;gap:5px}
 .guide-link {justify-self:start;display:inline-flex;align-items:center;gap:8px;min-height:44px}
 .guide-link small {color:var(--sub)}
+.setup-commands-slot[hidden],.setup-command [hidden] {display:none}
+/* Setup commands: blocks --space-l apart, each a label and its Copy button over the full
+   text, which scrolls sideways and stays selectable. Nothing here runs a command. */
+.setup-commands {display:grid;gap:var(--space-l)}
+.setup-commands-source {display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-s);margin:0;color:var(--sub);font-size:var(--text-caption);line-height:var(--leading-body)}
+.setup-command {display:grid;gap:var(--space-s);min-width:0}
+.setup-command-head {display:flex;align-items:center;justify-content:space-between;gap:var(--space-m);min-width:0}
+.setup-command-label {min-width:0;overflow-wrap:anywhere;font-size:var(--text-body);line-height:var(--leading-body)}
+.settings .setup-command-copy {flex:none;min-width:88px;min-height:44px}
+.setup-command-text {margin:0;max-height:240px;overflow:auto;padding:var(--space-m);border:1px solid var(--border);border-radius:10px;background:#0f0e0b;color:var(--fg);font:var(--text-meta)/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;tab-size:4;user-select:text;-webkit-user-select:text;cursor:text}
+.setup-command-text:focus-visible {outline:2px solid var(--lime);outline-offset:2px}
+.setup-command-note,.setup-command-missing,.setup-command-status {font-size:var(--text-caption);line-height:var(--leading-body);color:var(--sub)}
+.setup-command-missing,.setup-command-status {color:#ffc94d}
+.setup-command-scratch {position:fixed;top:0;left:0;width:1px;height:1px;opacity:0}
 .field-hint {font-size:var(--text-caption);line-height:var(--leading-body)}
 .connection-more summary {cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--sub)}
 .connection-more[open] {display:grid;gap:10px}

@@ -182,7 +182,7 @@ pub(crate) fn declared_url(manifest: &package_manifest::Manifest, patterns: &[St
     }
     if let Some((origin, rest)) = package_manifest::split_origin(route) {
         let declared = patterns.iter().filter_map(|p| package_manifest::split_origin(p))
-            .any(|(o, pattern)| o.eq_ignore_ascii_case(origin) && package_manifest::image_matches(pattern, rest));
+            .any(|(o, pattern)| o.eq_ignore_ascii_case(origin) && package_manifest::image_allows(pattern, rest, query));
         let host = manifest.connector.as_ref().is_some_and(|c| c.hosts.iter().any(|h| h.eq_ignore_ascii_case(origin)));
         if !declared || !host {
             return Err(refused());
@@ -190,7 +190,7 @@ pub(crate) fn declared_url(manifest: &package_manifest::Manifest, patterns: &[St
         return Url::parse(path).map_err(|_| refused());
     }
     let declared = patterns.iter().filter(|p| package_manifest::split_origin(p).is_none())
-        .any(|pattern| package_manifest::image_matches(pattern, route));
+        .any(|pattern| package_manifest::image_allows(pattern, route, query));
     let target = target.ok_or("Choose a connection for this widget.")?;
     if !declared {
         return Err(refused());
@@ -285,6 +285,23 @@ mod tests {
         assert_eq!(image_url(&m, None, "https://images.example.com/t/p/W%26M/Jos%C3%A9?h=1").unwrap().as_str(),
             "https://images.example.com/t/p/W%26M/Jos%C3%A9?h=1");
         assert!(image_url(&m, Some(&target), "api/v3/mediacover/..%2F..%2Fconfig/a.jpg").is_err());
+    }
+
+    #[test]
+    fn a_pinned_query_keeps_an_api_image_route_to_its_one_command() {
+        // Tautulli's posters come from its API; the grant must not reach any other command.
+        let raw = json!({"apiVersion": 2, "id": "plugin.stats", "title": "Stats", "icon": "i.png", "view": {"entry": "index.html"},
+            "sources": {"min": 1, "max": 1, "auth": {"query": "apikey"}},
+            "permissions": ["images"], "images": ["api/v2?cmd=pms_image_proxy"]});
+        let m = package_manifest::validate(&raw, package_manifest::Origin::Installed).unwrap();
+        let target = Target { base: Url::parse("http://tautulli.local:8181/").unwrap(), account: Url::parse("http://tautulli.local:8181").unwrap() };
+        assert_eq!(image_url(&m, Some(&target), "api/v2?cmd=pms_image_proxy&rating_key=153037&width=300&height=450").unwrap().as_str(),
+            "http://tautulli.local:8181/api/v2?cmd=pms_image_proxy&rating_key=153037&width=300&height=450");
+        assert_eq!(image_url(&m, Some(&target), "api/v2?cmd=pms_image_proxy&img=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2").unwrap().query(),
+            Some("cmd=pms_image_proxy&img=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2"), "escapes pass through as sent");
+        for bad in ["api/v2", "api/v2?cmd=delete_all_history", "api/v2?cmd=pms_image_proxy&cmd=restart", "api/v2?c%6Dd=restart&cmd=pms_image_proxy"] {
+            assert!(image_url(&m, Some(&target), bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

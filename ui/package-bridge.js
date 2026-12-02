@@ -302,7 +302,8 @@ async function reminders(entry, name, args) {
 }
 
 // Track a package frame. `commands` lists the collector commands, `touchCommands` the
-// ones that also need the frame on screen and a fresh touch, and `permissions`
+// ones that also need the frame on screen and a fresh touch, `connectorCommands` and
+// `connectorTouchCommands` the same for a plugin's connector, and `permissions`
 // the capabilities its manifest declares; `schema` is its settings and `saved` this
 // placement's stored values; `source` is its connection ID, which keys the options a
 // `settings.choices` view offers. `openSettings()` opens this placement's settings editor.
@@ -310,9 +311,9 @@ async function reminders(entry, name, args) {
 // and `settings(saved)` sends the placement's changed settings to the live view.
 export function registerFrame(frame, {viewer, feed, kind = '', title = '', commands = [], touchCommands = [], actions = [], permissions = [],
   schema = [], saved = {}, source = '', openSettings = null, colors = null, displayName = '', host = '', serverField = '', native = false,
-  connectionType = '', connectorCommands = []}) {
+  connectionType = '', connectorCommands = [], connectorTouchCommands = []}) {
   const entry = {frame, viewer, feed, kind, title: clean(title, 64) || 'Widget', commands, touchCommands, actions, permissions, schema, source, connectionType,
-    connectorCommands,
+    connectorCommands, connectorTouchCommands,
     settings: settingValues(schema, saved), openSettings, colors, displayName, host, serverField, native,
     serverName: '', window: null, data: null, ready: false, metrics: false, keyboard: null, sheet: null, sheetTouch: null, focusSpent: false,
     linkTouch: null, linkFocusSpent: false,
@@ -521,8 +522,15 @@ export async function handleMessage(entry, message) {
           return reply(await speech(entry, message.name, message.args && typeof message.args === 'object' ? message.args : {}));
         if (message.name === 'mac.metrics' && granted(entry, 'mac.metrics')) return reply(latestMetrics);
         // A command the package's connector declares; Rust checks it again and waits for the answer.
-        if (entry.connectorCommands?.includes(message.name))
+        // One that changes what the server does, such as stopping a container, needs the same
+        // touch as a collector's (`connectorTouchCommands`, from `connector.touchCommands`).
+        if (entry.connectorCommands?.includes(message.name)) {
+          if (entry.connectorTouchCommands?.includes(message.name)) {
+            const refusal = touchCommandRefusal(entry);
+            if (refusal) return reply(undefined, refusal);
+          }
           return reply(await invoke('package_command', {id: entry.feed, viewer: entry.viewer, name: message.name, args: message.args ?? null}));
+        }
         if (message.name === 'mac.subscribe' && granted(entry, 'mac.metrics')) {
           entry.metrics = true;
           return reply(latestMetrics);

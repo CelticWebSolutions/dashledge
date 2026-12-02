@@ -187,6 +187,8 @@ To turn the walkthrough's widget into a connector widget, remove `data` from the
 "connector": {"entry": "connector.js", "hosts": ["https://api.themoviedb.org"], "storage": 65536, "commands": ["search"]}
 ```
 
+A command that changes what the server does, such as stopping a container, also goes in `connector.touchCommands`. Dashledge runs it only while the widget is on screen, right after a tap in it or with keyboard focus. See [Commands to your connector](example/README.md#commands-to-your-connector).
+
 ```js
 // connector.js: Radarr queue plus today's calendar, one emit for the view.
 const base = dashledge.connection.address;      // the resolved address, ending in "/"
@@ -286,6 +288,14 @@ For sign-in forms, Dashledge signs in when it first needs to and keeps the sessi
 - `link` opens one https page in the browser, such as the product's guide to API keys. The form shows its label and host.
 - `address`, `username` and `credential` each take a `label`, a `placeholder` and a `hint`, a line under the field. A credential is required for a new connection unless you add `"optional": true`.
 - `name` takes the same texts, or `false` to leave the connection's name out of the form. The name is optional either way: left blank, Dashledge shows the server's own name (`displayName.serverField`) or the address's host.
+- `commands` shows up to 4 blocks the user copies to set the server side up, such as a `docker run` line or a compose file. Each block is `{"label", "text", "note"}`: a label of up to 60 characters, the full text of up to 4,000 characters, which keeps its line breaks and tabs, and an optional one-line note under it. The form shows the text in a box that scrolls sideways, with a **Copy** button, and names your widget's tier (Dashledge, Marketplace, Unverified or Unpacked) above the blocks. Dashledge never runs a command. `{thisMac}` in `text` becomes this Mac's private IPv4 addresses (10/8, 172.16/12, 192.168/16 and Tailscale's 100.64/10) as comma-separated /32s, such as `192.168.1.96/32,192.168.1.115/32`, so a socket proxy or firewall can let only this Mac in. When Dashledge finds none, the block shows `THIS-MAC-ADDRESS/32` and says so. Any other `{name}` in `text` is refused, so a typo fails at check time; `$$`, `${VAR}` and `{{.Names}}` are kept as written. A type's `commands` replace the widget's. Labels must differ, and no field may hold a control character other than a line break or tab in `text`, or an invisible or direction-changing character such as a zero-width space or a bidi override, so what the user reads is what they paste. `commands` needs Dashledge 0.30.0.
+
+```json
+"commands": [
+  {"label": "Docker Desktop", "text": "docker run -d --name socket-proxy -e ALLOWED_IPS={thisMac} -p 2375:2375 proxy-image", "note": "Run it once on each Docker host."},
+  {"label": "Compose file", "text": "services:\n  socket-proxy:\n    image: proxy-image\n    environment:\n      - ALLOWED_IPS={thisMac}\n"}
+]
+```
 
 Everything is plain text. `setup` needs Dashledge 0.10.0, so set `minAppVersion` to at least `0.10.0`. The older `addressLabel`, `addressPlaceholder`, `credentialLabel` and `usernameLabel` still work, but not beside the same text in `setup`. Run `dashledge-package check` on your ZIP to see the form each connection type gets in `connectionForms`.
 
@@ -309,7 +319,7 @@ Everything is plain text. `setup` needs Dashledge 0.10.0, so set `minAppVersion`
 **Several servers in one placement.** With `"max": 4`, a placement holds up to four connections, such as Radarr and Sonarr behind one reverse proxy. A connector sees them all in `dashledge.connections`, and each request carries the credential of the connection whose address it falls under. See [Several connections](example/README.md#several-connections).
 ## Artwork and live video
 
-**Images.** Add `"images"` to `permissions` and list route patterns in `images`. `Dashledge.image(path)` resolves with a `blob:` URL for an `<img>`. Dashledge fetches the image with the connection's credential and accepts only JPEG, PNG, GIF or WebP. It caches images for 10 minutes; pass `{fresh: true}` for camera snapshots. Full URLs on a declared connector host work too, such as `https://image.tmdb.org/t/p/*/*`.
+**Images.** Add `"images"` to `permissions` and list route patterns in `images`. `Dashledge.image(path)` resolves with a `blob:` URL for an `<img>`. Dashledge fetches the image with the connection's credential and accepts only JPEG, PNG, GIF or WebP. It caches images for 10 minutes; pass `{fresh: true}` for camera snapshots. Full URLs on a declared connector host work too, such as `https://image.tmdb.org/t/p/*/*`. When a server serves images only through its API, pin the query pairs that pick the image command, such as `api/v2?cmd=pms_image_proxy`: the view then can't use the image grant to call any other command.
 
 **Video clips.** Add `"media"` to `permissions` and declare the clip routes in `media`, written like `images` patterns. `Dashledge.media.open(path)` downloads an MP4, WebM or audio file once and resolves with a `url` a `<video>` plays and seeks from this Mac. Copy [`example/samples/clip-player.js`](example/samples/clip-player.js) for touch-sized controls and the muted fallback. HLS playlists aren't played: ask the server for its MP4.
 
@@ -407,6 +417,7 @@ The Marketplace lists plugins that passed the registry's checks and a maintainer
 | Video stays black | The `<video>` was cloned from a `<template>` (`template.content.firstElementChild.cloneNode(true)`), which leaves it without WebKit's video layer; or the view used a `blob:` URL; or its own CSS still hides the `<video>` (an `opacity: 0` waiting on a `playing` event that never came) | Create it with `document.importNode(template.content.firstElementChild, true)` or `document.createElement('video')`. Use `video.srcObject = mediaSource`, or `samples/mse-player.js`. If `readyState` is 2 or more and `currentTime` advances, check the view's CSS and state. Show the `<video>` itself: a widget frame gets about 30 rendering updates a second, so frames drawn on a canvas play unevenly |
 | Live video freezes after 10–20 seconds | The player trims the buffer on every append, and WebKit won't evict the group of pictures being played | Trim only behind the playhead, at most every few seconds, as `samples/mse-player.js` does |
 | "Unknown widget command" in the view | The capability or command isn't declared | Add it to `permissions` or `connector.commands`, then **Reload** |
+| "This works only after a tap in the widget" | The command is in `connector.touchCommands`, and the view sent it without a fresh tap or keyboard focus | Send it from the tap's handler, not from a timer or a refresh |
 | Changes to `widget.json` don't show | Manifest changes need a reload | Choose **Reload** on the widget's page |
 
 Found a bug in Dashledge itself, or need something the platform doesn't offer yet, such as a new auth form? Open an issue on [GitHub](https://github.com/dgruhin-hrizn/dashledge/issues) with the manifest you tried.
