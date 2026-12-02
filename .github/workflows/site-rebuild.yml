@@ -21,6 +21,8 @@ concurrency:
 jobs:
   rebuild:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 20
     steps:
       - name: Trigger the Vercel deploy hook
@@ -37,10 +39,17 @@ jobs:
       - name: Wait for dashledge.com to show this release
         env:
           TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          # A manual run checks the latest release.
+          # A manual run checks the latest release. It asks with the job's token: an
+          # unauthenticated call from a shared runner can be rate-limited and come back empty.
           if [ -z "$TAG" ]; then
-            TAG=$(curl --fail --silent --max-time 30 https://api.github.com/repos/${{ github.repository }}/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
+            TAG=$(gh release view --json tagName --jq .tagName)
+          fi
+          if [ -z "$TAG" ]; then
+            echo "::error::Couldn't find the latest Dashledge release to wait for."
+            exit 1
           fi
           VERSION=${TAG#v}
           echo "Waiting for dashledge.com to show Dashledge $VERSION"
