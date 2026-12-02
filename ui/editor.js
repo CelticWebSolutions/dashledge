@@ -2354,6 +2354,7 @@ function paintNav(){
   if(['Updates','Studio'].includes(tab))summary.classList.add('active');
   end.append(pill,menu);
 }
+let shownScreen=null;
 function render(){
   cleanupTab?.();cleanupTab=null;
   paintNav();
@@ -2372,6 +2373,9 @@ function render(){
   if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading:(text,actions)=>text==='Marketplace'?widgetsHeading('Marketplace',actions):heading(text,actions),notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()},localState:stateOf,openWidget:widgetSettings,openTab:go},marketState);
   if(tab==='Connections')connectionsTab();
   if(tab==='Voice')voiceTab();
+  // A new screen starts at the top; a refresh of the same screen keeps its place.
+  const screen=[tab,detail,tab==='Marketplace'?marketState.detail:null].join('|');
+  if(screen!==shownScreen){shownScreen=screen;main.scrollTop=0}
 }
 function syncEditor(){
   config=state();undo=[];
