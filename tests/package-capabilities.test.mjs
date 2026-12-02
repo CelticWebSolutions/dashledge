@@ -160,6 +160,60 @@ test('only commands the connector declares reach it', async () => {
   }
 });
 
+test('a connector touch command reaches the connector only on screen, after a touch or with focus', async () => {
+  const calls = [];
+  const previous = window.__TAURI__.core.invoke;
+  window.__TAURI__.core.invoke = async (cmd, args) => { calls.push([cmd, args]); return {ok: true}; };
+  try {
+    const {entry, posted} = frameFor({connectorCommands: ['stop', 'refresh'], connectorTouchCommands: ['stop']});
+    const frame = entry.frame;
+    const stop = () => command(entry, posted, 'stop', {id: 'web'});
+    const forwarded = ['package_command', {id: 'pkg-1', viewer: 'v', name: 'stop', args: {id: 'web'}}];
+
+    // No touch: refused before the host hears of it. An ungated command still goes through.
+    assert.equal((await stop()).error, 'This works only after a tap in the widget');
+    assert.equal(calls.length, 0);
+    assert.deepEqual((await command(entry, posted, 'refresh', null)).value, {ok: true});
+    assert.deepEqual(calls, [['package_command', {id: 'pkg-1', viewer: 'v', name: 'refresh', args: null}]]);
+
+    // A stale touch counts for nothing; a fresh one lets it through.
+    frame.__lastTouch = Date.now() - 5000;
+    assert.equal((await stop()).error, 'This works only after a tap in the widget');
+    assert.equal(calls.length, 1);
+    frame.__lastTouch = Date.now();
+    assert.deepEqual((await stop()).value, {ok: true});
+    assert.deepEqual(calls.at(-1), forwarded);
+
+    // On a hidden page it is refused even right after a touch, in a loop.
+    frame.closest = selector => selector === '[hidden]' ? {} : null;
+    globalThis.document = {hidden: false};
+    try {
+      for (let i = 0; i < 10; i++) {
+        frame.__lastTouch = Date.now();
+        assert.equal((await stop()).error, 'This works only while the widget is on screen');
+      }
+      assert.equal(calls.length, 2);
+      // On screen with keyboard focus in the frame, and no touch, it goes through.
+      frame.closest = () => null;
+      frame.__lastTouch = undefined;
+      assert.equal((await stop()).error, 'This works only after a tap in the widget');
+      globalThis.document = {hidden: false, activeElement: frame};
+      assert.deepEqual((await stop()).value, {ok: true});
+      assert.deepEqual(calls.at(-1), forwarded);
+    } finally {
+      delete globalThis.document;
+    }
+
+    // Listing a name only in connectorTouchCommands never makes it reach the host.
+    const stray = frameFor({connectorCommands: [], connectorTouchCommands: ['stop']});
+    stray.entry.frame.__lastTouch = Date.now();
+    assert.equal((await command(stray.entry, stray.posted, 'stop', {})).error, 'Unknown widget command');
+    assert.equal(calls.length, 3);
+  } finally {
+    window.__TAURI__.core.invoke = previous;
+  }
+});
+
 test('the install sheet names the images capability', () => {
   assert.ok(permissionSummary({permissions: ['images'], images: ['api/*.jpg']}).some(line => line.includes('images from that connection')));
 });

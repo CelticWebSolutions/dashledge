@@ -187,6 +187,8 @@ To turn the walkthrough's widget into a connector widget, remove `data` from the
 "connector": {"entry": "connector.js", "hosts": ["https://api.themoviedb.org"], "storage": 65536, "commands": ["search"]}
 ```
 
+A command that changes what the server does, such as stopping a container, also goes in `connector.touchCommands`. Dashledge runs it only while the widget is on screen, right after a tap in it or with keyboard focus. See [Commands to your connector](example/README.md#commands-to-your-connector).
+
 ```js
 // connector.js: Radarr queue plus today's calendar, one emit for the view.
 const base = dashledge.connection.address;      // the resolved address, ending in "/"
@@ -407,6 +409,7 @@ The Marketplace lists plugins that passed the registry's checks and a maintainer
 | Video stays black | The `<video>` was cloned from a `<template>` (`template.content.firstElementChild.cloneNode(true)`), which leaves it without WebKit's video layer; or the view used a `blob:` URL; or its own CSS still hides the `<video>` (an `opacity: 0` waiting on a `playing` event that never came) | Create it with `document.importNode(template.content.firstElementChild, true)` or `document.createElement('video')`. Use `video.srcObject = mediaSource`, or `samples/mse-player.js`. If `readyState` is 2 or more and `currentTime` advances, check the view's CSS and state. Show the `<video>` itself: a widget frame gets about 30 rendering updates a second, so frames drawn on a canvas play unevenly |
 | Live video freezes after 10–20 seconds | The player trims the buffer on every append, and WebKit won't evict the group of pictures being played | Trim only behind the playhead, at most every few seconds, as `samples/mse-player.js` does |
 | "Unknown widget command" in the view | The capability or command isn't declared | Add it to `permissions` or `connector.commands`, then **Reload** |
+| "This works only after a tap in the widget" | The command is in `connector.touchCommands`, and the view sent it without a fresh tap or keyboard focus | Send it from the tap's handler, not from a timer or a refresh |
 | Changes to `widget.json` don't show | Manifest changes need a reload | Choose **Reload** on the widget's page |
 
 Found a bug in Dashledge itself, or need something the platform doesn't offer yet, such as a new auth form? Open an issue on [GitHub](https://github.com/dgruhin-hrizn/dashledge/issues) with the manifest you tried.
