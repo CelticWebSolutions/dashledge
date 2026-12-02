@@ -41,6 +41,7 @@ mod package_manifest {
     pub use dashledge_package_core::manifest::*;
 }
 mod package_store;
+mod this_mac;
 mod marketplace;
 mod package_connector;
 mod package_media;
@@ -303,6 +304,7 @@ pub fn run() {
             widget_package::save_widget_example,
             package_store::inspect_widget_package, package_store::install_widget_package,
             package_store::list_packages, package_store::remove_widget_package, package_store::open_setup_link, package_connector::package_open_link,
+            this_mac::this_mac_addresses,
             marketplace::marketplace_catalog, marketplace::marketplace_image,
             marketplace::marketplace_inspect, marketplace::marketplace_install,
             marketplace::marketplace_check, marketplace::marketplace_auto_update, marketplace::marketplace_set_auto_update,

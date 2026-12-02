@@ -13,6 +13,7 @@ import {settingsForm,settingValues} from './package-settings.js';
 import {savedDefaults,defaultValues,differences,setDefaults,applyEverywhere} from './setting-defaults.js';
 import {HIGHLIGHTS,TEXTS,followsColors,colorKeys,placementOverride,writePreview,clearPreview,rebaseDraft} from './placement-colors.js';
 import {connectionLabel} from './display-name.js';
+import {commandBlocks,usesThisMac} from './setup-commands.js';
 import {snmpAddress,typedSnmpAddress,snmpFields,SNMP_LEVELS,SNMP_AUTH,SNMP_PRIVACY} from './snmp-address.js';
 import {guestRows,parseGuests} from './proxmox-guests.js';
 import {general,loadGeneral,updateGeneral,dimensions,onGeneral,defaults as generalDefaults} from './general.js';
@@ -757,7 +758,20 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
   const typeField=field('Server type',typePicker);typeField.hidden=!typed;
   // The widget's own instructions: what connecting gives, where to find the address and key.
   const guide=el('div','connection-guide');
+  // Commands the user copies to set the server side up, under the package's tier. This
+  // Mac's addresses fill `{thisMac}`; they're asked for once, only if a block uses them.
+  const commands=el('div','setup-commands-slot');
+  const macAddresses=forms.some(f=>usesThisMac(f.commands))?invoke('this_mac_addresses').catch(()=>[]):Promise.resolve([]);
   const form=()=>forms.find(f=>f.type===typePicker.value)||forms[0];
+  const paintCommands=()=>{
+    const blocks=commandBlocks(form().commands,{addresses:macAddresses,trust:trustOf(kind),badge});
+    commands.replaceChildren(...(blocks?[blocks]:[]));commands.hidden=!blocks;
+  };
+  // Right after a Marketplace install the list of Marketplace IDs may still be loading:
+  // ask again, so the blocks don't show a Dashledge plugin as Unverified.
+  if(forms.some(f=>f.commands?.length)&&trustOf(kind).key==='unverified')invoke('marketplace_installed').then(ids=>{
+    marketIds=new Set(ids);if(trustOf(kind).key!=='unverified')paintCommands();
+  }).catch(()=>{});
   const nameHint=()=>{name.placeholder=serverField?'From the server':hostOf((form().snmp?'snmp://':'')+address.value)||'From the address'};
   // SNMP devices: a host[:port] address, and for SNMPv3 the security level, protocols
   // and privacy passphrase, which Rust keeps beside the username and key.
@@ -783,6 +797,7 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
       open.setAttribute('aria-label',f.link.label+', opens '+f.link.host+' in your browser');guide.append(open);
     }
     guide.hidden=!guide.childElementCount;
+    paintCommands();
     addressRow.set(f.address,f.address.label||'Server URL');address.placeholder=f.address.placeholder||'';
     usernameRow.field.hidden=!f.username;
     if(f.username){usernameRow.set(f.username,f.username.label||'Username');username.placeholder=existing?'Leave blank to keep the saved username':f.username.placeholder||'';username.required=!existing}
@@ -834,7 +849,7 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
     address.addEventListener('input',offer);typePicker.addEventListener('change',offer);offer();
   }
   const title=existing?'Edit '+connectionLabel(existing):'Connect '+(info.title||sourceNames[kind]||'a server');
-  const dialog=formDialog(title,[...(step?[step]:[]),typeField,guide,addressRow.field,usernameRow.field,levelRow,authRow,secretRow.field,privRow,privacyRow.field,nameRow.field,...extra],async()=>{
+  const dialog=formDialog(title,[...(step?[step]:[]),typeField,guide,commands,addressRow.field,usernameRow.field,levelRow,authRow,secretRow.field,privRow,privacyRow.field,nameRow.field,...extra],async()=>{
     const f=form();
     let saved;
     if(f.pairing){saved=leapAddress(address.value);if(!pairing.paired(saved))throw Error('Pair with the bridge first.')}
