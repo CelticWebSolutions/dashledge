@@ -72,7 +72,7 @@ function macHeading(current,actions){
 function widgetsHeading(current,actions){
   const h=heading('Widgets',actions),views=el('div','segments widgets-switch');
   views.setAttribute('role','group');views.setAttribute('aria-label','Widgets');
-  for(const [key,label] of [['Widget Studio','Installed'],['Marketplace','Marketplace']]){
+  for(const [key,label] of [['Widget Studio','Installed'],['Marketplace','Plugin Directory']]){
     const b=button(label,()=>{if(key!==tab)go(key)},key===current?'selected':'');
     b.setAttribute('aria-pressed',String(key===current));views.append(b);
   }
@@ -1260,7 +1260,7 @@ function authorBar(kind,info){
   },'primary');
   const tools=row(reload);
   if(info.tier==='connector')tools.append(button('Connector log',()=>connectorLog(kind,info.title)));
-  tools.append(button('Submit to Marketplace…',async()=>{
+  tools.append(button('Submit to Plugin Directory…',async()=>{
     try{
       const prepared=await invoke('marketplace_prepare_submission',{id:kind});
       if(!prepared)return;
@@ -1277,7 +1277,7 @@ function widgetDetail(kind){
   // One page for a widget, from wherever it was opened: who it's from, what it needs,
   // its connections and defaults, where it is, and what it can do.
   const state=stateOf(kind),market=marketEntry(kind),title=heading(info.title,row(button(uses.length?'Add to another page…':'Add to page…',()=>placeDialog(kind)),
-    ...(market?[button('Marketplace listing',()=>openInMarketplace(kind),'quiet')]:[])));
+    ...(market?[button('Directory listing',()=>openInMarketplace(kind),'quiet')]:[])));
   title.prepend(tag(kind));main.append(title);
   const facts=el('div','card-badges widget-facts');facts.append(badge(trustOf(kind)));
   for(const fact of [info.version?'v'+info.version:null,info.category,market?.license||null])if(fact)facts.append(el('small','card-meta',fact));
@@ -1285,7 +1285,7 @@ function widgetDetail(kind){
   if(info.apiVersion===2&&info.unpacked)main.append(authorBar(kind,info));
   if(info.description)main.append(el('p','detail-description',info.description));
   // What it needs now, with the action that fixes it.
-  const needs={pulled:'The Marketplace pulled this version: '+(info.disabled||'')+' It stays off until you update or remove it.',
+  const needs={pulled:'The Plugin Directory pulled this version: '+(info.disabled||'')+' It stays off until you update or remove it.',
     approve:'Version '+(market?.update||'')+' asks for more access. Review it before it installs.',update:'Version '+(market?.update||'')+' is ready.',
     connect:'Connect a server to show '+info.title+' on the Edge.',place:info.title+' isn’t on a page yet.'}[state.key];
   if(needs){
@@ -1650,7 +1650,7 @@ function overviewTab(){
   main.append(needs);
   // Quick actions and a summary of Connections.
   const actions=panel('Quick actions',row(button('Edit the '+showing.name+' page',()=>{chosen=showing.id;index=0;go('Layouts')}),
-    button('Add a widget',()=>go('Widget Studio')),button('Browse the Marketplace',()=>go('Marketplace'))));
+    button('Add a widget',()=>go('Widget Studio')),button('Browse plugins',()=>go('Marketplace'))));
   // What Connections holds, counted the way that page shows it: hosts and their
   // connections, accounts that are actually connected, and Mac access by answer.
   const hosts=serverGroups(config),links=hosts.reduce((n,g)=>n+g.connections.length,0);
@@ -2159,7 +2159,7 @@ function appearanceTab(){
 function updatesTab(){
   main.append(heading('Updates & about'));
   loadCatalogQuietly();
-  const app=panel('Dashledge'),widgets=panel('Widgets from the Marketplace'),about=el('div','general-column about-column');
+  const app=panel('Dashledge'),widgets=panel('Widgets from the Plugin Directory'),about=el('div','general-column about-column');
   // The status line and bar follow update_status: quickly while a check or download runs
   // (including the automatic one), slowly otherwise.
   const updateText=el('small','update-status sub');updateText.setAttribute('role','status');
@@ -2190,13 +2190,13 @@ function updatesTab(){
   const widgetAuto=el('input');widgetAuto.type='checkbox';widgetAuto.id='pref-marketAutoUpdate';widgetAuto.disabled=true;
   invoke('marketplace_auto_update').then(on=>{widgetAuto.checked=on;widgetAuto.disabled=false}).catch(e=>notice(String(e)));
   widgetAuto.onchange=()=>invoke('marketplace_set_auto_update',{on:widgetAuto.checked})
-    .then(()=>notice(widgetAuto.checked?'Widget updates that ask for nothing new install on their own.':'Every widget update waits for you in the Marketplace.'))
+    .then(()=>notice(widgetAuto.checked?'Widget updates that ask for nothing new install on their own.':'Every widget update waits for you in the Plugin Directory.'))
     .catch(e=>{widgetAuto.checked=!widgetAuto.checked;notice(String(e))});
   widgets.append(settingRow('Update widgets automatically',widgetAuto),
     el('small','sub','Only updates that ask for nothing new. Updates that ask for more access wait for you.'));
   const waiting=marketState.view?.plugins.filter(p=>p.update)||[];
-  if(!marketState.view)widgets.append(el('p','empty-info','Checking the Marketplace…'));
-  else if(!waiting.length)widgets.append(el('p','empty-info','Every widget from the Marketplace is up to date.'));
+  if(!marketState.view)widgets.append(el('p','empty-info','Checking the Plugin Directory…'));
+  else if(!waiting.length)widgets.append(el('p','empty-info','Every widget from the Plugin Directory is up to date.'));
   for(const plugin of waiting){
     const line=el('div','service-row'),info=el('div','service-identity');
     info.append(el('strong','',(plugin.title||plugin.id)+' '+plugin.update),
@@ -2241,8 +2241,8 @@ function studioTab(){
       line.append(f.id?tag(f.id):el('span','kind-icon'),info,actions);folders.append(line);
     }
   }).catch(e=>folders.append(el('p','form-error',e.message||String(e))));
-  const file=panel('Install a package file',el('p','sub','A ZIP from an author or from the dashledge-package tool. It shows as Unverified until it comes from the Marketplace.'),row(install));
-  const publish=panel('Publish',el('p','sub','Open an unpacked widget’s page and choose Submit to Marketplace. Dashledge packs it with the same rules as the registry’s checker and tells you what to do next.'));
+  const file=panel('Install a package file',el('p','sub','A ZIP from an author or from the dashledge-package tool. It shows as Unverified until it comes from the Plugin Directory.'),row(install));
+  const publish=panel('Publish',el('p','sub','Open an unpacked widget’s page and choose Submit to Plugin Directory. Dashledge packs it with the same rules as the registry’s checker and tells you what to do next.'));
   const speak=panel('Speaking aloud');
   const code=el('pre','voice-code');
   code.textContent='// widget.json\n"permissions": ["speech"]\n\n// view\nconst result = await Dashledge.speech.say(\'Your export is ready\');\n// {spoken: true}, or {spoken: false, reason}:\n//   unavailable  natural voices aren’t installed\n//   muted        the user muted Dashledge’s voice\n//   quiet        it’s quiet hours\n//   busy         another line was said in the last second\nDashledge.speech.stop();';

@@ -45,9 +45,9 @@ export function pluginStatus(plugin) {
     ? {label: 'Update needs approval', tone: 'warning', text: 'Version ' + plugin.update + ' asks for more access.'}
     : {label: 'Update available', tone: 'accent', text: 'Version ' + plugin.update + ' is ready.'};
   if (plugin.installed) {
-    if (plugin.origin === 'marketplace') return {label: 'Installed', tone: 'ok', text: 'Version ' + plugin.installed + ' from the Marketplace.'};
+    if (plugin.origin === 'marketplace') return {label: 'Installed', tone: 'ok', text: 'Version ' + plugin.installed + ' from the Plugin Directory.'};
     if (plugin.origin === 'unpacked') return {label: 'Unpacked', tone: 'muted', text: 'A folder with this ID is loaded in Studio.'};
-    return {label: 'Unverified', tone: 'muted', text: 'Installed from a file, not from the Marketplace.'};
+    return {label: 'Unverified', tone: 'muted', text: 'Installed from a file, not from the Plugin Directory.'};
   }
   if (!plugin.available) return {label: 'Needs a newer Dashledge', tone: 'muted', text: 'Update Dashledge in Updates & about to install it.'};
   return null;
@@ -59,7 +59,7 @@ export function pluginAction(plugin) {
   if (plugin.update) return {label: plugin.updateAdds?.length ? 'Review update' : 'Update', version: plugin.update};
   if (plugin.pulled && plugin.available && plugin.available !== plugin.installed) return {label: 'Install ' + plugin.available, version: plugin.available};
   if (!plugin.installed && plugin.available) return {label: 'Install', version: plugin.available};
-  if (plugin.installed && plugin.origin !== 'marketplace' && plugin.available) return {label: 'Replace with Marketplace version', version: plugin.available};
+  if (plugin.installed && plugin.origin !== 'marketplace' && plugin.available) return {label: 'Replace with Plugin Directory version', version: plugin.available};
   return null;
 }
 
@@ -76,7 +76,7 @@ export function submissionSteps(prepared) {
     'Saved ' + asset + ' (' + Math.ceil(prepared.size / 1024) + ' KiB, sha256 ' + prepared.sha256.slice(0, 12) + '…).',
     'Publish a release tagged ' + tag + ' in github.com/' + repo + ' and attach ' + asset + ' to it. If your code lives in another repository, change "source" in the listing below to match.',
     'Open GitHub to propose listings/' + prepared.id + '/' + prepared.version + '.json. GitHub copies the registry to your account and opens the pull request.',
-    'Registry checks run on the pull request, then a maintainer reviews it. Once it merges, the plugin appears in every Marketplace within a few minutes.',
+    'Registry checks run on the pull request, then a maintainer reviews it. Once it merges, the plugin appears in everyone’s Plugin Directory within a few minutes.',
   ];
 }
 
@@ -145,7 +145,7 @@ export function renderMarketplace(ui, state) {
       if (result.updated.length) parts.push(result.updated.length + ' updated');
       if (result.needsApproval.length) parts.push(result.needsApproval.length + ' waiting for your approval');
       if (result.pulled.length) parts.push(result.pulled.length + ' pulled');
-      notice(parts.length ? 'Marketplace: ' + parts.join(', ') + '.' : 'Everything from the Marketplace is up to date.');
+      notice(parts.length ? 'Plugin Directory: ' + parts.join(', ') + '.' : 'Everything from the Plugin Directory is up to date.');
       await load(false);
     } catch (e) { notice(e?.message || String(e)); } finally { check.disabled = false; }
   });
@@ -158,7 +158,7 @@ export function renderMarketplace(ui, state) {
   main.append(heading('Marketplace', actions));
 
   if (!state.view && !state.error) {
-    main.append(el('p', 'market-empty', 'Loading the Marketplace…'));
+    main.append(el('p', 'market-empty', 'Loading the Plugin Directory…'));
     if (!state.loading) load(false);
     return;
   }
@@ -169,7 +169,7 @@ export function renderMarketplace(ui, state) {
     return;
   }
   const view = state.view;
-  if (view.expired) main.append(el('p', 'market-note', 'The Marketplace catalog is out of date, so installs and updates are paused. Pulled versions still turn off.'));
+  if (view.expired) main.append(el('p', 'market-note', 'The Plugin Directory catalog is out of date, so installs and updates are paused. Pulled versions still turn off.'));
 
   if (state.detail) {
     const plugin = view.plugins.find(p => p.id === state.detail);
@@ -262,7 +262,7 @@ export function renderMarketplace(ui, state) {
   }
 
   function detail(plugin) {
-    const back = button('Back to the Marketplace', () => { state.detail = null; ui.rerender(); });
+    const back = button('Back to the Plugin Directory', () => { state.detail = null; ui.rerender(); });
     const section = el('section', 'panel market-detail');
     const top = el('div', 'card-title');
     const name = el('div');

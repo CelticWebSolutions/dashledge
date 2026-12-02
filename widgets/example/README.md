@@ -34,7 +34,7 @@ Every view runs isolated. It can't reach the network, other widgets, Dashledge's
   "apiVersion": 2,
   "id": "plugin.your-widget",
   "title": "Your widget",
-  "description": "One line for the widget list and the Marketplace.",
+  "description": "One line for the widget list and the Plugin Directory.",
   "version": "1.0.0",
   "minAppVersion": "0.9.0",
   "homepage": "https://github.com/you/your-widget",
@@ -58,7 +58,7 @@ Every view runs isolated. It can't reach the network, other widgets, Dashledge's
 ```
 
 - **`id`** starts with `plugin.` and uses lowercase letters, digits, `-` and `.`.
-- **`version`** is yours to choose. Use `major.minor.patch` if you plan to publish to the Marketplace, which requires it.
+- **`version`** is yours to choose. Use `major.minor.patch` if you plan to publish to the Plugin Directory, which requires it.
 - **`minAppVersion`** (optional) is the oldest Dashledge that can run the widget, such as `0.9.0`. Dashledge refuses to install it on an older app, with a message to update. Versions of Dashledge from before this field existed refuse the package with an "unknown field" message.
 - **`homepage`** (optional, https) and **`license`** (optional, such as `MIT`) appear on the install sheet.
 - **`view.theme`**: which of Dashledge's text and highlight colors your view follows (`state.theme`, also the CSS variables `--text` and `--accent`). `true` is both; a list names only the ones it shows, `["accent"]` or `["text"]` (needs Dashledge 0.24.0, so set `minAppVersion`); `false`, the default, is neither. Pages & layouts then lets each placement choose its own colors for what you listed, and your view receives them in the same theme.

@@ -46,7 +46,7 @@ test('{thisMac} becomes every private address, and nothing else changes', () => 
 });
 
 test('the form shows each block as text with its label, note and tier', async () => {
-  const box = commandBlocks(commands, {addresses: Promise.resolve(['192.168.1.96/32', '192.168.1.115/32']), trust: {key: 'marketplace', label: 'Marketplace', tone: 'muted'}, badge, copy: async () => true});
+  const box = commandBlocks(commands, {addresses: Promise.resolve(['192.168.1.96/32', '192.168.1.115/32']), trust: {key: 'marketplace', label: 'Community', tone: 'muted'}, badge, copy: async () => true});
   const blocks = all(box, 'setup-command');
   assert.equal(blocks.length, 3);
   await Promise.all(blocks.map(b => b.ready));
@@ -62,7 +62,7 @@ test('the form shows each block as text with its label, note and tier', async ()
   assert.equal(one(blocks[1], 'setup-command-note'), undefined);
   assert.ok(all(box, 'setup-command-missing').every(m => m.hidden), 'addresses were found');
   const source = one(box, 'setup-commands-source');
-  assert.equal(one(source, 'market-badge').textContent, 'Marketplace');
+  assert.equal(one(source, 'market-badge').textContent, 'Community');
   assert.match(source.children[1].textContent, /widget’s author, not Dashledge/);
 });
 

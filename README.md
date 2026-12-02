@@ -14,7 +14,7 @@
 <p align="center">
   <a href="https://github.com/dgruhin-hrizn/dashledge/releases/latest"><strong>Download for Mac</strong></a> ·
   <a href="https://dashledge.com">Try the live demo</a> ·
-  <a href="https://dashledge.com/marketplace">Marketplace</a> ·
+  <a href="https://dashledge.com/marketplace">Plugin Directory</a> ·
   <a href="https://dashledge.com/xeneon-edge-mac">XENEON EDGE on Mac setup guide</a> ·
   <a href="widgets/README.md">Build a widget</a>
 </p>
@@ -25,7 +25,7 @@ Dashledge turns the 14.5″, 2560 × 720 CORSAIR XENEON EDGE touchscreen into a 
 
 - **Pages you design.** Give one widget the whole panel, or split a page into up to six sections. Drag widgets onto the Edge in Settings, and swipe between pages from the bezel.
 - **Widgets for your desk, your Mac and your servers.** Music, Mail & Calendar, Reminders, Shortcuts, Photos, weather, stocks, CPU and GPU, AI plan limits, Unraid, Proxmox, Emby, ComfyUI and more.
-- **Plugins anyone can build.** Every widget view runs sandboxed. Credentials stay in the macOS Keychain and never reach plugin code. Reviewed plugins install from the built-in Marketplace.
+- **Plugins anyone can build.** Every widget view runs sandboxed. Credentials stay in the macOS Keychain and never reach plugin code. Reviewed plugins install from the built-in Plugin Directory.
 - **Native and light.** Rust, Tauri and the system WebKit. Signed, notarized, and it updates itself.
 
 <sub>Screenshots come from the <a href="https://dashledge.com">dashledge.com</a> demo, which runs the real app with made-up data. The people, servers and numbers are fictional.</sub>
@@ -181,7 +181,7 @@ The page selector marks pages with tiles that need a fix. In Settings, the **Ove
 
 ## What goes on the ledge?
 
-**Settings → Widgets** and the tray on the **Edge** tab group widgets by purpose. Widgets opens with the first available category expanded. Select a category heading to switch sections. More widgets install from **Widgets → Marketplace** or the [Marketplace](https://dashledge.com/marketplace) on the web.
+**Settings → Widgets** and the tray on the **Edge** tab group widgets by purpose. Widgets opens with the first available category expanded. Select a category heading to switch sections. More widgets install from **Widgets → Plugin Directory** or the [Plugin Directory](https://dashledge.com/marketplace) on the web.
 
 ### Music & media
 
@@ -290,7 +290,7 @@ Click the menu-bar icon to open Settings. Four tabs run across the top, with **O
 | --- | --- |
 | **Edge** | Pages & layouts: add, order and shape pages, drag widgets from the tray onto the Edge, and edit each placement in its card: options, connection, colors, look and refresh. |
 | **Widgets → Installed** | Every widget by category. A widget’s page holds its named connections and defaults. |
-| **Widgets → Marketplace** | Reviewed plugins to install, and updates that need your approval. |
+| **Widgets → Plugin Directory** | Reviewed plugins to install, and updates that need your approval. |
 | **Connections** | Saved connections grouped by server, shared accounts such as Slack, and macOS permissions. |
 | **This Mac → Display & touch** | Which screen is the EDGE, **Show on the Edge**, which touchscreen to take over, direct touch, **Test touch**, **Keep the Dock off the Edge**, **Show Window Preview**. Its map outlines what’s pinned to the Desktop in front. |
 | **Desktop** | Widgets and pages pinned to your Mac’s desktop, one column per Desktop: **+ Add** and **×** in each, and **⋯** to choose Desktops, show above windows or reset a position. |
@@ -326,14 +326,14 @@ Packages can also ask for Dashledge capabilities, listed at install:
 - **stream**: live WebSocket data such as camera video;
 - this Mac’s CPU, GPU, memory and network readings (**mac.metrics**).
 
-### The Marketplace
+### The Plugin Directory
 
-**Settings → Widgets → Marketplace** lists plugins that passed the registry’s checks and a maintainer’s review. Browse them on the web at [dashledge.com/marketplace](https://dashledge.com/marketplace). Updates that ask for nothing new install on their own; the rest wait for your approval. Packages installed from a file show as Unverified. To publish your own, see [Publish to the Marketplace](widgets/README.md#publish-to-the-marketplace).
+**Settings → Widgets → Plugin Directory** lists plugins that passed the registry’s checks and a maintainer’s review. Browse them on the web at [dashledge.com/marketplace](https://dashledge.com/marketplace). Updates that ask for nothing new install on their own; the rest wait for your approval. Packages installed from a file show as Unverified. To publish your own, see [Publish to the Plugin Directory](widgets/README.md#publish-to-the-plugin-directory).
 
 | Label | Who made it |
 | --- | --- |
 | **Dashledge** | First-party plugins built by this project in [dashledge-official-plugins](https://github.com/dgruhin-hrizn/dashledge-official-plugins) |
-| **Marketplace** | Third-party plugins reviewed into the registry, shown with the author’s GitHub login |
+| **Community** | Third-party plugins reviewed into the registry, shown with the author’s GitHub login |
 | **Unverified** | Installed from a file |
 | **Unpacked** | Loaded from a folder in Studio while you develop it |
 
@@ -392,8 +392,8 @@ npm run dev
 
 | Path | What it is |
 | --- | --- |
-| `src-tauri/` | The Rust app: windows, touch, connections, the package host and the Marketplace |
-| `src-tauri/package-core/` | Package rules shared with the Marketplace registry’s `dashledge-package` checker |
+| `src-tauri/` | The Rust app: windows, touch, connections, the package host and the Plugin Directory |
+| `src-tauri/package-core/` | Package rules shared with the Plugin Directory registry’s `dashledge-package` checker |
 | `ui/` | The dashboard, Settings, and the package bridge and SDK |
 | `widgets/packages/` | Bundled widget packages, each with `widget.json`, a view and a collector |
 | `widgets/example/` | The downloadable example package and author reference |
@@ -405,7 +405,7 @@ Signing, releases and the README screenshots are maintainer tasks, described in 
 
 ## Contributing
 
-Bug fixes, widget improvements and docs are all welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before you open a pull request: it covers the title and description format, the checks that run, and review. Building a plugin? You don’t need a pull request here. Build it in your own repository and [submit it to the Marketplace](widgets/README.md#publish-to-the-marketplace). For something bigger, open an [issue](https://github.com/dgruhin-hrizn/dashledge/issues) first. Found a security problem? Don’t open an issue: report it privately as [`SECURITY.md`](SECURITY.md) explains.
+Bug fixes, widget improvements and docs are all welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before you open a pull request: it covers the title and description format, the checks that run, and review. Building a plugin? You don’t need a pull request here. Build it in your own repository and [submit it to the Plugin Directory](widgets/README.md#publish-to-the-plugin-directory). For something bigger, open an [issue](https://github.com/dgruhin-hrizn/dashledge/issues) first. Found a security problem? Don’t open an issue: report it privately as [`SECURITY.md`](SECURITY.md) explains.
 
 ## Upstream credit
 

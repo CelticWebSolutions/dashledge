@@ -24,12 +24,12 @@ export function needsYou(config, {stateOf, titleOf = kind => kind, bundledNeedsS
     const market = {route: {tab: 'Marketplace', widget: kind}};
     switch (state.key) {
       case 'pulled': return {title: title + ' was pulled', why: 'Widget',
-        detail: 'The Marketplace turned it off.' + (where.length ? ' Its tiles show a notice until you update or remove it.' : ''),
-        action: {label: 'Open in Marketplace', ...market}};
+        detail: 'The Plugin Directory turned it off.' + (where.length ? ' Its tiles show a notice until you update or remove it.' : ''),
+        action: {label: 'Open in Plugin Directory', ...market}};
       case 'approve': return {title: title + ' has an update that needs approval', why: 'Update',
         detail: 'The update asks for more access than this version has.', action: {label: 'Review update', ...market}};
       case 'update': return {title: state.label + ' for ' + title, why: 'Update',
-        detail: 'Ready to install from the Marketplace.', action: {label: 'Update…', ...market}};
+        detail: 'Ready to install from the Plugin Directory.', action: {label: 'Update…', ...market}};
       case 'connect': return where.length ? {title: title + ' isn’t connected', why: 'Widget',
         detail: series(where.map(spot)) + (where.length === 1 ? ' shows' : ' show') + ' “Connect ' + title + '”. Connect it, or put another widget there.',
         action: {label: 'Connect', route: {widget: kind, slot: where[0].page.slots[where[0].index].id, connect: true}}} : null;

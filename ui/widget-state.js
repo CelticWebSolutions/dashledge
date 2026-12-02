@@ -9,7 +9,7 @@ export function widgetTrust(config, kind, {marketIds = new Set()} = {}) {
   const entry = config.plugins.find(p => p.id === kind);
   if (!entry) return {key: 'builtin', label: 'Built in', tone: 'muted'};
   if (entry.unpacked) return {key: 'unpacked', label: 'Unpacked', tone: 'muted'};
-  if (marketIds.has(kind)) return isFirstParty(kind) ? {key: 'dashledge', label: 'Dashledge', tone: 'first-party'} : {key: 'marketplace', label: 'Marketplace', tone: 'muted'};
+  if (marketIds.has(kind)) return isFirstParty(kind) ? {key: 'dashledge', label: 'Dashledge', tone: 'first-party'} : {key: 'marketplace', label: 'Community', tone: 'muted'};
   return {key: 'unverified', label: 'Unverified', tone: 'muted'};
 }
 
@@ -28,7 +28,7 @@ export function needsConnection(config, kind, bundled = null) {
 // catalog entry when that's loaded.
 export function widgetState(config, kind, {bundled = null, market = null} = {}) {
   const entry = config.plugins.find(p => p.id === kind);
-  if (entry?.disabled) return {key: 'pulled', label: 'Pulled', tone: 'danger', action: 'Update in Marketplace'};
+  if (entry?.disabled) return {key: 'pulled', label: 'Pulled', tone: 'danger', action: 'Update in Plugin Directory'};
   if (market?.update) return market.updateAdds?.length
     ? {key: 'approve', label: 'Update needs approval', tone: 'warning', action: 'Review update'}
     : {key: 'update', label: 'Update ' + market.update, tone: 'accent', action: 'Update…'};

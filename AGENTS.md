@@ -52,29 +52,29 @@ Dashledge is moving every widget to a true plugin system. A plugin is a package 
   - **Connector commands:** `Dashledge.command` from the view to the connector.
   - **Binary connector I/O.**
 - **Credentials stay in Rust.** Rust adds every credential and sign-in session, only on the connection's own origin. It scrubs any echo of it in replies, so connectors and views never see it. A package can't set `Authorization`, `Cookie`, `Host`, `X-Emby-Token`, `Proxy-Authorization`, `Content-Length`, content-coding or framing headers such as `Accept-Encoding`, or its own credential header.
-- **Package rules live in `src-tauri/package-core/`**, a crate without Tauri that the app and the Marketplace registry's `dashledge-package` checker share. Change a manifest field, limit or archive rule there, with its tests, and keep `cargo build --manifest-path src-tauri/package-core/Cargo.toml --bin dashledge-package` working. The Marketplace's trust chain is in `docs/widget-packages.md` → Marketplace.
+- **Package rules live in `src-tauri/package-core/`**, a crate without Tauri that the app and the Plugin Directory registry's `dashledge-package` checker share. Change a manifest field, limit or archive rule there, with its tests, and keep `cargo build --manifest-path src-tauri/package-core/Cargo.toml --bin dashledge-package` working. The Plugin Directory's trust chain is in `docs/widget-packages.md` → Plugin Directory.
 - **Migrating a bundled widget to a plugin** is its own branch and PR, like any widget. The PR says what happens to existing placements and saved connections.
 
 ### First-party and third-party plugins
 
-Every plugin this project builds is **first-party**: Dashledge's own, built in [dgruhin-hrizn/dashledge-official-plugins](https://github.com/dgruhin-hrizn/dashledge-official-plugins) to the first-party spec in that repository's `AGENTS.md`. **Third-party** plugins come from outside authors through the Marketplace's review.
+Every plugin this project builds is **first-party**: Dashledge's own, built in [dgruhin-hrizn/dashledge-official-plugins](https://github.com/dgruhin-hrizn/dashledge-official-plugins) to the first-party spec in that repository's `AGENTS.md`. **Third-party** plugins come from outside authors through the Plugin Directory's review.
 
 | | First-party | Third-party |
 |---|---|---|
 | ID | `plugin.dashledge.<name>`. The registry lists it only from a maintainer. | `plugin.<GitHub login>.<name>` |
 | Source | `plugins/<name>/` in dashledge-official-plugins | The author's own repository |
-| Release | Tag `<name>-v<version>`. CI packs it with `dashledge-package pack` and creates the GitHub release. | **Submit to Marketplace** on the unpacked widget's page, or `dashledge-package pack` |
+| Release | Tag `<name>-v<version>`. CI packs it with `dashledge-package pack` and creates the GitHub release. | **Submit to Plugin Directory** on the unpacked widget's page, or `dashledge-package pack` |
 | Listing | A maintainer's pull request to the registry | The author's pull request, reviewed by a maintainer |
 | Rules | The first-party spec, enforced by that repository's CI | The validator's rules. The spec's look and behaviour are recommendations. |
-| In the app | **by Dashledge** with a Dashledge badge in the Marketplace. Widgets labels it **Dashledge**. | **by** the author's login. Widgets labels it **Marketplace**. |
+| In the app | **by Dashledge** with a Dashledge badge in the Plugin Directory. Widgets labels it **Dashledge**. | **by** the author's login. Widgets labels it **Community**. |
 
-- **Never build a plugin in this repository.** `widgets/example` is the third-party author template that ships in the downloadable example. It isn't a Marketplace plugin.
+- **Never build a plugin in this repository.** `widgets/example` is the third-party author template that ships in the downloadable example. It isn't a Plugin Directory plugin.
 - **The first-party spec** requires, among other things:
   - a complete manifest: description, category, icon, semver version, `license`, `homepage` and `minAppVersion`;
   - Dashledge's look: the `ui` kit, `view.theme` and the native viewport;
   - a README, plus tests with recorded server replies that run in CI;
   - this file's widget design principles and settings rules.
-- **The app derives first-party from the ID and the origin.** Only a Marketplace install, or a catalog entry, with a `plugin.dashledge.` ID shows as Dashledge (`isFirstParty` in `ui/marketplace.js`). A copy with that ID installed from a file or loaded from a folder stays Unverified or Unpacked.
+- **The app derives first-party from the ID and the origin.** Only a Plugin Directory install, or a catalog entry, with a `plugin.dashledge.` ID shows as Dashledge (`isFirstParty` in `ui/marketplace.js`). A copy with that ID installed from a file or loaded from a folder stays Unverified or Unpacked.
 - **A new platform piece a first-party plugin needs lands here first.** Merge it, release Dashledge, then raise the plugin's `minAppVersion` to that release.
 - **Migrating a bundled widget** produces a first-party plugin in dashledge-official-plugins, plus a Dashledge PR that retires the bundled package and carries over its placements and connections.
 
@@ -108,9 +108,9 @@ These rules come from security reviews of Dashledge. A plugin is untrusted code:
 - **Every new message type or capability gets a test that it is refused when it should be** (`bridge-tests`).
 - **HTML goes in as text or built nodes** (`html-sink`). Markup from a server, a package or the user is parsed into an inert `<template>` and rebuilt from an allowlist, as `widgets/packages/ember/view/markdown.js` does.
 - **Views have no network** (`view-network`). They use `data`, `actions`, `images`, `stream` or a connector command, so Rust adds the credential.
-- **Package text never passes for Dashledge's own.** A sheet or prompt that shows a package's title or text also shows its tier: Dashledge, Marketplace or Unverified.
+- **Package text never passes for Dashledge's own.** A sheet or prompt that shows a package's title or text also shows its tier: Dashledge, Community or Unverified.
 
-### Package files and the Marketplace
+### Package files and the Plugin Directory
 
 - **Package rules live in `package-core` only**, shared by the app and the registry's checker.
 - **An archive or folder is refused** if it has links (including in folders the reader skips), names that differ only in capitals, or paths outside the package. A view is served only the files that were checked.

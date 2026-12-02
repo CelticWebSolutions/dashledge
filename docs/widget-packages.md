@@ -19,11 +19,11 @@ Every widget with its own view is a **package**: a folder with a `widget.json` m
 | `src-tauri/package-core/src/manifest.rs` | The manifest schema and **the only validator**. The app uses it as `crate::package_manifest` |
 | `src-tauri/package-core/src/archive.rs` | Reading package ZIPs (`extract`, limits, allowed files, names that differ only in case refused by `distinct_ignoring_case`), `check`, `icon_data`, deterministic `pack` |
 | `src-tauri/package-core/src/grants.rs` | Everything a manifest may do, as a set; `added_grants` for the update sheet and automatic updates |
-| `src-tauri/package-core/src/catalog.rs` | The Marketplace catalog: listing rules, `build`, Ed25519 `sign`/`verify`, sequence and expiry |
+| `src-tauri/package-core/src/catalog.rs` | The Plugin Directory catalog: listing rules, `build`, Ed25519 `sign`/`verify`, sequence and expiry |
 | `src-tauri/package-core/src/bin/dashledge-package.rs` | The registry's CLI: `pack`, `check`, `check-listing`, `keygen`, `sign`, `verify`, `sources`, `catalog` |
 | `src-tauri/src/package_store.rs` | Install (`install_bytes`), list, look up; unpacked folders, their watcher, `list_unpacked_packages` (each folder and why it's refused) and `remove_unpacked_package`; pulled versions in `<packages>/.disabled.json` |
 | `src-tauri/src/marketplace.rs` | Pinned registry and keys; verified catalog, downloads, installs, daily checks, automatic updates, pulled versions, submissions |
-| `<app_data>/marketplace.json` | Highest catalog sequence seen, automatic updates switch, IDs and versions installed from the Marketplace |
+| `<app_data>/marketplace.json` | Highest catalog sequence seen, automatic updates switch, IDs and versions installed from the Plugin Directory |
 | `src-tauri/src/widget_host.rs` | Bundled collectors (Node), view file serving, view CSP |
 | `src-tauri/src/package_connector.rs` + `connector.m` + `connector_prelude.js` | Installed packages: declarative polls and actions, sandboxed JavaScriptCore connectors, connector commands and logs. The request path for every plugin request: `Credential::for_auth`, `exchange`, `scrub`, `link_for` for several connections, `open_socket` |
 | `src-tauri/src/leap/` | `lutron-leap` auth: LEAP sessions with Lutron bridges (`mod.rs`), the pinned-CA TLS verifier (`tls.rs`), pairing and Test (`pairing.rs`), Lutron's public pairing identity (`assets.rs`). Ported from pylutron-caseta (Apache-2.0, `THIRD_PARTY_NOTICES.md`) |
@@ -43,7 +43,7 @@ Every widget with its own view is a **package**: a folder with a `widget.json` m
 | `ui/package-settings.js`, `ui/placement-colors.js` | Per-placement settings and colors: resolution and the shared editors |
 | `ui/package-choices.js` | Options views offer for `dynamic` settings, kept per widget and connection; Check now |
 | `ui/package-manifest.js` | Install-sheet text (`permissionSummary`, `packageFacts`) and tier names |
-| `ui/marketplace.js` | The Marketplace tab and the submission sheet |
+| `ui/marketplace.js` | The Plugin Directory tab and the submission sheet |
 | `ui/package-ui.css` | The `ui` capability's stylesheet |
 
 ## Trust tiers
@@ -289,9 +289,9 @@ Views match on the prefix and fall back, for example to refreshing snapshots; `w
 
 **What's refused.** HLS and other playlists (servers that transcode should be asked for the original file), web pages, anything that doesn't start like MP3, M4A/M4B, AAC, FLAC, Ogg or WAV, Matroska (`.mka`, `.mkv`: its EBML header's DocType isn't `webm`, and WebKit's WebM player fails on it, so `audio_kind` refuses it with that reason before anything plays; a server that converts as it plays can still serve it as HLS), more than 512 tracks, and tracks without a length.
 
-## Marketplace
+## Plugin Directory
 
-The Marketplace distributes reviewed plugins from the registry repository [dgruhin-hrizn/dashledge-plugins](https://github.com/dgruhin-hrizn/dashledge-plugins). Its README and CONTRIBUTING.md describe submission and review.
+The Plugin Directory distributes reviewed plugins from the registry repository [dgruhin-hrizn/dashledge-plugins](https://github.com/dgruhin-hrizn/dashledge-plugins). Its README and CONTRIBUTING.md describe submission and review.
 
 **Trust chain.**
 - **Registry CI.** It builds `dashledge-package` from this repository and checks each listing: namespace, semver, sha256 and the validator. On merge it builds `v1/catalog.json` with a sequence one higher than the last. It signs the exact bytes with the Ed25519 key in its `CATALOG_SIGNING_KEY` secret and publishes to GitHub Pages. Published ZIPs are reused, so a release asset can't be swapped later.
@@ -299,28 +299,28 @@ The Marketplace distributes reviewed plugins from the registry repository [dgruh
   - It pins `REGISTRY` and `KEYS` in `marketplace.rs`; more than one key allows rotation.
   - It refuses a catalog with a bad signature, a lower sequence than `marketplace.json` remembers, or an unknown schema.
   - It downloads only paths inside the registry folder, with no redirects and size caps, and checks each file's sha256.
-  - It installs only bytes it verified itself, through `package_store::install_bytes`. The settings UI never passes package bytes or URLs to the Marketplace commands.
+  - It installs only bytes it verified itself, through `package_store::install_bytes`. The settings UI never passes package bytes or URLs to the Plugin Directory commands.
 - **Expiry.** The catalog expires after 30 days, and the registry re-signs it weekly. An expired catalog still applies pulled versions but offers no installs or updates. Until it is re-signed, a replayed copy can hide a pull for at most that long.
 
-**First-party and third-party.** Dashledge's own plugins use `plugin.dashledge.<name>` IDs and come from [dgruhin-hrizn/dashledge-official-plugins](https://github.com/dgruhin-hrizn/dashledge-official-plugins). The registry lists that prefix only from a maintainer (`MAINTAINERS`, checked by `catalog::check_listing`), so the signed catalog vouches for it. `isFirstParty(id, origin)` in `ui/marketplace.js` is true only for a catalog entry or a Marketplace install with that prefix. The Marketplace then shows **by Dashledge** with a Dashledge badge, and Widgets labels the install **Dashledge**. The catalog carries no extra field for this. The first-party spec, which that repository's CI enforces, is in its `AGENTS.md`.
+**First-party and third-party.** Dashledge's own plugins use `plugin.dashledge.<name>` IDs and come from [dgruhin-hrizn/dashledge-official-plugins](https://github.com/dgruhin-hrizn/dashledge-official-plugins). The registry lists that prefix only from a maintainer (`MAINTAINERS`, checked by `catalog::check_listing`), so the signed catalog vouches for it. `isFirstParty(id, origin)` in `ui/marketplace.js` is true only for a catalog entry or a Plugin Directory install with that prefix. The Plugin Directory then shows **by Dashledge** with a Dashledge badge, and Widgets labels the install **Dashledge**. The catalog carries no extra field for this. The first-party spec, which that repository's CI enforces, is in its `AGENTS.md`.
 
 **Origins.** Settings › Widgets labels installed packages:
-- **Dashledge:** a Marketplace install with a `plugin.dashledge.` ID.
-- **Marketplace:** recorded in `marketplace.json` at that version.
-- **Unverified:** installed from a file. A file install over a Marketplace package clears its record.
+- **Dashledge:** a Plugin Directory install with a `plugin.dashledge.` ID.
+- **Community:** recorded in `marketplace.json` at that version.
+- **Unverified:** installed from a file. A file install over a Plugin Directory package clears its record.
 - **Unpacked**.
 - **Pulled.**
 
 **Updates and pulled versions.** `marketplace::check` runs a minute after launch, then every 24 hours, and from **Check for updates**.
-- **Pulled versions:** it writes `<packages>/.disabled.json` for installed versions the catalog revokes. A plugin with every version pulled is retired: the Marketplace tab lists it only on a Mac that has it installed (`marketplace::view`). The registry can't drop a published listing, so this is how a plugin leaves the Marketplace, for example when it moves to a new ID. `package_store::lookup` hides those, so their views, connectors, polls, images and streams stop; `lookup_any` still lists them with `disabled`. An entry names a version, so installing any other version lifts it.
-- **Updates:** for each Marketplace package with a newer version this app can run, it compares the catalog's grants with the installed manifest's. With nothing new and automatic updates on, it installs. Otherwise the Marketplace tab lists the update as needing approval.
+- **Pulled versions:** it writes `<packages>/.disabled.json` for installed versions the catalog revokes. A plugin with every version pulled is retired: the Plugin Directory tab lists it only on a Mac that has it installed (`marketplace::view`). The registry can't drop a published listing, so this is how a plugin leaves the Plugin Directory, for example when it moves to a new ID. `package_store::lookup` hides those, so their views, connectors, polls, images and streams stop; `lookup_any` still lists them with `disabled`. An entry names a version, so installing any other version lifts it.
+- **Updates:** for each Plugin Directory package with a newer version this app can run, it compares the catalog's grants with the installed manifest's. With nothing new and automatic updates on, it installs. Otherwise the Plugin Directory tab lists the update as needing approval.
 - **The layout:** `syncInstalled` in `ui/widget-catalog.js` brings `config.plugins` entries in line on the next load.
 
 **Rules.**
 - Package rules live in `package-core` only. A manifest field, limit or archive rule changed there reaches the app and the registry's checker together.
 - Keep `package-core` free of Tauri, so the registry can build `dashledge-package` on Linux.
 - When a change makes the checker accept packages that older apps refuse, ship the app first, then move the registry's `DASHLEDGE_REF`.
-- Never add a Marketplace command that takes package bytes, a URL or a path from the UI.
+- Never add a Plugin Directory command that takes package bytes, a URL or a path from the UI.
 
 **Testing against a local registry.** In debug builds only, `DASHLEDGE_REGISTRY` (a `…/v1/` URL) and `DASHLEDGE_REGISTRY_KEY` (its base64 public key) replace the pinned registry. Its record goes to `marketplace-dev.json`, so a test catalog's sequence never blocks the real one, and packages installed from it show as Unverified in normal runs.
 1. Build a site with `dashledge-package catalog`, sign it with a key from `dashledge-package keygen`, and serve it with any static server, such as `python3 -m http.server`.
