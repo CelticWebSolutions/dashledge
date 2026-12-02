@@ -130,6 +130,11 @@ pub enum Permission {
     /// by `Dashledge.media.open()`: highlight clips, recordings.
     #[serde(rename = "media")]
     Media,
+    /// Long-form audio from the manifest's `media` routes (audiobooks, podcasts), played
+    /// by Dashledge itself with `Dashledge.audio`: streamed in byte ranges, never
+    /// downloaded whole, and kept playing across page changes until the user stops it.
+    #[serde(rename = "audio")]
+    Audio,
     /// Read the OID subtrees the manifest's `snmp.oids` declare from the placement's SNMP
     /// connections, with `dashledge.snmp` in the connector. Read-only: Dashledge never
     /// sends a SET.
@@ -1389,8 +1394,10 @@ pub fn validate(raw: &Value, origin: Origin) -> Result<Manifest, String> {
     }
     let hosts = manifest.connector.as_ref().map(|c| c.hosts.clone()).unwrap_or_default();
     for (permission, list, what) in [(Permission::Images, &manifest.images, "image"), (Permission::Media, &manifest.media, "media")] {
-        if granted.contains(&permission) != !list.is_empty() {
-            return fail(format!("Declare the {} permission together with at least one {what} route.", if what == "image" { "images" } else { "media" }));
+        // Media routes serve both clips (`media`) and streamed long-form audio (`audio`).
+        let wanted = granted.contains(&permission) || (permission == Permission::Media && granted.contains(&Permission::Audio));
+        if wanted != !list.is_empty() {
+            return fail(format!("Declare the {} permission together with at least one {what} route.", if what == "image" { "images" } else { "media (or audio)" }).replace("media (or audio) permission", "media permission (or audio)"));
         }
         if list.len() > 16 {
             return fail(format!("Declare at most 16 {what} routes."));
@@ -1903,6 +1910,24 @@ mod tests {
         let mut too_many = p.clone();
         too_many["media"] = json!((0..17).map(|i| format!("api/{i}/*.mp4")).collect::<Vec<_>>());
         assert!(validate(&too_many, Origin::Installed).is_err());
+    }
+
+    #[test]
+    fn audio_streams_from_the_media_routes() {
+        let mut p = installed();
+        p["permissions"] = json!(["audio"]);
+        p["media"] = json!(["api/items/*/file/*"]);
+        let m = validate(&p, Origin::Installed).unwrap();
+        assert_eq!(m.permissions, [Permission::Audio]);
+        let mut both = p.clone();
+        both["permissions"] = json!(["audio", "media"]);
+        assert!(validate(&both, Origin::Installed).is_ok(), "clips and long-form audio share the routes");
+        let mut no_routes = p.clone();
+        no_routes["media"] = json!([]);
+        assert!(validate(&no_routes, Origin::Installed).unwrap_err().contains("media route"), "audio needs somewhere to stream from");
+        let mut elsewhere = p.clone();
+        elsewhere["media"] = json!(["https://elsewhere.example/a.mp3"]);
+        assert!(validate(&elsewhere, Origin::Installed).is_err(), "only the connection or a declared host");
     }
 
     #[test]

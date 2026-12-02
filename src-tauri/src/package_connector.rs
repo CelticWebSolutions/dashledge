@@ -352,6 +352,11 @@ pub(crate) struct Request {
     pub body: Option<Vec<u8>>,
     /// How long to wait for the reply; 15 seconds unless a connector asks for longer.
     pub timeout: Option<Duration>,
+    /// A byte range Dashledge itself asks for, inclusive. Only `open_range` sets it: it
+    /// widens the range so any echo of the credential lies whole inside what is read, masks
+    /// that, and hands on only the bytes asked for. Range headers a package sets are still
+    /// dropped when a credential goes with the request.
+    pub range: Option<(u64, u64)>,
 }
 
 /// A response as packages may see it: `set-cookie` and `www-authenticate` removed and
@@ -504,6 +509,11 @@ impl Masker {
         std::mem::take(&mut self.held)
     }
 
+    /// The longest form of a secret this masker looks for (0 when there is none).
+    pub(crate) fn longest(&self) -> usize {
+        self.secrets.iter().map(Vec::len).max().unwrap_or(0)
+    }
+
     fn mask(&mut self) {
         for secret in &self.secrets {
             let mut at = 0;
@@ -533,6 +543,9 @@ async fn dispatch(client: &reqwest::Client, credential: Option<Credential>, auth
     if let Some((name, value)) = header {
         builder = builder.header(name, value);
     }
+    if let Some((start, end)) = request.range {
+        builder = builder.header("Range", format!("bytes={start}-{end}"));
+    }
     if let Some(body) = request.body {
         builder = builder.body(body);
     }
@@ -546,6 +559,113 @@ async fn dispatch(client: &reqwest::Client, credential: Option<Credential>, auth
         .filter_map(|(name, value)| Some((name.as_str().to_string(), Value::String(scrub(value.to_str().ok()?, credential.as_ref(), &secret.key)))))
         .collect();
     Ok(Reply { status, headers, response, credential, key: secret.key.clone() })
+}
+
+/// How far `open_range` reads past each end of the range it was asked for, so an echo of
+/// the credential that touches the range is read whole and masked. Masking keeps byte
+/// lengths (`Masker` overwrites with `*`), so offsets stay exact. A credential whose
+/// longest masked form is longer than this is refused rather than risked.
+pub(crate) const RANGE_MARGIN: u64 = 16 * 1024;
+/// The most `open_range` returns at once.
+pub(crate) const RANGE_MAX: u64 = 4 * 1024 * 1024;
+
+/// A piece of a file of `size` bytes: the bytes asked for, masked.
+#[derive(Debug)]
+pub(crate) struct Ranged {
+    pub size: u64,
+    pub bytes: Vec<u8>,
+}
+
+/// Which bytes to ask the server for to answer `start..=end` safely: the range widened by
+/// `RANGE_MARGIN` on each side, clamped to the file when its size is known.
+pub(crate) fn widen(start: u64, end: u64, size: Option<u64>) -> (u64, u64) {
+    let from = start.saturating_sub(RANGE_MARGIN);
+    let to = end.saturating_add(RANGE_MARGIN);
+    (from, size.map_or(to, |s| to.min(s.saturating_sub(1))))
+}
+
+/// `Content-Range: bytes a-b/size` as (a, b, size); `*` for the size is None.
+pub(crate) fn content_range(header: Option<&str>) -> Option<(u64, u64, Option<u64>)> {
+    let spec = header?.trim().strip_prefix("bytes ")?;
+    let (span, total) = spec.split_once('/')?;
+    let (a, b) = span.split_once('-')?;
+    let (a, b): (u64, u64) = (a.trim().parse().ok()?, b.trim().parse().ok()?);
+    let total = if total.trim() == "*" { None } else { Some(total.trim().parse().ok()?) };
+    (a <= b && total.is_none_or(|t| b < t)).then_some((a, b, total))
+}
+
+/// Mask a body read from `from` and cut out `start..=end` (clamped to what was read).
+/// `longest` is the longest secret form the masker looks for: it must fit in the margin
+/// on each side that the read allowed, unless that side is the file's own edge.
+pub(crate) fn mask_and_cut(mut masker: Masker, body: &[u8], from: u64, start: u64, end: u64, size: u64) -> Result<Vec<u8>, String> {
+    let longest = masker.longest() as u64;
+    let to = from + body.len() as u64; // exclusive
+    let before = start - from;
+    let after = to.saturating_sub(end + 1);
+    let edge_before = from == 0;
+    let edge_after = to >= size;
+    if longest > 1 && ((!edge_before && before < longest - 1) || (!edge_after && after < longest - 1)) {
+        return Err("The server’s answer didn’t leave room to check it for the credential.".into());
+    }
+    let mut masked = masker.push(body);
+    masked.extend(masker.finish());
+    let (a, b) = ((start - from) as usize, ((end + 1).min(to) - from) as usize);
+    Ok(masked.get(a..b).map(<[u8]>::to_vec).unwrap_or_default())
+}
+
+/// Read bytes `start..=end` (at most `RANGE_MAX`) of a file on the connection or a
+/// connector host, with the connection's credential and CA. The request asks for a wider
+/// range (`widen`) and masks any echo of the credential in it before cutting, so ranged
+/// answers can't carry a credential split across two of them. A server that ignores the
+/// range and answers the whole file is refused once it passes what was asked for, rather
+/// than read through.
+pub(crate) async fn open_range(kind: &str, connection: Option<&Target>, auth: &Auth, url: Url, start: u64, end: u64, size: Option<u64>,
+    accept: &str, timeout: Duration) -> Result<Ranged, String> {
+    let end = end.min(start.saturating_add(RANGE_MAX - 1));
+    if size.is_some_and(|s| start >= s) {
+        return Err("Past the end of the file.".into());
+    }
+    let (from, to) = widen(start, end, size);
+    let request = Request { url, method: "GET".into(), headers: vec![("Accept".into(), accept.into())], body: None, timeout: Some(timeout),
+        range: Some((from, to)) };
+    let mut reply = open(kind, connection, auth, request).await?;
+    if (300..400).contains(&reply.status) {
+        return Err("The server redirected the file; Dashledge doesn’t follow redirects.".into());
+    }
+    let (got_from, total) = match reply.status {
+        206 => {
+            let (a, _, total) = content_range(reply.headers.get("content-range").and_then(Value::as_str)).ok_or("The server’s range answer was malformed.")?;
+            (a, total.or(size))
+        }
+        // The whole file from byte 0: fine for the start of a file, refused further in.
+        200 => {
+            let length = reply.headers.get("content-length").and_then(Value::as_str).and_then(|l| l.parse::<u64>().ok());
+            (0, length.or(size))
+        }
+        status => return Err(format!("Server returned HTTP {status}")),
+    };
+    if got_from > from || (reply.status == 200 && start > RANGE_MAX) {
+        return Err("The server doesn’t answer byte ranges, so Dashledge can’t stream this file.".into());
+    }
+    let size = total.ok_or("The server didn’t say how long the file is.")?;
+    if start >= size {
+        return Err("Past the end of the file.".into());
+    }
+    // Read only as far as needed: up to the widened end.
+    let want = to.min(size.saturating_sub(1)) + 1 - got_from;
+    let masker = reply.masker();
+    let mut body = Vec::with_capacity(want.min(RANGE_MAX + 2 * RANGE_MARGIN) as usize);
+    while (body.len() as u64) < want {
+        let Some(piece) = reply.chunk().await? else { break };
+        body.extend_from_slice(&piece);
+    }
+    body.truncate(want as usize);
+    let end = end.min(size - 1);
+    let bytes = mask_and_cut(masker, &body, got_from, start, end, size)?;
+    if bytes.is_empty() {
+        return Err("The server sent nothing for that range.".into());
+    }
+    Ok(Ranged { size, bytes })
 }
 
 // ------------------------------------------------------- tier 1: declarative --
@@ -597,7 +717,7 @@ fn run_declarative(kind: String, manifest: Manifest, target: Target, auth: Auth,
                     continue;
                 }
                 due.insert(poll.id.clone(), Instant::now() + Duration::from_secs(poll.every.into()));
-                let request = Request { url: route_url(&target.base, &poll.path), method: "GET".into(), headers: vec![("Accept".into(), "application/json".into())], body: None, timeout: None };
+                let request = Request { url: route_url(&target.base, &poll.path), method: "GET".into(), headers: vec![("Accept".into(), "application/json".into())], body: None, timeout: None, range: None };
                 let result = tauri::async_runtime::block_on(send(&kind, Some(&target), &auth, request)).and_then(|r| {
                     let status = r["status"].as_u64().unwrap_or(0);
                     if !(200..300).contains(&status) {
@@ -629,6 +749,8 @@ enum Event {
     Snmp { id: i64, result: Result<Value, String> },
     /// A LEAP session's open, reply, event, error or close, as `{event, …}`.
     Leap { id: i64, data: Value },
+    /// What the package's audio is doing (`package_audio`), for `dashledge.onAudio`.
+    Audio { state: Value },
 }
 
 /// A connector's LEAP session: opening, or open.
@@ -809,7 +931,7 @@ fn host_op(rt: &Runtime, op: &str, args: Value) -> Result<Value, String> {
             let (kind, tx) = (rt.kind.clone(), rt.tx.clone());
             tauri::async_runtime::spawn(async move {
                 let (target, auth) = link.map_or((None, Auth::None), |l| (Some(l.target), l.auth));
-                let result = send(&kind, target.as_ref(), &auth, Request { url, method, headers, body, timeout }).await;
+                let result = send(&kind, target.as_ref(), &auth, Request { url, method, headers, body, timeout, range: None }).await;
                 let _ = tx.send(Event::Fetch { id, result });
             });
             Ok(Value::Null)
@@ -1151,6 +1273,7 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
                 }),
                 Ok(Event::Socket { id, kind, data }) => context.dispatch(json!({"type": "socket", "id": id, "event": kind, "data": data})),
                 Ok(Event::Command { id, name, args }) => context.dispatch(json!({"type": "command", "id": id, "name": name, "args": args})),
+                Ok(Event::Audio { state }) => context.dispatch(json!({"type": "audio", "state": state})),
                 Ok(Event::Snmp { id, result }) => context.dispatch(match result {
                     Ok(values) => json!({"type": "snmp", "id": id, "values": values}),
                     Err(error) => json!({"type": "snmp", "id": id, "error": error}),
@@ -1246,9 +1369,10 @@ pub fn reap_idle(app: tauri::AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(15));
         let windows = app.webview_windows();
-        FEEDS.lock().unwrap().retain(|_, feed| {
+        FEEDS.lock().unwrap().retain(|id, feed| {
             feed.viewers.retain(|_, label| windows.contains_key(label));
-            if !feed.viewers.is_empty() {
+            // A package whose audio plays keeps its connector, to save progress with no view open.
+            if !feed.viewers.is_empty() || crate::package_audio::holds(id) {
                 feed.last_attached = Instant::now();
             }
             feed.last_attached.elapsed() < Duration::from_secs(90)
@@ -1386,6 +1510,15 @@ pub async fn package_command(id: String, viewer: String, name: String, args: Opt
     ask_connector(handle.ok_or("The widget’s connector isn’t running.")?, name, args).await
 }
 
+/// Tell a feed's connector what its package's audio is doing (`dashledge.onAudio`). A
+/// feed without a running connector just doesn't hear it.
+pub(crate) fn notify_audio(feed: &str, state: Value) {
+    let handle = FEEDS.lock().unwrap().get(feed).and_then(|f| f.connector);
+    if let Some(rt) = handle.and_then(runtime) {
+        let _ = rt.tx.send(Event::Audio { state });
+    }
+}
+
 /// Hand a command to a running connector and wait for its handler's answer.
 async fn ask_connector(handle: usize, name: String, args: Value) -> Result<Value, String> {
     let rt = runtime(handle).ok_or("The widget’s connector isn’t running.")?;
@@ -1466,7 +1599,7 @@ pub async fn package_action(id: String, viewer: String, action: String, args: Ma
         headers.push(("Content-Type".into(), "application/json".into()));
     }
     let auth = manifest.auth_for(connection.source_type.as_deref());
-    let response = send(&kind, Some(&target), &auth, Request { url: route_url(&target.base, &path), method: method.into(), headers, body, timeout: None }).await?;
+    let response = send(&kind, Some(&target), &auth, Request { url: route_url(&target.base, &path), method: method.into(), headers, body, timeout: None, range: None }).await?;
     let status = response["status"].as_u64().unwrap_or(0);
     if !(200..300).contains(&status) {
         return Err(format!("Server returned HTTP {status}"));
@@ -1476,6 +1609,122 @@ pub async fn package_action(id: String, viewer: String, action: String, args: Ma
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn ranged_reads_widen_by_the_margin_and_stay_in_the_file() {
+        assert_eq!(widen(0, 99, Some(1_000_000)), (0, 99 + RANGE_MARGIN));
+        assert_eq!(widen(100_000, 199_999, Some(1_000_000)), (100_000 - RANGE_MARGIN, 199_999 + RANGE_MARGIN));
+        assert_eq!(widen(999_000, 999_999, Some(1_000_000)), (999_000 - RANGE_MARGIN, 999_999), "clamped to the file");
+        assert_eq!(content_range(Some("bytes 0-99/1000")), Some((0, 99, Some(1000))));
+        assert_eq!(content_range(Some("bytes 10-19/*")), Some((10, 19, None)));
+        for bad in ["bytes 20-10/100", "bytes 0-100/100", "0-9/10", "bytes x-9/10", ""] {
+            assert_eq!(content_range(Some(bad)), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn an_echo_split_across_ranges_is_masked_in_both_and_nothing_else_changes() {
+        let secret = "eyJhbGciOiJIUzI1NiJ9.dashledge-test-key";
+        let size = 200_000u64;
+        let mut file: Vec<u8> = (0..size).map(|i| (i % 251) as u8).collect();
+        // An echo straddling byte 100 000, where one range ends and the next begins.
+        let at = 100_000 - 10;
+        file[at..at + secret.len()].copy_from_slice(secret.as_bytes());
+        let read = |start: u64, end: u64| {
+            let (from, to) = widen(start, end, Some(size));
+            let body = &file[from as usize..=to as usize];
+            mask_and_cut(Masker::new([secret].into_iter()), body, from, start, end, size).unwrap()
+        };
+        let first = read(0, 99_999);
+        let second = read(100_000, size - 1);
+        let mut joined = first.clone();
+        joined.extend(&second);
+        assert_eq!(joined.len() as u64, size, "offsets stay exact");
+        assert!(!joined.windows(10).any(|w| secret.as_bytes().windows(10).any(|s| s == w)), "no piece of the echo survives");
+        assert!(joined[at..at + secret.len()].iter().all(|&b| b == b'*'));
+        for (i, b) in joined.iter().enumerate() {
+            if i < at || i >= at + secret.len() { assert_eq!(*b, file[i], "byte {i} unchanged"); }
+        }
+    }
+
+    /// A server for `requests` requests that answers byte ranges of `file` (or, with
+    /// `ranges` false, the whole file every time, as some servers do).
+    fn file_server(file: Vec<u8>, ranges: bool, requests: usize) -> Url {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/api/items/1/file/2", listener.local_addr().unwrap())).unwrap();
+        std::thread::spawn(move || {
+            for _ in 0..requests {
+                let Ok((mut stream, _)) = listener.accept() else { return };
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]).to_lowercase();
+                let range = head.lines().find_map(|l| l.strip_prefix("range: bytes=")).map(str::to_string);
+                let size = file.len();
+                let (status, from, to) = match range.filter(|_| ranges) {
+                    Some(r) => {
+                        let (a, b) = r.trim().split_once('-').unwrap();
+                        let a: usize = a.parse().unwrap();
+                        let b: usize = b.parse::<usize>().map_or(size - 1, |b| b.min(size - 1));
+                        ("206 Partial Content", a, b)
+                    }
+                    None => ("200 OK", 0, size - 1),
+                };
+                let mut reply = format!("HTTP/1.1 {status}\r\nContent-Type: audio/mpeg\r\nContent-Length: {}\r\nConnection: close\r\n", to - from + 1);
+                if status.starts_with("206") { reply += &format!("Content-Range: bytes {from}-{to}/{size}\r\n"); }
+                reply += "\r\n";
+                let _ = stream.write_all(reply.as_bytes());
+                let _ = stream.write_all(&file[from..=to]);
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn ranged_reads_get_exactly_the_bytes_asked_for() {
+        let file: Vec<u8> = (0..3_000_000u32).map(|i| (i % 253) as u8).collect();
+        let url = file_server(file.clone(), true, 3);
+        let read = |start, end, size| tauri::async_runtime::block_on(open_range("plugin.x", None, &Auth::None, url.clone(), start, end, size, "audio/*", Duration::from_secs(5)));
+        let first = read(0, 63, None).unwrap();
+        assert_eq!((first.size, first.bytes.as_slice()), (3_000_000, &file[..64]), "the size comes from Content-Range");
+        let middle = read(1_048_576, 2_097_151, Some(3_000_000)).unwrap();
+        assert_eq!(middle.bytes, file[1_048_576..2_097_152]);
+        let tail = read(2_999_990, 3_100_000, Some(3_000_000)).unwrap();
+        assert_eq!(tail.bytes, file[2_999_990..], "clamped to the file");
+    }
+
+    #[test]
+    fn a_server_that_ignores_ranges_is_refused_past_the_start() {
+        let file: Vec<u8> = vec![9u8; 9 * 1024 * 1024];
+        let url = file_server(file.clone(), false, 2);
+        let read = |start, end| tauri::async_runtime::block_on(open_range("plugin.x", None, &Auth::None, url.clone(), start, end, None, "audio/*", Duration::from_secs(5)));
+        assert_eq!(read(0, 99).unwrap().bytes.len(), 100, "the start of a file still plays");
+        assert!(read(6 * 1024 * 1024, 6 * 1024 * 1024 + 99).unwrap_err().contains("byte ranges"), "never read through a whole file to reach a point in it");
+    }
+
+    #[test]
+    fn a_ranged_read_never_follows_a_redirect() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/a.mp3", listener.local_addr().unwrap())).unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0u8; 2048]);
+            let _ = stream.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://elsewhere.example/a.mp3\r\nContent-Length: 0\r\n\r\n");
+        });
+        let result = tauri::async_runtime::block_on(open_range("plugin.x", None, &Auth::None, url, 0, 9, None, "audio/*", Duration::from_secs(5)));
+        assert!(result.unwrap_err().contains("redirect"));
+    }
+
+    #[test]
+    fn a_read_without_margin_is_refused_rather_than_risked() {
+        let secret = "a-long-enough-secret";
+        let body = vec![7u8; 100];
+        // Asked for 50..=60 but the read started at 50, mid-file: no room before it.
+        assert!(mask_and_cut(Masker::new([secret].into_iter()), &body, 50, 50, 60, 10_000).is_err());
+        // At the file's own start there is nothing before to check.
+        assert_eq!(mask_and_cut(Masker::new([secret].into_iter()), &body, 0, 0, 9, 100).unwrap(), vec![7u8; 10]);
+    }
     use super::*;
     use std::io::{Read, Write};
 
@@ -1648,7 +1897,7 @@ mod tests {
         let auth: Auth = serde_json::from_value(json!({"login": {"path": "api/v2/auth/login", "fields": {"username": "{user}", "password": "{key}"}, "session": "cookie"}})).unwrap();
         let secret = Secret { user: "admin".into(), key: "pw-secret".into() };
         let request = Request { url: base.join("api/v2/torrents/info").unwrap(), method: "GET".into(),
-            headers: vec![("Cookie".into(), "SID=forged".into())], body: None, timeout: None };
+            headers: vec![("Cookie".into(), "SID=forged".into())], body: None, timeout: None, range: None };
         crate::sessions::seed("plugin.retry-test", &base, Credential::Header("Cookie".into(), "SID=one-session".into()), crate::sessions::RENEW_AFTER);
         let result = tauri::async_runtime::block_on(to_connection("plugin.retry-test", &target, &auth, &crate::connections::plain_client(), &secret, request)).unwrap();
         assert_eq!(result.status, 200);
@@ -1686,7 +1935,7 @@ mod tests {
         let target = Target { base: base.clone(), account: base.clone() };
         let auth: Auth = serde_json::from_value(json!({"login": {"path": "login", "fields": {"password": "{key}"}, "session": "cookie"}})).unwrap();
         let secret = Secret { user: String::new(), key: "pw".into() };
-        let get = || Request { url: base.join("admin").unwrap(), method: "GET".into(), headers: vec![], body: None, timeout: None };
+        let get = || Request { url: base.join("admin").unwrap(), method: "GET".into(), headers: vec![], body: None, timeout: None, range: None };
         let client = crate::connections::plain_client();
         for _ in 0..2 {
             let result = tauri::async_runtime::block_on(to_connection("plugin.forbidden-test", &target, &auth, &client, &secret, get())).unwrap();
@@ -1725,7 +1974,7 @@ mod tests {
         let secret = Secret { user: String::new(), key: "sab-test-key".into() };
         let result = tauri::async_runtime::block_on(async {
             dispatch(&crate::connections::plain_client(), Credential::for_auth(&auth, &secret), &auth, &secret,
-                Request { url: base.join("api?mode=queue").unwrap(), method: "GET".into(), headers: vec![], body: None, timeout: None },
+                Request { url: base.join("api?mode=queue").unwrap(), method: "GET".into(), headers: vec![], body: None, timeout: None, range: None },
             ).await?.read().await
         }).unwrap().into_json();
         assert!(server.join().unwrap().starts_with("GET /api?mode=queue&apikey=sab-test-key "));
@@ -1757,7 +2006,7 @@ mod tests {
             .map(|(n, v)| (n.to_string(), v.to_string())).to_vec();
         let result = tauri::async_runtime::block_on(async {
             dispatch(&crate::connections::plain_client(), Credential::for_auth(&Auth::Bearer, &secret), &Auth::Bearer, &secret,
-                Request { url: base.join("whoami").unwrap(), method: "GET".into(), headers, body: None, timeout: None },
+                Request { url: base.join("whoami").unwrap(), method: "GET".into(), headers, body: None, timeout: None, range: None },
             ).await?.read().await
         }).unwrap().into_json();
         let sent = server.join().unwrap();
@@ -2014,6 +2263,29 @@ mod tests {
         assert_eq!(ask("slow", Value::Null).unwrap(), json!("done"), "a handler may answer with a promise");
         assert_eq!(ask("broken", Value::Null).unwrap_err(), "queue is locked");
         assert!(ask("missing", Value::Null).unwrap_err().contains("doesn’t handle"));
+        stop.store(true, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn a_connector_hears_its_audio_and_a_bad_handler_stops_nothing() {
+        let source = r#"
+            let heard = [];
+            dashledge.onAudio(state => { heard.push(state.status + '@' + state.position + ':' + state.key); dashledge.emit({heard}); if (state.status === 'paused') throw new Error('oops'); });
+            dashledge.emit({ready: true});
+        "#;
+        let output = Arc::new(Mutex::new(Output::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let handle = run_connector(ConnectorSetup {
+            kind: "plugin.test".into(), package: "plugin.test".into(), source: source.into(),
+            links: vec![], manifest: manifest(&[]), storage_file: None,
+        }, output.clone(), stop.clone());
+        assert!(wait_for(&output, |o| o.data.get("ready").is_some()));
+        let rt = runtime(handle).unwrap();
+        for (status, position) in [("paused", 10), ("playing", 42)] {
+            rt.tx.send(Event::Audio { state: json!({"status": status, "position": position, "key": "play_1"}) }).unwrap();
+        }
+        assert!(wait_for(&output, |o| o.data["heard"].as_array().is_some_and(|h| h.len() == 2)), "{:?}", output.lock().unwrap().data);
+        assert_eq!(output.lock().unwrap().data["heard"], json!(["paused@10:play_1", "playing@42:play_1"]), "a throwing handler doesn't stop the next call");
         stop.store(true, Ordering::SeqCst);
     }
 

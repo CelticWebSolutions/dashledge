@@ -46,6 +46,7 @@ mod marketplace;
 mod package_connector;
 mod package_media;
 mod package_playback;
+mod package_audio;
 mod package_stream;
 mod vault;
 mod sessions;
@@ -297,6 +298,8 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
         ))
+        // Long-form audio a package plays (`package_audio`), streamed to the hidden player.
+        .register_asynchronous_uri_scheme_protocol(package_audio::SCHEME, package_audio::handle)
         .invoke_handler(tauri::generate_handler![
             general::preview_control, general::open_preview, general::general_settings, general::save_general, updater::check_and_install, updater::update_status, updater::update_offer, updater::update_choice,
             open_project_link, retry_touch, move_to_display,
@@ -314,6 +317,7 @@ pub fn run() {
             package_connector::package_logs,
             package_connector::package_open, package_connector::package_read, package_connector::package_ping,
             package_connector::package_close, package_connector::package_action, package_connector::package_command, package_media::package_image, package_playback::package_media_open, package_playback::package_media_close,
+            package_audio::package_audio_open, package_audio::package_audio_control, package_audio::package_audio_state, package_audio::package_audio_report,
             package_stream::package_stream_open, package_stream::package_stream_send, package_stream::package_stream_close,
             vault::unlock_connections,
             vault::recover_credential,
