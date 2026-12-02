@@ -1336,8 +1336,9 @@ function widgetDetail(kind){
 // the Marketplace.
 function removePackage(info,done,{hide=false}={}){
   // An unpacked folder is only unlinked, and an installed copy may take its place.
-  const entry=config.plugins.find(p=>p.id===info.kind);
-  if(entry?.unpacked&&entry.path)return removeUnpackedFolder(entry.path,info.kind,done);
+  // Rust's list says which copy runs; the layout's entry can lag behind it.
+  const live=installedPackages.get(info.kind);
+  if(live?.origin==='unpacked'&&live.path)return removeUnpackedFolder(live.path,info.kind,done);
   const uses=placements(config,info.kind),count=uses.length;
   const message=(count?(hide?'Hiding':'Removing')+' this widget will clear '+count+' '+(count===1?'section':'sections')+' across your pages.':'This widget isn’t used on any pages.')
     +(hide?' Bring it back with Restore bundled widgets, at the top of Widgets.':'');

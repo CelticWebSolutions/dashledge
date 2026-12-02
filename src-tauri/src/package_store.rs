@@ -242,18 +242,23 @@ pub fn all() -> Vec<(PackageInfo, PathBuf)> {
     if let Some(list) = &*cache {
         return list.clone();
     }
-    let (bundled, installed) = match ROOTS.get() {
-        Some((b, i)) => (b.clone(), Some(i.clone())),
-        // Tests and other code running without the app read the project's packages.
-        #[cfg(debug_assertions)]
-        None => (Path::new(env!("CARGO_MANIFEST_DIR")).join("../widgets/packages"), None),
-        #[cfg(not(debug_assertions))]
-        None => return Vec::new(),
-    };
+    let Some((bundled, installed)) = roots() else { return Vec::new() };
     let unpacked = UNPACKED.lock().unwrap().clone();
     let list = listing(&bundled, &unpacked, installed.as_deref());
     *cache = Some(list.clone());
     list
+}
+
+/// Where bundled and installed packages live.
+fn roots() -> Option<(PathBuf, Option<PathBuf>)> {
+    match ROOTS.get() {
+        Some((b, i)) => Some((b.clone(), Some(i.clone()))),
+        // Tests and other code running without the app read the project's packages.
+        #[cfg(debug_assertions)]
+        None => Some((Path::new(env!("CARGO_MANIFEST_DIR")).join("../widgets/packages"), None)),
+        #[cfg(not(debug_assertions))]
+        None => None,
+    }
 }
 
 /// The packages in these places, in the order that decides which one an ID means.
@@ -537,28 +542,36 @@ pub struct UnpackedRemoval {
 #[tauri::command]
 pub fn remove_unpacked_package(window: tauri::WebviewWindow, path: String) -> Result<UnpackedRemoval, String> {
     settings_only(&window)?;
-    let dir = PathBuf::from(path);
-    let id = {
-        let mut saved = UNPACKED.lock().unwrap();
-        let paths = without_unpacked(&saved, &dir)?;
-        let id = declared_id(&dir);
-        save_unpacked(&paths)?;
-        *saved = paths;
-        id
-    };
+    let file = UNPACKED_FILE.get().ok_or("Packages aren’t ready yet.")?;
+    let (bundled, installed) = roots().ok_or("Packages aren’t ready yet.")?;
+    let removal = unlink_unpacked(file, &mut UNPACKED.lock().unwrap(), &PathBuf::from(path), &bundled, installed.as_deref())?;
     refresh();
-    if let Some(id) = &id {
+    if let Some(id) = &removal.id {
         bump(id);
     }
-    let active = id.as_deref().and_then(lookup_any).map(|(p, _)| p);
+    Ok(removal)
+}
+
+/// `remove_unpacked_package` without the app: drop `dir` from the saved folders and
+/// `file`, then find the installed package that now answers to its ID. A bundled widget
+/// never does, since a folder using a built-in ID was never loaded.
+fn unlink_unpacked(file: &Path, saved: &mut Vec<PathBuf>, dir: &Path, bundled: &Path, installed: Option<&Path>) -> Result<UnpackedRemoval, String> {
+    let paths = without_unpacked(saved, dir)?;
+    let id = declared_id(dir);
+    write_unpacked(file, &paths)?;
+    *saved = paths;
+    let active = id.as_deref().and_then(|id| {
+        listing(bundled, saved, installed).into_iter().map(|(p, _)| p).find(|p| p.manifest.id == id && p.origin != "bundled")
+    });
     Ok(UnpackedRemoval { id, active })
 }
 
 #[tauri::command]
 pub fn remove_widget_package(window: tauri::WebviewWindow, app: tauri::AppHandle, id: String) -> Result<(), String> {
     settings_only(&window)?;
-    // An unpacked package is only unlinked; its folder stays as it is.
-    if let Some(dir) = unpacked_dir(&id) {
+    // An unpacked package is only unlinked; its folder stays as it is. A refused folder
+    // with this ID isn't what runs, so removing the installed copy removes that.
+    if let Some(dir) = unpacked_dir(&id).filter(|_| lookup_any(&id).is_some_and(|(p, _)| p.origin == "unpacked")) {
         let mut paths = UNPACKED.lock().unwrap().clone();
         paths.retain(|path| path != &dir);
         save_unpacked(&paths)?;
@@ -802,8 +815,13 @@ mod tests {
 
         let file = tmp.path().join("packages-unpacked.json");
         write_unpacked(&file, &saved).unwrap();
-        let rest = without_unpacked(&saved, &folder).unwrap();
-        write_unpacked(&file, &rest).unwrap();
+        let mut rest = saved.clone();
+        let removal = unlink_unpacked(&file, &mut rest, &folder, &bundled, Some(&installed)).unwrap();
+        assert_eq!(removal.id.as_deref(), Some("plugin.status"));
+        let active = removal.active.unwrap();
+        assert_eq!((active.origin, active.manifest.title.as_str()), ("installed", "Installed"));
+        // The saved list no longer has the folder, so the watcher drops it on its next pass.
+        assert!(rest.is_empty());
         assert_eq!(serde_json::from_slice::<Vec<PathBuf>>(&fs::read(&file).unwrap()).unwrap(), Vec::<PathBuf>::new());
         assert_eq!(origin_of(&listing(&bundled, &rest, Some(&installed)), "plugin.status"), Some(("installed", "Installed".into())));
         // The folder on disk is left alone.
@@ -818,8 +836,12 @@ mod tests {
         package_folder(&folder, "Working copy");
         let saved = vec![folder.clone()];
         assert!(origin_of(&listing(&bundled, &saved, Some(&installed)), "plugin.status").is_some());
-        let rest = without_unpacked(&saved, &folder).unwrap();
+        let (file, mut rest) = (tmp.path().join("packages-unpacked.json"), saved.clone());
+        let removal = unlink_unpacked(&file, &mut rest, &folder, &bundled, Some(&installed)).unwrap();
+        assert_eq!((removal.id.as_deref(), removal.active.is_none()), (Some("plugin.status"), true));
         assert!(origin_of(&listing(&bundled, &rest, Some(&installed)), "plugin.status").is_none());
+        // A folder that's no longer on the list can't be removed twice.
+        assert!(unlink_unpacked(&file, &mut rest, &folder, &bundled, Some(&installed)).is_err());
     }
 
     #[test]
