@@ -1585,6 +1585,11 @@ mod tests {
         let query = Credential::for_auth(&Auth::Query { name: "apikey".into() }, &secret).unwrap();
         assert!(query.apply(&mut url).is_none(), "a query key isn't a header");
         assert_eq!(url.query(), Some("mode=queue&output=json&apikey=s3cret-key"), "the package's own apikey is replaced");
+        // A pinned image route keeps its command, and an escaped path stays one value the server
+        // decodes back to the path (Tautulli's pms_image_proxy&img=/library/metadata/…).
+        let mut image = Url::parse("http://t.local:8181/api/v2?cmd=pms_image_proxy&img=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&width=300").unwrap();
+        query.apply(&mut image);
+        assert_eq!(image.query(), Some("cmd=pms_image_proxy&img=%2Flibrary%2Fmetadata%2F1%2Fthumb%2F2&width=300&apikey=s3cret-key"));
         let mut plain = Url::parse("http://h/").unwrap();
         let header = |auth: Auth| Credential::for_auth(&auth, &secret).unwrap().apply(&mut plain.clone()).unwrap();
         assert_eq!(header(Auth::Header { name: "X-Api-Key".into(), format: None }), ("X-Api-Key".into(), "s3cret-key".into()));

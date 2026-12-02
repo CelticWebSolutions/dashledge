@@ -540,6 +540,13 @@ fn image_path(path: &str, pattern: bool) -> Result<(), String> {
     if ok { Ok(()) } else { fail(format!("Image route “{path}” must be a relative path of letters, digits and - _ . ~")) }
 }
 
+/// A declared image or media pattern: its route, and the query pairs it pins, if any.
+fn image_pattern(pattern: &str) -> Result<(), String> {
+    let (route, pins) = split_pins(pattern);
+    image_path(route, true)?;
+    pins.map_or(Ok(()), pins_valid)
+}
+
 fn image_segment(segment: &str, pattern: bool) -> bool {
     let bytes = segment.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
@@ -581,6 +588,48 @@ pub fn image_matches(pattern: &str, path: &str) -> bool {
         let (p, t): (Vec<_>, Vec<_>) = (pattern.split('/').collect(), path.split('/').collect());
         p.len() == t.len() && p.iter().zip(&t).all(|(p, t)| glob(p.as_bytes(), t.as_bytes()))
     }
+}
+
+/// A pattern's route and the query pairs it pins, if any: `api/v2?cmd=pms_image_proxy`.
+pub fn split_pins(pattern: &str) -> (&str, Option<&str>) {
+    pattern.split_once('?').map_or((pattern, None), |(route, pins)| (route, Some(pins)))
+}
+
+fn plain(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b"-_.~".contains(&b)
+}
+
+/// A pattern's pinned query: 1–4 `name=value` pairs of letters, digits and - _ . ~, each
+/// name once. No `*` or escapes: a pin is exact.
+fn pins_valid(pins: &str) -> Result<(), String> {
+    let pairs: Vec<_> = pins.split('&').collect();
+    let ok = pairs.len() <= 4 && pairs.iter().all(|pair| pair.split_once('=')
+        .is_some_and(|(n, v)| !n.is_empty() && !v.is_empty() && n.len() <= 40 && v.len() <= 80 && n.bytes().all(plain) && v.bytes().all(plain)))
+        && pairs.iter().enumerate().all(|(i, a)| pairs[..i].iter().all(|b| a.split('=').next() != b.split('=').next()));
+    if ok { Ok(()) } else { fail(format!("An image route's query “{pins}” pins 1–4 name=value pairs of letters, digits and - _ . ~, each name once.")) }
+}
+
+/// Whether a requested query carries every pair the pattern pins, and each of those names
+/// only once. Every name in a pinned request is plain, so an escaped or `+` name can't stand
+/// in for a pinned one once the server decodes it. A pattern without pins allows any query.
+pub fn pins_hold(pins: Option<&str>, query: Option<&str>) -> bool {
+    let Some(pins) = pins else { return true };
+    let pairs: Vec<(&str, &str)> = query.unwrap_or("").split('&').filter(|p| !p.is_empty())
+        .map(|p| p.split_once('=').unwrap_or((p, ""))).collect();
+    if pairs.iter().any(|(n, _)| n.is_empty() || !n.bytes().all(plain)) {
+        return false;
+    }
+    pins.split('&').filter_map(|pin| pin.split_once('=')).all(|(name, value)| {
+        let mut same = pairs.iter().filter(|(n, _)| *n == name);
+        matches!((same.next(), same.next()), (Some((_, v)), None) if *v == value)
+    })
+}
+
+/// Whether a requested route and query fit a pattern: the route segment by segment, and
+/// every query pair the pattern pins.
+pub fn image_allows(pattern: &str, route: &str, query: Option<&str>) -> bool {
+    let (pattern, pins) = split_pins(pattern);
+    image_matches(pattern, route) && pins_hold(pins, query)
 }
 
 /// A query string an image request may carry: values views commonly pass for sizing
@@ -1332,10 +1381,10 @@ pub fn validate(raw: &Value, origin: Origin) -> Result<Manifest, String> {
                     if !hosts.iter().any(|h| h == origin) {
                         return fail(format!("{title} route “{pattern}” must be on a host the connector declares."));
                     }
-                    image_path(path, true)?;
+                    image_pattern(path)?;
                 }
                 None if manifest.sources.is_none() => return fail(format!("{title} routes under the connection need sources.")),
-                None => image_path(pattern, true)?,
+                None => image_pattern(pattern)?,
             }
         }
     }
@@ -1745,7 +1794,9 @@ mod tests {
         let mut missing = p.clone();
         missing["permissions"] = json!([]);
         assert!(validate(&missing, Origin::Installed).is_err(), "images need the permission");
-        for bad in ["../secret.png", "/api/x.jpg", "api//x.jpg", "api/x.jpg?h=1", "https://elsewhere.example/x.jpg", "api/{id}.jpg"] {
+        for bad in ["../secret.png", "/api/x.jpg", "api//x.jpg", "https://elsewhere.example/x.jpg", "api/{id}.jpg",
+                    "api/x.jpg?", "api/x.jpg?h", "api/x.jpg?h=", "api/x.jpg?h=*", "api/x.jpg?h=%2F", "api/x.jpg?a=1&a=2",
+                    "api/x.jpg?a=1&b=2&c=3&d=4&e=5", "api/x.jpg?c%6Dd=x"] {
             let mut q = p.clone();
             q["images"] = json!([bad]);
             assert!(validate(&q, Origin::Installed).is_err(), "{bad}");
@@ -1771,6 +1822,31 @@ mod tests {
         assert!(validate(&escaped, Origin::Installed).is_err(), "patterns stay unescaped; * matches escapes");
         assert_eq!(split_origin("https://api.example.com/t/p/*"), Some(("https://api.example.com", "t/p/*")));
         assert!(image_query("h=360&bbox=1") && !image_query("x=<script>"));
+    }
+
+    #[test]
+    fn image_patterns_may_pin_query_pairs() {
+        // Tautulli serves posters only from its API, `api/v2?cmd=pms_image_proxy&…`: pinning
+        // `cmd` keeps an image grant from reaching any other API command.
+        let mut p = installed();
+        p["permissions"] = json!(["images"]);
+        p["images"] = json!(["api/v2?cmd=pms_image_proxy", "https://api.example.com/t/*?size=w500&lang=en"]);
+        p["connector"] = json!({"entry": "connector.js", "hosts": ["https://api.example.com"]});
+        assert!(validate(&p, Origin::Installed).is_ok());
+        let pin = "api/v2?cmd=pms_image_proxy";
+        assert!(image_allows(pin, "api/v2", Some("cmd=pms_image_proxy&rating_key=153037&width=300&height=450&fallback=poster")));
+        assert!(image_allows(pin, "api/v2", Some("width=300&cmd=pms_image_proxy")), "pins in any order");
+        for bad in [None, Some(""), Some("cmd=delete_history&row_ids=1"), Some("cmd=pms_image_proxy&cmd=restart"),
+                    Some("cmd=restart&cmd=pms_image_proxy"), Some("c%6Dd=restart&cmd=pms_image_proxy"), Some("cmd+=restart&cmd=pms_image_proxy"),
+                    Some("CMD=restart"), Some("cmd=pms_image_proxyX"), Some("=x&cmd=pms_image_proxy")] {
+            assert!(!image_allows(pin, "api/v2", bad), "{bad:?}");
+        }
+        assert!(!image_allows(pin, "api/v3", Some("cmd=pms_image_proxy")), "the route still has to match");
+        assert!(image_allows("api/*.jpg", "api/x.jpg", Some("c%6Dd=anything")), "a pattern without pins allows any query");
+        let two = "t/*?size=w500&lang=en";
+        assert!(image_allows(two, "t/a", Some("lang=en&size=w500&v=2")));
+        assert!(!image_allows(two, "t/a", Some("size=w500")), "every pin");
+        assert_eq!(split_pins(pin), ("api/v2", Some("cmd=pms_image_proxy")));
     }
 
     #[test]
