@@ -161,8 +161,18 @@ pub fn init(app: &tauri::AppHandle) -> Result<(), String> {
 }
 
 fn save_unpacked(paths: &[PathBuf]) -> Result<(), String> {
-    let file = UNPACKED_FILE.get().ok_or("Packages aren’t ready yet.")?;
+    write_unpacked(UNPACKED_FILE.get().ok_or("Packages aren’t ready yet.")?, paths)
+}
+
+fn write_unpacked(file: &Path, paths: &[PathBuf]) -> Result<(), String> {
     fs::write(file, serde_json::to_vec_pretty(paths).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+/// The ID a folder's widget.json declares, whether or not the rest of it checks out.
+fn declared_id(dir: &Path) -> Option<String> {
+    fs::read(dir.join("widget.json")).ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|raw| raw["id"].as_str().map(str::to_owned))
 }
 
 /// How many times an unpacked package has changed since launch; 0 for other packages.
@@ -212,10 +222,7 @@ fn watch_unpacked() {
             let now = fingerprint(&path);
             if seen.insert(path.clone(), now).is_some_and(|before| before != now) {
                 refresh();
-                let id = fs::read(path.join("widget.json")).ok()
-                    .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-                    .and_then(|raw| raw["id"].as_str().map(str::to_owned));
-                if let Some(id) = id {
+                if let Some(id) = declared_id(&path) {
                     bump(&id);
                 }
             }
@@ -235,21 +242,34 @@ pub fn all() -> Vec<(PackageInfo, PathBuf)> {
     if let Some(list) = &*cache {
         return list.clone();
     }
-    let (bundled, installed) = match ROOTS.get() {
-        Some((b, i)) => (b.clone(), Some(i.clone())),
+    let Some((bundled, installed)) = roots() else { return Vec::new() };
+    let unpacked = UNPACKED.lock().unwrap().clone();
+    let list = listing(&bundled, &unpacked, installed.as_deref());
+    *cache = Some(list.clone());
+    list
+}
+
+/// Where bundled and installed packages live.
+fn roots() -> Option<(PathBuf, Option<PathBuf>)> {
+    match ROOTS.get() {
+        Some((b, i)) => Some((b.clone(), Some(i.clone()))),
         // Tests and other code running without the app read the project's packages.
         #[cfg(debug_assertions)]
-        None => (Path::new(env!("CARGO_MANIFEST_DIR")).join("../widgets/packages"), None),
+        None => Some((Path::new(env!("CARGO_MANIFEST_DIR")).join("../widgets/packages"), None)),
         #[cfg(not(debug_assertions))]
-        None => return Vec::new(),
-    };
-    let mut list: Vec<_> = read_root(&bundled, Origin::Bundled)
+        None => None,
+    }
+}
+
+/// The packages in these places, in the order that decides which one an ID means.
+fn listing(bundled: &Path, unpacked: &[PathBuf], installed: Option<&Path>) -> Vec<(PackageInfo, PathBuf)> {
+    let mut list: Vec<_> = read_root(bundled, Origin::Bundled)
         .into_iter()
         .map(|p| { let dir = bundled.join(&p.manifest.id); (p, dir) })
         .collect();
     // An unpacked folder takes the place of an installed package with the same ID,
     // so an author can work on a new version of a widget that's already in use.
-    for dir in UNPACKED.lock().unwrap().iter() {
+    for dir in unpacked {
         if let Ok(package) = unpacked_info(dir) {
             if !list.iter().any(|(p, _)| p.manifest.id == package.manifest.id) {
                 list.push((package, dir.clone()));
@@ -257,8 +277,8 @@ pub fn all() -> Vec<(PackageInfo, PathBuf)> {
         }
     }
     if let Some(installed) = installed {
-        let disabled = read_disabled(&installed);
-        for mut package in read_root(&installed, Origin::Installed) {
+        let disabled = read_disabled(installed);
+        for mut package in read_root(installed, Origin::Installed) {
             if !list.iter().any(|(p, _)| p.manifest.id == package.manifest.id) {
                 let dir = installed.join(&package.manifest.id);
                 package.disabled = disabled_reason(&disabled, &package.manifest);
@@ -266,7 +286,6 @@ pub fn all() -> Vec<(PackageInfo, PathBuf)> {
             }
         }
     }
-    *cache = Some(list.clone());
     list
 }
 
@@ -451,18 +470,108 @@ pub fn reload_unpacked_package(window: tauri::WebviewWindow, id: String) -> Resu
 /// The folder an unpacked package with this ID was loaded from. A folder whose
 /// widget.json no longer validates still matches by the ID it declares.
 fn unpacked_dir(id: &str) -> Option<PathBuf> {
-    UNPACKED.lock().unwrap().iter().find(|dir| {
-        fs::read(dir.join("widget.json")).ok()
-            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            .is_some_and(|raw| raw["id"].as_str() == Some(id))
-    }).cloned()
+    UNPACKED.lock().unwrap().iter().find(|dir| declared_id(dir).as_deref() == Some(id)).cloned()
+}
+
+/// A folder Studio loads from, and why it isn't running, if it isn't.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UnpackedFolder {
+    pub path: String,
+    /// The ID its widget.json declares, if it can be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Why Dashledge refused the folder. An installed copy with the same ID runs instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// An installed copy has the same ID, so it runs if this folder is removed.
+    pub installed: bool,
+}
+
+/// Describe each saved folder: what it is and, when it's refused, why.
+fn describe_unpacked(paths: &[PathBuf], bundled: &[String], installed: &[String]) -> Vec<UnpackedFolder> {
+    paths.iter().map(|dir| {
+        let path = dir.to_string_lossy().into_owned();
+        let (id, title, error) = match unpacked_info(dir) {
+            Ok(p) if bundled.contains(&p.manifest.id) => (Some(p.manifest.id), Some(p.manifest.title), Some("A built-in widget already uses this ID.".to_string())),
+            Ok(p) => (Some(p.manifest.id), Some(p.manifest.title), None),
+            Err(error) => (declared_id(dir), None, Some(error)),
+        };
+        let installed = id.as_ref().is_some_and(|id| installed.contains(id));
+        UnpackedFolder { path, id, title, error, installed }
+    }).collect()
+}
+
+/// The folders Studio loads packages from, with the reason any of them is refused, so a
+/// folder that fails its checks says so instead of the installed copy showing silently.
+#[tauri::command]
+pub fn list_unpacked_packages(window: tauri::WebviewWindow) -> Result<Vec<UnpackedFolder>, String> {
+    settings_only(&window)?;
+    let bundled: Vec<String> = all().into_iter().filter(|(p, _)| p.origin == "bundled").map(|(p, _)| p.manifest.id).collect();
+    let installed: Vec<String> = ROOTS.get().map(|(_, root)| read_root(root, Origin::Installed)).unwrap_or_default()
+        .into_iter().map(|p| p.manifest.id).collect();
+    let paths = UNPACKED.lock().unwrap().clone();
+    Ok(describe_unpacked(&paths, &bundled, &installed))
+}
+
+/// The saved folders without `dir`. Only a folder already on the list can be removed.
+fn without_unpacked(paths: &[PathBuf], dir: &Path) -> Result<Vec<PathBuf>, String> {
+    if !paths.iter().any(|path| path == dir) {
+        return Err("That folder isn’t loaded in Studio.".into());
+    }
+    Ok(paths.iter().filter(|path| path.as_path() != dir).cloned().collect())
+}
+
+/// What Studio needs after removing a folder: the ID it declared, and the package that
+/// now answers to that ID, such as the installed copy, if there is one.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnpackedRemoval {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active: Option<PackageInfo>,
+}
+
+/// Stop loading a package from a folder Studio loaded. The folder on disk stays as it
+/// is. The watcher stops on its next pass, and an installed copy with the same ID, if
+/// any, runs again. Takes the folder's path from `list_unpacked_packages`, so a folder
+/// whose widget.json no longer reads, or that's gone, can still be removed.
+#[tauri::command]
+pub fn remove_unpacked_package(window: tauri::WebviewWindow, path: String) -> Result<UnpackedRemoval, String> {
+    settings_only(&window)?;
+    let file = UNPACKED_FILE.get().ok_or("Packages aren’t ready yet.")?;
+    let (bundled, installed) = roots().ok_or("Packages aren’t ready yet.")?;
+    let removal = unlink_unpacked(file, &mut UNPACKED.lock().unwrap(), &PathBuf::from(path), &bundled, installed.as_deref())?;
+    refresh();
+    if let Some(id) = &removal.id {
+        bump(id);
+    }
+    Ok(removal)
+}
+
+/// `remove_unpacked_package` without the app: drop `dir` from the saved folders and
+/// `file`, then find the installed package that now answers to its ID. A bundled widget
+/// never does, since a folder using a built-in ID was never loaded.
+fn unlink_unpacked(file: &Path, saved: &mut Vec<PathBuf>, dir: &Path, bundled: &Path, installed: Option<&Path>) -> Result<UnpackedRemoval, String> {
+    let paths = without_unpacked(saved, dir)?;
+    let id = declared_id(dir);
+    write_unpacked(file, &paths)?;
+    *saved = paths;
+    let active = id.as_deref().and_then(|id| {
+        listing(bundled, saved, installed).into_iter().map(|(p, _)| p).find(|p| p.manifest.id == id && p.origin != "bundled")
+    });
+    Ok(UnpackedRemoval { id, active })
 }
 
 #[tauri::command]
 pub fn remove_widget_package(window: tauri::WebviewWindow, app: tauri::AppHandle, id: String) -> Result<(), String> {
     settings_only(&window)?;
-    // An unpacked package is only unlinked; its folder stays as it is.
-    if let Some(dir) = unpacked_dir(&id) {
+    // An unpacked package is only unlinked; its folder stays as it is. A refused folder
+    // with this ID isn't what runs, so removing the installed copy removes that.
+    if let Some(dir) = unpacked_dir(&id).filter(|_| lookup_any(&id).is_some_and(|(p, _)| p.origin == "unpacked")) {
         let mut paths = UNPACKED.lock().unwrap().clone();
         paths.retain(|path| path != &dir);
         save_unpacked(&paths)?;
@@ -680,6 +789,81 @@ mod tests {
         assert!(unpacked_info(root).unwrap_err().contains("collector"));
         fs::remove_file(root.join("widget.json")).unwrap();
         assert!(unpacked_info(root).unwrap_err().contains("widget.json"));
+    }
+
+    fn package_folder(dir: &Path, title: &str) {
+        fs::create_dir_all(dir.join("view")).unwrap();
+        fs::write(dir.join("widget.json"), manifest(serde_json::json!({"title": title}))).unwrap();
+        fs::write(dir.join("icon.png"), PNG).unwrap();
+        fs::write(dir.join("view/index.html"), "<!doctype html>").unwrap();
+    }
+
+    fn origin_of(list: &[(PackageInfo, PathBuf)], id: &str) -> Option<(&'static str, String)> {
+        list.iter().find(|(p, _)| p.manifest.id == id).map(|(p, _)| (p.origin, p.manifest.title.clone()))
+    }
+
+    #[test]
+    fn removing_an_unpacked_folder_lets_the_installed_copy_run_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (bundled, installed, folder) = (tmp.path().join("bundled"), tmp.path().join("installed"), tmp.path().join("work"));
+        fs::create_dir_all(&bundled).unwrap();
+        package_folder(&installed.join("plugin.status"), "Installed");
+        package_folder(&folder, "Working copy");
+        let saved = vec![folder.clone()];
+        // While the folder is loaded it takes the installed copy's place.
+        assert_eq!(origin_of(&listing(&bundled, &saved, Some(&installed)), "plugin.status"), Some(("unpacked", "Working copy".into())));
+
+        let file = tmp.path().join("packages-unpacked.json");
+        write_unpacked(&file, &saved).unwrap();
+        let mut rest = saved.clone();
+        let removal = unlink_unpacked(&file, &mut rest, &folder, &bundled, Some(&installed)).unwrap();
+        assert_eq!(removal.id.as_deref(), Some("plugin.status"));
+        let active = removal.active.unwrap();
+        assert_eq!((active.origin, active.manifest.title.as_str()), ("installed", "Installed"));
+        // The saved list no longer has the folder, so the watcher drops it on its next pass.
+        assert!(rest.is_empty());
+        assert_eq!(serde_json::from_slice::<Vec<PathBuf>>(&fs::read(&file).unwrap()).unwrap(), Vec::<PathBuf>::new());
+        assert_eq!(origin_of(&listing(&bundled, &rest, Some(&installed)), "plugin.status"), Some(("installed", "Installed".into())));
+        // The folder on disk is left alone.
+        assert!(folder.join("widget.json").is_file());
+    }
+
+    #[test]
+    fn removing_the_only_copy_leaves_no_package_with_that_id() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (bundled, installed, folder) = (tmp.path().join("bundled"), tmp.path().join("installed"), tmp.path().join("work"));
+        fs::create_dir_all(&bundled).unwrap();
+        package_folder(&folder, "Working copy");
+        let saved = vec![folder.clone()];
+        assert!(origin_of(&listing(&bundled, &saved, Some(&installed)), "plugin.status").is_some());
+        let (file, mut rest) = (tmp.path().join("packages-unpacked.json"), saved.clone());
+        let removal = unlink_unpacked(&file, &mut rest, &folder, &bundled, Some(&installed)).unwrap();
+        assert_eq!((removal.id.as_deref(), removal.active.is_none()), (Some("plugin.status"), true));
+        assert!(origin_of(&listing(&bundled, &rest, Some(&installed)), "plugin.status").is_none());
+        // A folder that's no longer on the list can't be removed twice.
+        assert!(unlink_unpacked(&file, &mut rest, &folder, &bundled, Some(&installed)).is_err());
+    }
+
+    #[test]
+    fn a_refused_or_missing_folder_says_why_and_can_still_be_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (good, refused, gone) = (tmp.path().join("good"), tmp.path().join("refused"), tmp.path().join("gone"));
+        package_folder(&good, "Good");
+        package_folder(&refused, "Refused");
+        fs::write(refused.join("widget.json"), manifest(serde_json::json!({"collector": {"entry": "c.mjs", "outputs": ["a.json"]}}))).unwrap();
+        let saved = vec![good.clone(), refused.clone(), gone.clone()];
+        let folders = describe_unpacked(&saved, &[], &["plugin.status".into()]);
+        assert_eq!(folders[0], UnpackedFolder { path: good.to_string_lossy().into(), id: Some("plugin.status".into()), title: Some("Good".into()), error: None, installed: true });
+        assert_eq!(folders[1].id.as_deref(), Some("plugin.status"));
+        assert!(folders[1].error.as_deref().unwrap().contains("collector"));
+        assert_eq!((folders[2].id.as_deref(), folders[2].error.is_some(), folders[2].installed), (None, true, false));
+        // A folder that uses a built-in widget's ID is refused too.
+        assert_eq!(describe_unpacked(&saved[..1], &["plugin.status".into()], &[])[0].error.as_deref(), Some("A built-in widget already uses this ID."));
+
+        assert_eq!(without_unpacked(&saved, &refused).unwrap(), vec![good.clone(), gone.clone()]);
+        assert_eq!(without_unpacked(&saved, &gone).unwrap(), vec![good.clone(), refused.clone()]);
+        // Only a folder on the list can be removed.
+        assert!(without_unpacked(&saved, &tmp.path().join("elsewhere")).is_err());
     }
 
     #[test]

@@ -313,7 +313,7 @@ pub fn run() {
             marketplace::marketplace_check, marketplace::marketplace_auto_update, marketplace::marketplace_set_auto_update,
             marketplace::marketplace_installed, marketplace::marketplace_prepare_submission,
             marketplace::open_registry_page,
-            package_store::choose_unpacked_package, package_store::reload_unpacked_package,
+            package_store::choose_unpacked_package, package_store::reload_unpacked_package, package_store::list_unpacked_packages, package_store::remove_unpacked_package,
             package_connector::package_logs,
             package_connector::package_open, package_connector::package_read, package_connector::package_ping,
             package_connector::package_close, package_connector::package_action, package_connector::package_command, package_media::package_image, package_playback::package_media_open, package_playback::package_media_close,

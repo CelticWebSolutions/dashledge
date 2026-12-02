@@ -136,6 +136,13 @@ export function recordPackage(config,info){
   if(old&&old.apiVersion!==2)for(const {page,index} of placements(config,entry.id))page.slots[index].source='';
   return !old;
 }
+// After Studio stops loading an unpacked folder. The package that now answers to its ID,
+// such as the installed copy, takes over its entry and placements. With none, the entry
+// goes and the sections keep the widget, so loading the folder again brings them back.
+export function unlinkUnpacked(config,id,active){
+  if(active){recordPackage(config,active);return}
+  config.plugins=config.plugins.filter(p=>p.id!==id||p.apiVersion!==2);
+}
 export function removeWidget(config,kind){
   for(const {page,index} of placements(config,kind))page.slots[index]={...slot(),id:page.slots[index].id};
   if(Object.hasOwn(titles,kind))config.removedWidgets=[...new Set([...(config.removedWidgets||[]),kind])];
