@@ -126,6 +126,15 @@ pub(crate) fn locate(tracks: &[(f64, f64)], position: f64) -> Option<(usize, f64
     Some((i, (position - start).clamp(0.0, duration.max(0.0))))
 }
 
+/// The most one answer carries: enough for the index of a very long book.
+const MAX_ANSWER: u64 = 64 * 1024 * 1024;
+
+/// Whether a Range header names its end (`bytes=a-b`), not "from here on" or a suffix.
+pub(crate) fn closed_range(header: Option<&str>) -> bool {
+    header.and_then(|h| h.trim().strip_prefix("bytes=")).and_then(|r| r.split_once('-'))
+        .is_some_and(|(a, b)| !a.trim().is_empty() && !b.trim().is_empty() && !b.contains(','))
+}
+
 /// The block holding byte `at`, and the bytes of it an answer for `start..=end` carries.
 pub(crate) fn plan(start: u64, end: u64) -> (u64, u64, u64) {
     let block = start / BLOCK;
@@ -570,15 +579,31 @@ pub async fn serve(path: &str, range_header: Option<String>) -> (u16, Vec<(&'sta
         None if range_header.is_some() => return (416, vec![("Content-Range", format!("bytes */{size}"))], vec![]),
         None => (0, size.saturating_sub(1)),
     };
-    let (index, start, end) = plan(start, end);
-    let (bytes, size, mime) = match block(&src, index).await {
-        Ok(b) => b,
-        Err(e) => return failed(&src, token, &e),
-    };
-    let offset = (start - index * BLOCK) as usize;
-    let last = ((end - index * BLOCK) as usize).min(bytes.len().saturating_sub(1));
-    if offset >= bytes.len() { return (416, vec![("Content-Range", format!("bytes */{size}"))], vec![]); }
-    let body = bytes[offset..=last].to_vec();
+    // An open range ("from here on") gets the rest of one block: the player asks again as it
+    // plays. A range with an end is answered whole, block by block: AVFoundation asks for an
+    // MP4's index (several MiB in a long book) in one request, and gives the file up as
+    // unplayable when the answer is shorter than what it asked for.
+    let whole = closed_range(range_header.as_deref());
+    let (index, start, block_end) = plan(start, end);
+    let end = if whole { end.min(start + MAX_ANSWER - 1) } else { block_end };
+    let mut body = Vec::with_capacity((end - start + 1) as usize);
+    let (mut at, mut mime, mut index) = (start, String::new(), index);
+    while at <= end {
+        let (bytes, _, kind) = match block(&src, index).await {
+            Ok(b) => b,
+            Err(e) => return failed(&src, token, &e),
+        };
+        let offset = (at - index * BLOCK) as usize;
+        let last = ((end.min((index + 1) * BLOCK - 1) - index * BLOCK) as usize).min(bytes.len().saturating_sub(1));
+        if offset >= bytes.len() { break; }
+        body.extend_from_slice(&bytes[offset..=last]);
+        at = index * BLOCK + last as u64 + 1;
+        if mime.is_empty() { mime = kind; }
+        if bytes.len() < BLOCK as usize { break; }
+        index += 1;
+    }
+    if body.is_empty() { return (416, vec![("Content-Range", format!("bytes */{size}"))], vec![]); }
+    let index = (start + body.len() as u64 - 1) / BLOCK;
     let end = start + body.len() as u64 - 1;
     // Read ahead: the next block of this track, while the player plays this one.
     if (index + 1) * BLOCK < size && cached(&(token.to_string(), index + 1)).is_none() {
@@ -706,6 +731,14 @@ mod tests {
         std::thread::sleep(Duration::from_millis(300)); // let the read-ahead land
         let largest = sent.lock().unwrap().iter().map(|(a, b)| b - a + 1).max().unwrap();
         assert!(largest <= BLOCK + 2 * package_connector::RANGE_MARGIN, "no request reads more than a block and its margins ({largest})");
+        // A range with an end is answered whole, across blocks: an MP4's index is asked for at once.
+        let (status, headers, body) = serve("bytes=1000000-3500000");
+        assert_eq!((status, body.len()), (206, 2_500_001));
+        assert_eq!(body, file[1_000_000..=3_500_000]);
+        assert!(headers.contains(&("Content-Range", "bytes 1000000-3500000/6000000".to_string())));
+        let largest = sent.lock().unwrap().iter().map(|(a, b)| b - a + 1).max().unwrap();
+        assert!(largest <= BLOCK + 2 * package_connector::RANGE_MARGIN, "still read from the server a block at a time ({largest})");
+        std::thread::sleep(Duration::from_millis(300));
         let before = sent.lock().unwrap().len();
         let (_, _, next) = serve("bytes=5242880-5242889");
         assert_eq!(next, file[5_242_880..5_242_890]);
