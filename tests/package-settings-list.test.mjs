@@ -27,7 +27,7 @@ globalThis.document = {createElement: tag => new FakeElement(tag), activeElement
 globalThis.window = new EventTarget();
 globalThis.localStorage = {store: {}, getItem(k) { return this.store[k] ?? null; }, setItem(k, v) { this.store[k] = String(v); }};
 globalThis.CustomEvent ??= class extends Event { constructor(type, init) { super(type); this.detail = init?.detail; } };
-const {settingsForm, optionMatches, chosenFirst, moveChoice, SEARCH_AFTER} = await import('../ui/package-settings.js');
+const {settingsForm, optionMatches, chosenFirst, moveChoice, groupedRows, SEARCH_AFTER} = await import('../ui/package-settings.js');
 
 const find = (node, cls) => [
   ...(node.className.split(' ').includes(cls) ? [node] : []),
@@ -103,4 +103,40 @@ test('an unordered list keeps its offered order and has no arrows', () => {
   const form = settingsForm({schema: [{id: 'svc', label: 'Services', type: 'multi', options: services, default: ['github']}], draft});
   assert.deepEqual(rows(form).slice(0, 2).map(labelOf), ['GitHub', 'Cloudflare']);
   assert.equal(find(form, 'package-settings-move').length, 0);
+});
+
+test('options with groups are listed under a heading per group, chosen first when ordered', () => {
+  const options = [
+    {value: 'light.lamp', label: 'Lamp', group: 'Living room'},
+    {value: 'lock.front', label: 'Front door'},
+    {value: 'light.bed', label: 'Bed light', group: 'Bedroom'},
+    {value: 'light.tv', label: 'TV backlight', group: 'Living room'},
+  ];
+  const shape = rows => rows.map(row => row.heading ? '# ' + row.heading : row.option.value);
+  assert.deepEqual(shape(groupedRows(options)),
+    ['# Living room', 'light.lamp', 'light.tv', '# Bedroom', 'light.bed', '# Other', 'lock.front']);
+  assert.deepEqual(shape(groupedRows(chosenFirst(options, ['light.bed', 'lock.front']), ['light.bed', 'lock.front'], true)),
+    ['# Chosen', 'light.bed', 'lock.front', '# Living room', 'light.lamp', 'light.tv']);
+  // Without groups the list is unchanged, with no headings.
+  assert.deepEqual(shape(groupedRows(services.slice(0, 2))), ['github', 'cloudflare']);
+  // Search looks at the group too.
+  assert.ok(optionMatches(options[0], 'living lamp'));
+  assert.ok(!optionMatches(options[1], 'living'));
+});
+
+test('the editor draws group headings and searches a long grouped list', () => {
+  const rooms = ['Kitchen', 'Bedroom', 'Office'];
+  const offered = Array.from({length: 30}, (_, i) => ({value: 'light.l' + i, label: 'Light ' + i, group: rooms[i % 3]}));
+  localStorage.setItem('edge.packageChoices', JSON.stringify({'plugin.x|c1': {entities: {at: 1, options: offered}}}));
+  const schema = [{id: 'entities', label: 'Entities', type: 'multi', dynamic: true, ordered: true, default: []}];
+  const draft = {entities: ['light.l4']};
+  const form = settingsForm({schema, draft, choices: {kind: 'plugin.x', source: 'c1'}});
+  const headings = find(form, 'package-settings-heading').map(h => h.textContent);
+  assert.deepEqual(headings, ['Chosen', 'Kitchen', 'Bedroom', 'Office']);
+  assert.equal(rows(form).length, 30);
+  const search = find(form, 'package-settings-search')[0];
+  search.value = 'office';
+  search.oninput();
+  assert.deepEqual(find(form, 'package-settings-heading').map(h => h.textContent), ['Office']);
+  assert.equal(rows(form).length, 10);
 });

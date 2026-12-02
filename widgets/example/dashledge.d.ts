@@ -24,6 +24,8 @@ declare namespace DashledgeView {
     label: string;
     /** A second line, such as a status (up to 120 characters). */
     detail?: string;
+    /** A heading the settings list files it under, such as a room (up to 48 characters). Options without one are listed under "Other". Dashledge 0.31.0 and later. */
+    group?: string;
   }
 
   interface Theme {
@@ -243,7 +245,7 @@ declare namespace DashledgeView {
       readonly values: Record<string, SettingValue>;
       /** Open this placement's settings editor (the same one as Pages & layouts). Resolves with the saved values, or null if cancelled. Call it from a tap: it opens only on screen, after a tap in your widget, one sheet at a time. */
       open(): Promise<Record<string, SettingValue> | null>;
-      /** Requires `settings.choices`. Offer the options you found for one of your `dynamic` settings (at most 64). Settings editors list the latest offer, even when no view is on screen. Offer again only when the list changes. */
+      /** Requires `settings.choices`. Offer the options you found for one of your `dynamic` settings (at most 512; a multi value still holds at most 64). Settings editors list the latest offer, even when no view is on screen. Offer again only when the list changes. */
       offer(setting: string, options: Choice[]): Promise<true>;
       /** Requires `settings.choices`. Called when someone taps Check now in this placement's settings: look again, then offer. Returns an unsubscribe function. */
       onRefresh(callback: () => void): () => void;

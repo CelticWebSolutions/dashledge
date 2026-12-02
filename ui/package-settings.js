@@ -21,7 +21,7 @@ export const SEARCH_AFTER = 8;
 // label, detail or value, ignoring case.
 export function optionMatches(option, query) {
   const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
-  const haystack = [option.label, option.detail, option.value].filter(Boolean).join(' ').toLowerCase();
+  const haystack = [option.label, option.detail, option.group, option.value].filter(Boolean).join(' ').toLowerCase();
   return words.every(word => haystack.includes(word));
 }
 
@@ -31,6 +31,27 @@ export function chosenFirst(options, chosen) {
   const at = new Map((Array.isArray(chosen) ? chosen : []).map((value, i) => [value, i]));
   const picked = options.filter(option => at.has(option.value)).sort((a, b) => at.get(a.value) - at.get(b.value));
   return [...picked, ...options.filter(option => !at.has(option.value))];
+}
+
+// The rows of a multi setting's list: when any option names a group (a room, say), the
+// options under a heading per group, in the order each group first appears, and those
+// without one under "Other" last. An ordered list keeps its chosen options first, under
+// "Chosen". Without groups, the options alone.
+export function groupedRows(options, chosen = [], ordered = false) {
+  if (!options.some(option => option.group)) return options.map(option => ({option}));
+  const rows = [], picked = ordered ? options.filter(option => chosen.includes(option.value)) : [];
+  if (picked.length) rows.push({heading: 'Chosen'}, ...picked.map(option => ({option})));
+  const groups = new Map();
+  for (const option of options) {
+    if (picked.includes(option)) continue;
+    const name = option.group || '';
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(option);
+  }
+  const names = [...groups.keys()].filter(Boolean);
+  if (groups.has('')) names.push('');
+  for (const name of names) rows.push({heading: name || 'Other'}, ...groups.get(name).map(option => ({option})));
+  return rows;
 }
 
 // Move one chosen value up (-1) or down (+1) in a multi setting's list.
@@ -194,7 +215,9 @@ export function settingsForm({schema = [], draft, touch = false, brand = '', ico
       if (!offered.length) list.append(el('p', 'sub', setting.dynamic ? 'Nothing found yet.' : 'No options.'));
       else if (!shown.length) list.append(el('p', 'sub', 'Nothing matches “' + query.trim() + '”.'));
       const chosen = all ? [] : draft[id];
-      for (const option of shown) {
+      for (const item of groupedRows(shown, chosen, setting.ordered)) {
+        if (item.heading) { list.append(el('p', 'package-settings-heading', item.heading)); continue; }
+        const option = item.option;
         const box = el('input'), row = el('label', 'package-settings-row');
         box.type = 'checkbox';
         box.checked = all || chosen.includes(option.value);
