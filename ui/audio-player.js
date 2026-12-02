@@ -11,6 +11,7 @@ audio.preservesPitch = true;
 
 let book = null; // {session, tracks, meta, index, rate, sleepAt, retried}
 let reportedAt = 0, playingSince = 0, listened = 0, pendingSeek = null;
+const FADE = 10000;
 
 // Until a track's metadata loads, its place is the seek still pending, not 0.
 const position = () => (book ? book.tracks[book.index].start + (pendingSeek ?? (audio.currentTime || 0)) : 0);
@@ -118,7 +119,7 @@ const commands = {
   seek: c => seek(c.value),
   skip: c => seek(position() + c.value),
   rate: c => { book.rate = cleanRate(c.value); audio.defaultPlaybackRate = audio.playbackRate = book.rate; report(true); },
-  sleep: c => { book.sleepAt = c.value ? Date.now() + c.value * 60000 : 0; report(true); },
+  sleep: c => { book.sleepAt = c.value ? Date.now() + c.value * 60000 : 0; if (!book.sleepAt) audio.volume = 1; report(true); },
   stop: () => stop(),
 };
 
@@ -140,7 +141,10 @@ audio.addEventListener('seeked', () => report(true));
 // Positions and the sleep timer follow playback itself: a hidden window's timers are slowed.
 audio.addEventListener('timeupdate', () => {
   if (!book) return;
-  if (book.sleepAt && Date.now() >= book.sleepAt) { book.sleepAt = 0; audio.pause(); }
+  // The sleep timer fades out over its last 10 seconds, then pauses at full volume again.
+  const left = book.sleepAt ? book.sleepAt - Date.now() : Infinity;
+  audio.volume = left < FADE ? Math.max(0, left / FADE) : 1;
+  if (book.sleepAt && left <= 0) { book.sleepAt = 0; audio.pause(); audio.volume = 1; }
   report();
 });
 audio.addEventListener('ended', () => {

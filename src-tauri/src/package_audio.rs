@@ -186,7 +186,7 @@ pub async fn package_audio_open(app: tauri::AppHandle, id: String, viewer: Strin
     // Check the first track it will play is audio before anything starts.
     let at = locate(&list.iter().map(|t| (t.start, t.duration)).collect::<Vec<_>>(), position).map_or(0, |(i, _)| i);
     let probe = package_connector::open_range(&kind, target.as_ref(), &auth, list[at].url.clone(), 0, 63, None, "audio/*", READ_TIMEOUT).await?;
-    let mime = crate::package_playback::media_kind(&probe.bytes).ok_or("That isn’t an audio file Dashledge plays (MP3, M4A/M4B, AAC, FLAC, Ogg or WAV).")?;
+    let mime = audio_kind(&probe.bytes)?;
     list[at].size = Some(probe.size);
     list[at].mime = Some(audio_mime(mime).into());
     let previous = {
@@ -207,6 +207,28 @@ pub async fn package_audio_open(app: tauri::AppHandle, id: String, viewer: Strin
     let tracks: Vec<Value> = list.iter().map(|t| json!({"url": format!("{SCHEME}://localhost/{}", t.token), "start": t.start, "duration": t.duration})).collect();
     emit_command(&app, json!({"op": "load", "session": session, "tracks": tracks, "position": position, "rate": rate, "meta": meta}))?;
     Ok(json!({"session": session, "duration": total}))
+}
+
+/// What a track's first bytes say it is, for the player. Matroska (`.mka`, `.mkv`) shares
+/// WebM's EBML header but not its codecs, and WebKit's WebM player fails on it, so its
+/// DocType is read and Matroska refused with a reason, before anything plays.
+fn audio_kind(head: &[u8]) -> Result<&'static str, String> {
+    let kind = crate::package_playback::media_kind(head)
+        .ok_or("That isn’t an audio file Dashledge plays (MP3, M4A/M4B, AAC, FLAC, Ogg or WAV).")?;
+    if kind == "video/webm" && ebml_doctype(head).as_deref() != Some("webm") {
+        return Err("This is a Matroska file (.mka or .mkv), which this Mac’s player can’t play. Convert it to M4B or MP3.".into());
+    }
+    Ok(kind)
+}
+
+/// An EBML header's DocType ("webm", "matroska"), if it's in these bytes.
+fn ebml_doctype(head: &[u8]) -> Option<String> {
+    let at = head.windows(2).position(|w| w == [0x42, 0x82])? + 2;
+    let size = *head.get(at)?;
+    if size & 0x80 == 0 { return None; } // only a one-byte size, as every muxer writes it
+    let len = (size & 0x7f) as usize;
+    let text = head.get(at + 1..at + 1 + len)?;
+    std::str::from_utf8(text).ok().map(str::to_string)
 }
 
 /// The type the player is told: audio/* even for an MP4 container.
@@ -388,7 +410,7 @@ async fn block(src: &Source, index: u64) -> Result<(Arc<Vec<u8>>, u64, String), 
         let ranged = package_connector::open_range(&src.kind, src.target.as_ref(), &src.auth, t.url.clone(), index * BLOCK, (index + 1) * BLOCK - 1,
             t.size, "audio/*", READ_TIMEOUT).await?;
         let mime = if index == 0 {
-            let kind = crate::package_playback::media_kind(&ranged.bytes).ok_or("That isn’t an audio file Dashledge plays.")?;
+            let kind = audio_kind(&ranged.bytes)?;
             Some(audio_mime(kind).to_string())
         } else { None };
         learned(&t.token, ranged.size, mime);
@@ -409,6 +431,7 @@ fn failed(src: &Source, token: &str, reason: &str) -> (u16, Vec<(&'static str, S
         s.failure = Some(reason.clone());
     }
     package_connector::log_line(&src.kind, "error", &format!("Audio: {reason}"));
+    #[cfg(not(test))]
     crate::log(&format!("audio: {} couldn’t read a block: {reason}", src.kind));
     (502, vec![], vec![])
 }
@@ -585,10 +608,24 @@ mod tests {
         assert_eq!((status, body.len()), (502, 0), "nothing of a web page plays, even from its middle");
         assert!(sent.lock().unwrap().iter().any(|(a, _)| *a == 0), "the track's start was checked first");
         let failure = SESSION.lock().unwrap().as_ref().and_then(|s| s.failure.clone());
-        assert_eq!(failure.as_deref(), Some("That isn’t an audio file Dashledge plays."), "the reason is kept for the player's error");
+        assert!(failure.is_some_and(|f| f.starts_with("That isn’t an audio file Dashledge plays")), "the reason is kept for the player's error");
         assert!(package_connector::logs_for("plugin.x").iter().any(|l| l.level == "error" && l.text.contains("isn’t an audio file")),
             "and shown on the widget's page");
         *SESSION.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn matroska_is_refused_with_a_reason_and_webm_plays() {
+        let header = |doc: &str| {
+            let mut h = vec![0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, 0x42, 0xf7, 0x81, 0x01, 0x42, 0x82, 0x80 | doc.len() as u8];
+            h.extend_from_slice(doc.as_bytes());
+            h.resize(64, 0);
+            h
+        };
+        assert_eq!(audio_kind(&header("webm")), Ok("video/webm"));
+        assert!(audio_kind(&header("matroska")).unwrap_err().contains("Matroska"));
+        assert!(audio_kind(&[0x1a, 0x45, 0xdf, 0xa3, 0x80]).is_err(), "no DocType to read: not played as WebM");
+        assert_eq!(audio_kind(b"ID3\x03\0\0\0\0\0\0"), Ok("audio/mpeg"));
     }
 
     #[test]
