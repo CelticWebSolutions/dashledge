@@ -107,6 +107,9 @@ Every view runs isolated. It can't reach the network, other widgets, Dashledge's
   | `address`, `username` | `{"label", "placeholder", "hint"}`, the hint a line under the field | 40, 120, 240 |
   | `credential` | The same, plus `"optional": true` when the server works without one. Otherwise a new connection needs it. | 40, 120, 240 |
   | `name` | The same texts, or `false` to leave the connection's name out. Left blank, the name comes from `displayName.serverField` or the host. | 40, 120, 240 |
+  | `commands` | 1–4 `{"label", "text", "note"}` blocks the user copies, such as a `docker run` line or a compose file, each with a **Copy** button. `text` keeps line breaks and tabs, and `{thisMac}` in it becomes this Mac's private IPv4 addresses as /32s. Dashledge 0.30.0 and later. | label 60, text 4,000, note 240 |
+
+  Dashledge never runs a command, and the form names the widget's tier above the blocks. `{thisMac}` is the only placeholder: any other `{name}` is refused, while `$$`, `${VAR}` and `{{…}}` are kept. Labels must differ, and invisible or direction-changing characters (zero-width spaces, bidi overrides and other format characters) are refused, so the user pastes what they read.
 
   A type's `setup` replaces the widget's one text at a time. `username` is refused for an auth that sends none, and `credential` for `"none"`. The older `addressLabel`, `addressPlaceholder`, `credentialLabel` and `usernameLabel` still work, but not beside the same text in `setup`. `dashledge-package check` prints the form each type gets as `connectionForms`.
 

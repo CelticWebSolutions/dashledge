@@ -288,6 +288,14 @@ For sign-in forms, Dashledge signs in when it first needs to and keeps the sessi
 - `link` opens one https page in the browser, such as the product's guide to API keys. The form shows its label and host.
 - `address`, `username` and `credential` each take a `label`, a `placeholder` and a `hint`, a line under the field. A credential is required for a new connection unless you add `"optional": true`.
 - `name` takes the same texts, or `false` to leave the connection's name out of the form. The name is optional either way: left blank, Dashledge shows the server's own name (`displayName.serverField`) or the address's host.
+- `commands` shows up to 4 blocks the user copies to set the server side up, such as a `docker run` line or a compose file. Each block is `{"label", "text", "note"}`: a label of up to 60 characters, the full text of up to 4,000 characters, which keeps its line breaks and tabs, and an optional one-line note under it. The form shows the text in a box that scrolls sideways, with a **Copy** button, and names your widget's tier (Dashledge, Marketplace, Unverified or Unpacked) above the blocks. Dashledge never runs a command. `{thisMac}` in `text` becomes this Mac's private IPv4 addresses (10/8, 172.16/12, 192.168/16 and Tailscale's 100.64/10) as comma-separated /32s, such as `192.168.1.96/32,192.168.1.115/32`, so a socket proxy or firewall can let only this Mac in. When Dashledge finds none, the block shows `THIS-MAC-ADDRESS/32` and says so. Any other `{name}` in `text` is refused, so a typo fails at check time; `$$`, `${VAR}` and `{{.Names}}` are kept as written. A type's `commands` replace the widget's. Labels must differ, and no field may hold a control character other than a line break or tab in `text`, or an invisible or direction-changing character such as a zero-width space or a bidi override, so what the user reads is what they paste. `commands` needs Dashledge 0.30.0.
+
+```json
+"commands": [
+  {"label": "Docker Desktop", "text": "docker run -d --name socket-proxy -e ALLOWED_IPS={thisMac} -p 2375:2375 proxy-image", "note": "Run it once on each Docker host."},
+  {"label": "Compose file", "text": "services:\n  socket-proxy:\n    image: proxy-image\n    environment:\n      - ALLOWED_IPS={thisMac}\n"}
+]
+```
 
 Everything is plain text. `setup` needs Dashledge 0.10.0, so set `minAppVersion` to at least `0.10.0`. The older `addressLabel`, `addressPlaceholder`, `credentialLabel` and `usernameLabel` still work, but not beside the same text in `setup`. Run `dashledge-package check` on your ZIP to see the form each connection type gets in `connectionForms`.
 
