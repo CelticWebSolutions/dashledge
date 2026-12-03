@@ -73,3 +73,64 @@ test('a package view scrolls with the finger by touch, even when its CSS asks fo
   assert.equal(list.scrollTop,300,'the list moved exactly as far as the finger');
   assert.ok(calls.length>=10&&calls.every(o=>o.behavior==='instant'&&o.left===undefined));
 });
+
+test('a slider in a scrolling list waits for the finger: sideways sets it, up or down scrolls, and it never turns the page',async()=>{
+  const script=await readFile(new URL('../ui/package-sdk.js',import.meta.url),'utf8');
+  class Event{constructor(type,options){this.type=type;Object.assign(this,options)}}
+  const listeners=new Map(),sent=[];
+  const host={postMessage(m){sent.push(m)}};
+  const list={tagName:'DIV',scrollTop:0,scrollHeight:4000,clientHeight:600,scrollWidth:800,clientWidth:800,
+    parentElement:null,closest:()=>null,dispatchEvent(){},
+    scrollBy(o){this.scrollTop+=o.top??0}};
+  const events=[];
+  const range={tagName:'INPUT',type:'range',min:'0',max:'100',step:'1',value:'50',disabled:false,isConnected:true,
+    parentElement:list,classList:{add(){},remove(){}},
+    matches:s=>s.includes('type=range'),closest(s){return s.includes('input')?this:null},
+    getBoundingClientRect:()=>({left:100,width:400,top:0,height:40}),
+    dispatchEvent(e){events.push([e.type,Number(this.value)])}};
+  const window={parent:host,addEventListener:(name,cb)=>listeners.set(name,cb),dispatchEvent(){}};
+  const document={documentElement:{dataset:{},style:{setProperty(){}}},addEventListener(){},querySelector:()=>null,elementFromPoint:()=>range};
+  vm.runInNewContext(script,{window,document,Event,PointerEvent:Event,MouseEvent:Event,setTimeout,
+    getComputedStyle:node=>node===list?{overflowY:'auto',overflowX:'hidden'}:{overflowY:'visible',overflowX:'visible'}});
+  const touch=(kind,x,y)=>listeners.get('message')({source:host,data:{dashledge:1,type:'touch',kind,x,y}});
+  const gestures=()=>sent.filter(m=>m?.type==='gesture');
+
+  // Up and down over the slider scrolls the list and leaves the value alone.
+  touch('down',300,500);
+  assert.deepEqual(events,[],'nothing happens until the finger shows a direction');
+  for(let y=480;y>=300;y-=20)touch('move',300,y);touch('up',300,300);
+  assert.deepEqual(events.filter(e=>e[0]==='input'||e[0]==='change'),[]);assert.ok(list.scrollTop>150);
+
+  // A sideways drag sets the value as it goes, commits once, and keeps the page.
+  sent.length=0;
+  touch('down',300,500);for(let x=320;x<=400;x+=20)touch('move',x,502);touch('up',400,502);
+  assert.equal(range.value,75);
+  assert.deepEqual(events.filter(e=>e[0]==='change'),[['change',75]]);
+  assert.ok(gestures().length&&gestures().every(m=>m.page===false),'a slider drag never turns the page');
+
+  // A tap sets it where it lands and commits.
+  events.length=0;
+  touch('down',200,500);touch('up',200,500);
+  assert.deepEqual(events,[['input',25],['change',25]]);
+});
+
+test('a slider outside a scrolling list follows the finger from the first touch',async()=>{
+  const script=await readFile(new URL('../ui/package-sdk.js',import.meta.url),'utf8');
+  class Event{constructor(type,options){this.type=type;Object.assign(this,options)}}
+  const listeners=new Map(),events=[];
+  const host={postMessage(){}};
+  const range={tagName:'INPUT',type:'range',min:'0',max:'100',step:'1',value:'50',disabled:false,isConnected:true,
+    parentElement:null,classList:{add(){},remove(){}},
+    matches:s=>s.includes('type=range'),closest(s){return s.includes('input')?this:null},
+    getBoundingClientRect:()=>({left:100,width:400,top:0,height:40}),
+    dispatchEvent(e){events.push([e.type,Number(this.value)])}};
+  const window={parent:host,addEventListener:(name,cb)=>listeners.set(name,cb),dispatchEvent(){}};
+  const document={documentElement:{dataset:{},style:{setProperty(){}}},addEventListener(){},querySelector:()=>null,elementFromPoint:()=>range};
+  vm.runInNewContext(script,{window,document,Event,PointerEvent:Event,MouseEvent:Event,setTimeout,
+    getComputedStyle:()=>({overflowY:'visible',overflowX:'visible'})});
+  const touch=(kind,x,y)=>listeners.get('message')({source:host,data:{dashledge:1,type:'touch',kind,x,y}});
+  touch('down',500,20);
+  assert.deepEqual(events,[['input',100]]);
+  touch('move',300,60);touch('up',300,60);
+  assert.deepEqual(events.slice(1),[['input',50],['input',50],['change',50]]);
+});
