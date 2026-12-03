@@ -71,6 +71,8 @@
   api.settings = {
     get values() { return {...(state.settings || {})}; },
     open: () => api.command('settings.open'),
+    // Change some of this placement's settings, after a tap in the view: {id: value}.
+    set: values => api.command('settings.set', {values}),
     // settings.choices: the options this view found for one of its dynamic settings,
     // as [{value, label, detail?}]. Settings editors list the latest offer.
     offer: (setting, options) => api.command('settings.offer', {setting, options}),

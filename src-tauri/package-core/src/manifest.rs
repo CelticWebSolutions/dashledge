@@ -169,6 +169,9 @@ pub enum SettingKind {
     /// The user's own name for each option of the `choice` or `multi` setting named
     /// by `for`. The value maps option values to names.
     Names,
+    /// Named, ordered groups of the options a view offers (always `dynamic`). The value
+    /// is a list of `{"name", "items"}`, each `items` a list of offered values in order.
+    Groups,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -209,6 +212,9 @@ pub struct Setting {
 /// The most values a multi or names setting holds. A view may offer more options than
 /// this for one dynamic setting (512, `MAX_OFFERED` in ui/package-choices.js) to pick from.
 pub const MAX_CHOICES: usize = 64;
+
+/// The most groups a groups setting holds; each holds at most `MAX_CHOICES` items.
+pub const MAX_GROUPS: usize = 16;
 
 /// The most hosts a connector may declare. Each is a grant the user approves, so a
 /// plugin that watches many public services, such as status pages, can list them all.
@@ -1479,15 +1485,15 @@ fn normalize_setting(setting: &mut Setting) -> Result<(), String> {
     if setting.kind != SettingKind::Number && numeric {
         return fail(format!("Setting “{id}”: min, max and step apply to number settings."));
     }
-    if !matches!(setting.kind, SettingKind::Text | SettingKind::Names) && setting.max_length.is_some() {
-        return fail(format!("Setting “{id}”: maxLength applies to text and names settings."));
+    if !matches!(setting.kind, SettingKind::Text | SettingKind::Names | SettingKind::Groups) && setting.max_length.is_some() {
+        return fail(format!("Setting “{id}”: maxLength applies to text, names and groups settings."));
     }
     let listed = matches!(setting.kind, SettingKind::Choice | SettingKind::Multi);
     if !listed && !setting.options.is_empty() {
         return fail(format!("Setting “{id}”: options apply to choice and multi settings."));
     }
-    if !listed && setting.dynamic {
-        return fail(format!("Setting “{id}”: only choice and multi settings can be dynamic."));
+    if (setting.kind == SettingKind::Groups) != (setting.dynamic && !listed) {
+        return fail(format!("Setting “{id}”: only choice, multi and groups settings can be dynamic, and groups settings always are."));
     }
     if setting.dynamic && !setting.options.is_empty() {
         return fail(format!("Setting “{id}”: a dynamic setting gets its options from the view, not from options."));
@@ -1577,8 +1583,38 @@ fn normalize_setting(setting: &mut Setting) -> Result<(), String> {
                 return wrong();
             }
         }
+        SettingKind::Groups => {
+            let limit = setting.max_length.unwrap_or(48);
+            if !(1..=128).contains(&limit) {
+                return fail(format!("Setting “{id}”: maxLength must be 1–128."));
+            }
+            setting.max_length = Some(limit);
+            let Some(groups) = setting.default.get_or_insert(serde_json::json!([])).as_array() else { return wrong() };
+            if !groups_fit(groups, limit as usize) {
+                return wrong();
+            }
+        }
     }
     Ok(())
+}
+
+/// A groups value: at most `MAX_GROUPS` objects with exactly a `name` (no control
+/// characters, at most `limit` characters) and `items`, at most `MAX_CHOICES` distinct
+/// choice values in order.
+pub fn groups_fit(groups: &[Value], limit: usize) -> bool {
+    groups.len() <= MAX_GROUPS
+        && groups.iter().all(|group| {
+            let Some(group) = group.as_object() else { return false };
+            let name = group.get("name").and_then(Value::as_str);
+            let items = group.get("items").and_then(Value::as_array);
+            let mut seen = HashSet::new();
+            group.len() == 2
+                && name.is_some_and(|n| n.chars().count() <= limit && !n.chars().any(char::is_control))
+                && items.is_some_and(|items| {
+                    items.len() <= MAX_CHOICES
+                        && items.iter().all(|v| v.as_str().is_some_and(|v| choice_value(v) && seen.insert(v.to_string())))
+                })
+        })
 }
 
 /// Check a choice or multi setting's listed options; returns their values.
@@ -2264,6 +2300,33 @@ mod tests {
             let list = json!([{"id": "m", "label": "M", "type": "multi", "dynamic": true}, setting]);
             assert!(dynamic(list).unwrap_err().contains("only multi settings can be ordered"), "{kind}");
         }
+    }
+
+    #[test]
+    fn groups_settings_are_dynamic_named_lists() {
+        let groups = |extra: Value| {
+            let mut setting = json!({"id": "favorites", "label": "Favorites", "type": "groups", "dynamic": true});
+            for (k, v) in extra.as_object().unwrap() { setting[k] = v.clone(); }
+            dynamic(json!([setting]))
+        };
+        let m = groups(json!({})).unwrap();
+        assert_eq!(m.settings[0].default, Some(json!([])));
+        assert_eq!(m.settings[0].max_length, Some(48));
+        assert!(groups(json!({"default": [{"name": "Pinball", "items": ["switch.batman", "area:den"]}, {"name": "", "items": []}]})).is_ok());
+        for bad in [json!({}), json!([{"name": "A"}]), json!([{"name": "A", "items": ["x", "x"]}]), json!([{"name": "A", "items": ["*"]}]),
+            json!([{"name": "A", "items": [], "extra": 1}]), json!([{"name": "a\u{0007}", "items": []}]), json!([{"name": 3, "items": []}])] {
+            assert!(groups(json!({"default": bad})).is_err(), "{bad}");
+        }
+        let many: Vec<Value> = (0..17).map(|i| json!({"name": format!("G{i}"), "items": []})).collect();
+        assert!(groups(json!({"default": many})).is_err(), "at most 16 groups");
+        let long: Vec<String> = (0..65).map(|i| format!("v{i}")).collect();
+        assert!(groups(json!({"default": [{"name": "A", "items": long}]})).is_err(), "at most 64 items a group");
+        assert!(groups(json!({"default": [{"name": "Long name", "items": []}], "maxLength": 4})).is_err());
+        assert!(groups(json!({"options": [{"value": "a", "label": "A"}, {"value": "b", "label": "B"}]})).is_err());
+        assert!(groups(json!({"ordered": true})).is_err());
+        let fixed = json!([{"id": "g", "label": "G", "type": "groups"}]);
+        assert!(validate(&view_only(json!({"permissions": ["settings"], "settings": fixed})), Origin::Installed)
+            .unwrap_err().contains("groups settings always are"));
     }
 
     #[test]

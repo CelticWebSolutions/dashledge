@@ -11,6 +11,8 @@ const CHANGED = 'packagechoices';
 // 1–128 ASCII letters, digits, `.`, `_`, `:`, `@`, `/` or `-`.
 export const CHOICE_VALUE = /^[A-Za-z0-9._:@/-]{1,128}$/;
 export const MAX_CHOICES = 64;
+// Mirrors MAX_GROUPS: the most groups a groups setting holds.
+export const MAX_GROUPS = 16;
 // A view may offer more options than a value may hold, so a long list such as a smart
 // home's devices can be searched and picked from; a multi value still holds at most 64.
 export const MAX_OFFERED = 512;

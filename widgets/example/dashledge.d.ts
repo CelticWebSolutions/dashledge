@@ -13,8 +13,14 @@
 
 declare namespace DashledgeView {
   type Permission = 'settings' | 'settings.choices' | 'keyboard' | 'ui' | 'mac.metrics' | 'reminders' | 'images' | 'media' | 'audio' | 'stream' | 'speech' | 'links';
-  /** `multi` settings hold a list (`["*"]` is every option, including later ones); `names` settings map option values to names. */
-  type SettingValue = string | number | boolean | string[] | Record<string, string>;
+  /** `multi` settings hold a list (`["*"]` is every option, including later ones); `names` settings map option values to names; `groups` settings hold named lists. */
+  type SettingValue = string | number | boolean | string[] | Record<string, string> | Group[];
+
+  /** One group of a `groups` setting (Dashledge 0.33.0 and later): its name (may be '') and the offered values in it, in order. */
+  interface Group {
+    name: string;
+    items: string[];
+  }
 
   /** An option a view offers for a dynamic setting. */
   interface Choice {
@@ -245,6 +251,8 @@ declare namespace DashledgeView {
       readonly values: Record<string, SettingValue>;
       /** Open this placement's settings editor (the same one as Pages & layouts). Resolves with the saved values, or null if cancelled. Call it from a tap: it opens only on screen, after a tap in your widget, one sheet at a time. */
       open(): Promise<Record<string, SettingValue> | null>;
+      /** Dashledge 0.33.0 and later. Change some of this placement's settings, as `{id: value}`, from a tap in your widget, such as "Add to group" or "Hide": it works only on screen, right after a tap in the widget or with keyboard focus. Every value must fit its setting, or nothing is saved and it rejects. Resolves with all of the placement's values; `subscribe` also hears them. */
+      set(values: Record<string, SettingValue>): Promise<Record<string, SettingValue>>;
       /** Requires `settings.choices`. Offer the options you found for one of your `dynamic` settings (at most 512; a multi value still holds at most 64). Settings editors list the latest offer, even when no view is on screen. Offer again only when the list changes. */
       offer(setting: string, options: Choice[]): Promise<true>;
       /** Requires `settings.choices`. Called when someone taps Check now in this placement's settings: look again, then offer. Returns an unsubscribe function. */

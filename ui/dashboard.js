@@ -158,7 +158,7 @@ function renderTile(t){
   if(originalKinds.includes(kind)){
     const bundled=packageInfo.get(kind);
     t.dispose??=mountOriginal(box,shown(s),config.sources,{native:solo&&nativeViewport(kind),colors,openSettings:bundled?.settings?.length?()=>openPackageSettings(t,bundled):null});return}
-  if(custom?.apiVersion===2){t.dispose??=mountPackage(box,shown(s),custom,config.sources,{native:solo&&custom.viewport==='native',colors,openSettings:()=>openPackageSettings(t,custom)});return}
+  if(custom?.apiVersion===2){t.dispose??=mountPackage(box,shown(s),custom,config.sources,{native:solo&&custom.viewport==='native',colors,openSettings:()=>openPackageSettings(t,custom),saveSettings:values=>saveSlot(t,{packageSettings:values})});return}
   if(kind==='notes'&&box.querySelector('textarea'))return;
   let nodes=[];
   if(instrumentKinds.includes(kind)){box.classList.add('instrument');box.dataset.kind=kind;nodes=renderInstrument(kind,metrics,t)}

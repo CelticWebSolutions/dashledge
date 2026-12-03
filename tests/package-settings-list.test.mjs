@@ -14,6 +14,7 @@ class FakeElement extends EventTarget {
     this.hidden = false;
     this.disabled = false;
     this.checked = false;
+    this.dataset = {};
   }
   setAttribute(name, value) { this.attributes[name] = String(value); }
   getAttribute(name) { return this.attributes[name] ?? null; }
@@ -27,7 +28,7 @@ globalThis.document = {createElement: tag => new FakeElement(tag), activeElement
 globalThis.window = new EventTarget();
 globalThis.localStorage = {store: {}, getItem(k) { return this.store[k] ?? null; }, setItem(k, v) { this.store[k] = String(v); }};
 globalThis.CustomEvent ??= class extends Event { constructor(type, init) { super(type); this.detail = init?.detail; } };
-const {settingsForm, optionMatches, chosenFirst, moveChoice, groupedRows, SEARCH_AFTER} = await import('../ui/package-settings.js');
+const {settingsForm, settingValues, groupsFit, optionMatches, chosenFirst, moveChoice, groupedRows, SEARCH_AFTER} = await import('../ui/package-settings.js');
 
 const find = (node, cls) => [
   ...(node.className.split(' ').includes(cls) ? [node] : []),
@@ -131,12 +132,91 @@ test('the editor draws group headings and searches a long grouped list', () => {
   const schema = [{id: 'entities', label: 'Entities', type: 'multi', dynamic: true, ordered: true, default: []}];
   const draft = {entities: ['light.l4']};
   const form = settingsForm({schema, draft, choices: {kind: 'plugin.x', source: 'c1'}});
-  const headings = find(form, 'package-settings-heading').map(h => h.textContent);
-  assert.deepEqual(headings, ['Chosen', 'Kitchen', 'Bedroom', 'Office']);
-  assert.equal(rows(form).length, 30);
+  // Past 24 options the groups start folded, all but the chosen ones, each with its count.
+  const headings = find(form, 'package-settings-fold').map(h => h.text);
+  assert.deepEqual(headings, ['▾ Chosen 1 of 1', '▸ Kitchen 0 of 10', '▸ Bedroom 0 of 9', '▸ Office 0 of 10']);
+  assert.equal(rows(form).length, 1);
+  // A heading unfolds its group.
+  const kitchen = find(form, 'package-settings-fold')[1].children.find(c => c.tagName === 'BUTTON');
+  assert.equal(kitchen.getAttribute('aria-expanded'), 'false');
+  kitchen.onclick();
+  assert.equal(rows(form).length, 11, 'the chosen one and Kitchen’s ten');
   const search = find(form, 'package-settings-search')[0];
   search.value = 'office';
   search.oninput();
   assert.deepEqual(find(form, 'package-settings-heading').map(h => h.textContent), ['Office']);
   assert.equal(rows(form).length, 10);
+});
+
+test('a heading ticks or clears all of its group in an unordered list', () => {
+  const offered = Array.from({length: 30}, (_, i) => ({value: 'switch.s' + i, label: 'Switch ' + i, group: i < 3 ? 'Den' : 'Basement'}));
+  localStorage.setItem('edge.packageChoices', JSON.stringify({'plugin.x|c1': {hidden: {at: 1, options: offered}}}));
+  const draft = {hidden: ['switch.s1']};
+  const form = settingsForm({schema: [{id: 'hidden', label: 'Hidden', type: 'multi', dynamic: true, default: []}], draft,
+    choices: {kind: 'plugin.x', source: 'c1'}});
+  const den = find(form, 'package-settings-fold')[0];
+  const all = den.children.find(c => c.tagName === 'INPUT');
+  assert.equal(all.indeterminate, true, 'some of Den is ticked');
+  all.checked = true;
+  all.onchange();
+  assert.deepEqual(draft.hidden, ['switch.s1', 'switch.s0', 'switch.s2']);
+  const again = find(form, 'package-settings-fold')[0].children.find(c => c.tagName === 'INPUT');
+  again.checked = false;
+  again.onchange();
+  assert.deepEqual(draft.hidden, []);
+});
+
+test('groups values are named, ordered lists of offered values', () => {
+  const schema = [{id: 'favorites', label: 'Favorites', type: 'groups', dynamic: true, maxLength: 48, default: []}];
+  assert.ok(groupsFit([{name: 'Pinball', items: ['switch.batman', 'area:den']}, {name: '', items: []}]));
+  for (const bad of [{}, [{name: 'A'}], [{name: 'A', items: ['x', 'x']}], [{name: 'A', items: ['*']}],
+    [{name: 'A', items: [], extra: 1}], [{name: 3, items: []}], Array.from({length: 17}, () => ({name: '', items: []}))])
+    assert.equal(groupsFit(bad), false, JSON.stringify(bad));
+  assert.deepEqual(settingValues(schema, {favorites: [{name: ' Movie night ', items: ['scene.movie']}]}).favorites,
+    [{name: 'Movie night', items: ['scene.movie']}]);
+  assert.deepEqual(settingValues(schema, {favorites: 'nope'}).favorites, [], 'a value that doesn’t fit falls back');
+});
+
+test('the groups editor names, fills, arranges and removes groups', () => {
+  const offered = [{value: 'switch.batman', label: 'Batman', group: 'Basement'}, {value: 'switch.godzilla', label: 'Godzilla', group: 'Basement'},
+    {value: 'area:den', label: 'Den', detail: 'Room'}];
+  localStorage.setItem('edge.packageChoices', JSON.stringify({'plugin.x|c1': {favorites: {at: 1, options: offered}}}));
+  const schema = [{id: 'favorites', label: 'Favorites', type: 'groups', dynamic: true, maxLength: 48, default: []}];
+  const draft = {favorites: []};
+  let changes = 0;
+  const form = settingsForm({schema, draft, choices: {kind: 'plugin.x', source: 'c1'}, onChange: () => changes++});
+  const newGroup = find(form, 'package-settings-check')[0].children[0];
+  newGroup.onclick();
+  assert.deepEqual(draft.favorites, [{name: '', items: []}]);
+  const card = () => find(form, 'package-settings-groupcard')[0];
+  const name = find(card(), 'package-settings-row')[0].children[0];
+  name.value = 'Pinball';
+  name.oninput();
+  assert.equal(draft.favorites[0].name, 'Pinball');
+  const search = find(card(), 'package-settings-search')[0];
+  search.value = 'god';
+  search.oninput();
+  const adds = find(card(), 'package-settings-add');
+  assert.deepEqual(adds.map(a => a.children[0].children[0].textContent), ['Godzilla']);
+  adds[0].onclick();
+  const search2 = find(card(), 'package-settings-search')[0];
+  search2.value = 'bat';
+  search2.oninput();
+  find(card(), 'package-settings-add')[0].onclick();
+  assert.deepEqual(draft.favorites[0].items, ['switch.godzilla', 'switch.batman']);
+  // The second item moves up; then the first is taken out.
+  const items = () => find(card(), 'package-settings-item');
+  items()[1].children[1].children[0].onclick();
+  assert.deepEqual(draft.favorites[0].items, ['switch.batman', 'switch.godzilla']);
+  items()[0].children[1].children[2].onclick();
+  assert.deepEqual(draft.favorites[0].items, ['switch.godzilla']);
+  // A saved item the view no longer offers still shows, so it can be taken out.
+  draft.favorites[0].items.push('switch.gone');
+  newGroup.onclick();
+  assert.equal(draft.favorites.length, 2);
+  assert.ok(find(form, 'package-settings-item').some(row => row.text.includes('Not available right now')));
+  // Remove the first group.
+  find(card(), 'package-settings-row')[0].children[1].children[2].onclick();
+  assert.deepEqual(draft.favorites, [{name: '', items: []}]);
+  assert.ok(changes >= 6);
 });
