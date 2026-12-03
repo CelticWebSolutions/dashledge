@@ -317,7 +317,8 @@
     g.pressed?.classList.remove('edge-pressed');
     const room = dx < 0 ? g.left < g.max - 1 : g.left > 1;
     // Tell the dashboard whether this horizontal drag belongs to the page.
-    g.page = g.axis === 'x' && !g.blocked && (g.bezel || !g.scrollX || !room);
+    // A slider takes its own sideways drag; only one at the bezel still turns the page.
+    g.page = g.axis === 'x' && !g.blocked && (g.bezel || (!g.range && (!g.scrollX || !room)));
     send({type: 'gesture', page: g.page});
   }
   function touch(kind, x, y, message) {
@@ -332,7 +333,11 @@
           document.querySelector('dialog[open]'))};
       if (pressed?.matches('input[type=range][data-edge-range]') && !pressed.disabled) {
         gesture.range = pressed;
-        rangeTouch(pressed, x, false);
+        // In a list that scrolls up and down, the finger's direction decides: sideways drives
+        // the slider, up or down scrolls the list, and a tap sets the slider where it lands.
+        // Elsewhere the slider follows the finger from the first touch.
+        if (gesture.scrollY) gesture.rangeWaits = true;
+        else rangeTouch(pressed, x, false);
         return;
       }
       pointer('pointerdown', target, x, y);
@@ -340,8 +345,16 @@
     }
     const g = gesture;
     if (!g) return;
+    if (g.range && g.rangeWaits) {
+      decide(g, x, y);
+      if (g.axis === 'y') {
+        // A scroll after all: the slider lets go and the list follows the finger.
+        g.range.classList.remove('edge-pressed');
+        g.range = null;
+      } else if (g.axis === 'x' || kind === 'up') g.rangeWaits = false;
+    }
     if (g.range) {
-      if (g.range.isConnected && !g.range.disabled) rangeTouch(g.range, x, kind === 'up');
+      if (!g.rangeWaits && g.range.isConnected && !g.range.disabled) rangeTouch(g.range, x, kind === 'up');
       if (kind === 'up') { g.range.classList.remove('edge-pressed'); gesture = null; }
       return;
     }
