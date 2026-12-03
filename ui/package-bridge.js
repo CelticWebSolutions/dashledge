@@ -97,6 +97,26 @@ export function deliverAudio(payload) {
 }
 tauriEvents?.listen?.('package-audio-state', ({payload}) => deliverAudio(payload));
 
+// A view changes its own placement's settings, as a tap on its "Add to group" or "Hide"
+// would: only on screen, after a user action in its frame, and only to values its own
+// schema accepts. Every named value must fit; nothing is saved otherwise.
+export function setSettings(entry, values) {
+  const refused = touchCommandRefusal(entry);
+  if (refused) throw new Error(refused);
+  if (!values || typeof values !== 'object' || Array.isArray(values) || !Object.keys(values).length) throw new Error('Name the settings to change');
+  for (const [id, value] of Object.entries(values)) {
+    const setting = entry.schema.find(item => item.id === id);
+    if (!setting) throw new Error('Not a setting of this widget: ' + clean(id, 32));
+    const resolved = settingValues([setting], {[id]: value})[id];
+    if (JSON.stringify(resolved) !== JSON.stringify(value)) throw new Error('That value doesn’t fit ' + setting.label);
+  }
+  const next = settingValues(entry.schema, {...entry.settings, ...values});
+  entry.saveSettings(next);
+  entry.settings = next;
+  if (entry.ready) post(entry, {type: 'state', state: packageState(entry)});
+  return {...next};
+}
+
 async function openLink(entry, args) {
   const refused = linkRefusal(entry);
   if (refused) throw new Error(refused);
@@ -326,15 +346,16 @@ async function reminders(entry, name, args) {
 // `connectorTouchCommands` the same for a plugin's connector, and `permissions`
 // the capabilities its manifest declares; `schema` is its settings and `saved` this
 // placement's stored values; `source` is its connection ID, which keys the options a
-// `settings.choices` view offers. `openSettings()` opens this placement's settings editor.
+// `settings.choices` view offers. `openSettings()` opens this placement's settings editor;
+// `saveSettings(values)` stores values the view itself changes (`settings.set`).
 // Returns unregister(); `deliver(data)` sends a package feed's data, now or once ready,
 // and `settings(saved)` sends the placement's changed settings to the live view.
 export function registerFrame(frame, {viewer, feed, kind = '', title = '', commands = [], touchCommands = [], actions = [], permissions = [],
-  schema = [], saved = {}, source = '', openSettings = null, colors = null, displayName = '', host = '', serverField = '', native = false,
+  schema = [], saved = {}, source = '', openSettings = null, saveSettings = null, colors = null, displayName = '', host = '', serverField = '', native = false,
   connectionType = '', connectorCommands = [], connectorTouchCommands = []}) {
   const entry = {frame, viewer, feed, kind, title: clean(title, 64) || 'Widget', commands, touchCommands, actions, permissions, schema, source, connectionType,
     connectorCommands, connectorTouchCommands,
-    settings: settingValues(schema, saved), openSettings, colors, displayName, host, serverField, native,
+    settings: settingValues(schema, saved), openSettings, saveSettings, colors, displayName, host, serverField, native,
     serverName: '', window: null, data: null, ready: false, metrics: false, keyboard: null, sheet: null, sheetTouch: null, focusSpent: false,
     linkTouch: null, linkFocusSpent: false,
     streams: new Set(), media: new Set()};
@@ -486,6 +507,9 @@ export async function handleMessage(entry, message) {
         // Rows for the open keyboard's latest text, when the view opened it with suggestions.
         if (message.name === 'keyboard.suggest' && granted(entry, 'keyboard'))
           return reply(showSuggestions(entry, message.args && typeof message.args === 'object' ? message.args : {}));
+        // The view changes some of its own placement's settings, after a tap in it on screen.
+        if (message.name === 'settings.set' && granted(entry, 'settings') && entry.saveSettings)
+          return reply(setSettings(entry, message.args?.values));
         // Options for one of the package's own dynamic settings, kept for the settings editor.
         if (message.name === 'settings.offer' && granted(entry, 'settings.choices')) {
           const setting = entry.schema.find(item => item.id === message.args?.setting && item.dynamic);

@@ -140,7 +140,7 @@ export function mountOriginal(box, slot, connections, {native = false, colors = 
 
 // An installed API version 2 package: its view runs sandboxed, and the app
 // polls the package's declarative routes or connector and passes the data in.
-export function mountPackage(box, slot, entry, connections, {native = false, openSettings = null, colors = null} = {}) {
+export function mountPackage(box, slot, entry, connections, {native = false, openSettings = null, saveSettings = null, colors = null} = {}) {
   const viewer = crypto.randomUUID();
   let saved = slot.packageSettings;
   let feed, timer, rev = 0, closed = false, unregister = () => {};
@@ -170,7 +170,7 @@ export function mountPackage(box, slot, entry, connections, {native = false, ope
       // Permissions come from the package on disk, as the host validated it.
       unregister = registerFrame(frame, {viewer, feed, kind: slot.kind, title: entry.title, actions: entry.actions || [],
         permissions: opened.permissions || [], connectorCommands: opened.commands || [],
-        connectorTouchCommands: opened.touchCommands || [], schema: entry.settings || [], saved, source: slot.source || '', openSettings,
+        connectorTouchCommands: opened.touchCommands || [], schema: entry.settings || [], saved, source: slot.source || '', openSettings, saveSettings,
         displayName: source?.name?.trim() || '', host: hostOf(source?.address), serverField: entry.serverField, native, colors,
         connectionType: source?.type || ''});
       frame.src = '/widget-view/' + encodeURIComponent(feed) + '/' + encodeURIComponent(opened.entry);

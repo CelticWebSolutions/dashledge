@@ -4,10 +4,10 @@
 // package's own gear on the dashboard both open.
 import {el, button, field} from './common.js';
 import {openTouchKeyboard} from './search-keyboard.js';
-import {CHOICE_VALUE, MAX_CHOICES, readChoices, requestRefresh, watchChoices} from './package-choices.js';
+import {CHOICE_VALUE, MAX_CHOICES, MAX_GROUPS, readChoices, requestRefresh, watchChoices} from './package-choices.js';
 
 const clean = (value, limit) => String(value ?? '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, limit);
-const textLimit = setting => setting.maxLength ?? (setting.type === 'names' ? 48 : 256);
+const textLimit = setting => setting.maxLength ?? (setting.type === 'names' || setting.type === 'groups' ? 48 : 256);
 const listed = (setting, value) => !!setting.options?.some(option => option.value === value);
 // `["*"]` in a multi setting means every option, including ones offered later.
 export const EVERY = '*';
@@ -16,6 +16,8 @@ const copy = value => Array.isArray(value) ? [...value] : value && typeof value 
 
 // A multi setting's list gets a search field past this many options.
 export const SEARCH_AFTER = 8;
+// A grouped multi list with more options than this starts with its groups folded.
+export const COLLAPSE_AFTER = 24;
 
 // Whether an option matches what's typed in a list's search field: every word, in its
 // label, detail or value, ignoring case.
@@ -69,7 +71,21 @@ function fallback(setting) {
   if (setting.type === 'choice') return setting.dynamic ? '' : setting.options?.[0]?.value ?? '';
   if (setting.type === 'multi') return [EVERY];
   if (setting.type === 'names') return {};
+  if (setting.type === 'groups') return [];
   return '';
+}
+
+// A groups value: at most MAX_GROUPS `{name, items}`, each name short and plain and each
+// items list distinct choice values. Mirrors groups_fit() in manifest.rs.
+export function groupsFit(value, limit = 48) {
+  return Array.isArray(value) && value.length <= MAX_GROUPS && value.every(group => {
+    if (!group || typeof group !== 'object' || Array.isArray(group)) return false;
+    const keys = Object.keys(group);
+    if (keys.length !== 2 || !keys.includes('name') || !keys.includes('items')) return false;
+    if (typeof group.name !== 'string' || [...group.name].length > limit || /[\u0000-\u001f\u007f]/.test(group.name)) return false;
+    return Array.isArray(group.items) && group.items.length <= MAX_CHOICES && new Set(group.items).size === group.items.length &&
+      group.items.every(v => typeof v === 'string' && CHOICE_VALUE.test(v));
+  });
 }
 
 // Dynamic values are checked by shape only, never against the options a view offered:
@@ -87,6 +103,7 @@ function fits(setting, value) {
     case 'names': return !!value && typeof value === 'object' && !Array.isArray(value) &&
       Object.keys(value).length <= MAX_CHOICES && Object.entries(value).every(([key, name]) =>
         CHOICE_VALUE.test(key) && typeof name === 'string' && name.length <= textLimit(setting));
+    case 'groups': return groupsFit(value, textLimit(setting));
     default: return false;
   }
 }
@@ -98,6 +115,7 @@ function resolved(setting, value) {
     for (const [key, name] of Object.entries(value)) if (clean(name, textLimit(setting)).trim()) names[key] = clean(name, textLimit(setting)).trim();
     return names;
   }
+  if (setting.type === 'groups') return value.map(group => ({name: clean(group.name, textLimit(setting)).trim(), items: [...group.items]}));
   return copy(value);
 }
 
@@ -124,7 +142,7 @@ export function settingsForm({schema = [], draft, touch = false, brand = '', ico
   let offered = choices ? readChoices(choices.kind, choices.source) : {};
   for (const setting of schema) {
     const control = editor(setting);
-    const wrap = setting.type === 'multi' || setting.type === 'names' ? group(setting.label, control) : field(setting.label, control);
+    const wrap = ['multi', 'names', 'groups'].includes(setting.type) ? group(setting.label, control) : field(setting.label, control);
     if (setting.help) wrap.append(el('small', 'sub', setting.help));
     form.append(wrap);
   }
@@ -186,7 +204,7 @@ export function settingsForm({schema = [], draft, touch = false, brand = '', ico
       changed();
     };
     // A long list gets a search field; it only filters what's shown, never the value.
-    let query = '';
+    let query = '', collapsed = null;
     const search = el('input', 'package-settings-search');
     search.type = 'search';
     search.placeholder = 'Search ' + setting.label.toLowerCase();
@@ -215,8 +233,52 @@ export function settingsForm({schema = [], draft, touch = false, brand = '', ico
       if (!offered.length) list.append(el('p', 'sub', setting.dynamic ? 'Nothing found yet.' : 'No options.'));
       else if (!shown.length) list.append(el('p', 'sub', 'Nothing matches “' + query.trim() + '”.'));
       const chosen = all ? [] : draft[id];
-      for (const item of groupedRows(shown, chosen, setting.ordered)) {
-        if (item.heading) { list.append(el('p', 'package-settings-heading', item.heading)); continue; }
+      const rows = groupedRows(shown, chosen, setting.ordered);
+      // A long grouped list starts with its groups folded, except the chosen ones; each
+      // heading folds its group, says how many of it are ticked and ticks all of it.
+      const sections = [];
+      for (const item of rows) {
+        if (item.heading) sections.push({name: item.heading, options: []});
+        else sections.at(-1)?.options.push(item.option);
+      }
+      if (collapsed === null) collapsed = new Set(offered.length > COLLAPSE_AFTER ? sections.map(s => s.name).filter(n => n !== 'Chosen') : []);
+      const folding = sections.length > 1 && !query.trim();
+      let hide = false;
+      for (const item of rows) {
+        if (item.heading) {
+          const section = sections.find(s => s.name === item.heading);
+          if (!folding) { list.append(el('p', 'package-settings-heading', item.heading)); hide = false; continue; }
+          const open = !collapsed.has(item.heading);
+          hide = !open;
+          const ticked = section.options.filter(option => all || chosen.includes(option.value)).length;
+          const head = el('div', 'package-settings-heading package-settings-fold');
+          const toggle = button('', () => {
+            if (open) collapsed.add(item.heading); else collapsed.delete(item.heading);
+            draw();
+          });
+          toggle.setAttribute('aria-expanded', String(open));
+          toggle.append(el('span', 'package-settings-chevron', open ? '▾' : '▸'), el('span', '', item.heading),
+            el('small', 'sub', ticked + ' of ' + section.options.length));
+          if (item.heading !== 'Chosen' && !all) {
+            const every = el('input');
+            every.type = 'checkbox';
+            every.checked = ticked === section.options.length;
+            every.indeterminate = ticked > 0 && ticked < section.options.length;
+            every.setAttribute('aria-label', 'All of ' + item.heading);
+            every.onchange = () => {
+              const values = section.options.map(option => option.value);
+              draft[id] = every.checked ? [...draft[id], ...values.filter(v => !draft[id].includes(v))].slice(0, MAX_CHOICES)
+                : draft[id].filter(value => !values.includes(value));
+              draw();
+              changed();
+            };
+            head.append(every);
+          }
+          head.append(toggle);
+          list.append(head);
+          continue;
+        }
+        if (hide) continue;
         const option = item.option;
         const box = el('input'), row = el('label', 'package-settings-row');
         box.type = 'checkbox';
@@ -245,6 +307,102 @@ export function settingsForm({schema = [], draft, touch = false, brand = '', ico
     draw();
     wrap.append(everyLabel, search, list);
     if (setting.ordered) wrap.append(el('small', 'sub', 'Shown in this order. Ticked items come first; use the arrows to arrange them.'));
+    if (setting.dynamic && choices) wrap.append(checkNow());
+    return wrap;
+  }
+  // Named groups of offered options, each in its own order: a name, its items with arrows
+  // to arrange them and a button to take one out, and a search to add more.
+  function groupsEditor(setting) {
+    const id = setting.id, wrap = el('div', 'package-settings-groups'), list = el('div', 'package-settings-list');
+    const queries = new Map(); // group index → what's typed in its add search
+    const labelOf = new Map();
+    const add = button('New group', () => commit([...draft[id], {name: '', items: []}]));
+    const commit = next => { draft[id] = next; draw(); changed(); };
+    const edit = (index, change) => commit(draft[id].map((group, i) => i === index ? change({...group, items: [...group.items]}) : group));
+    const arrow = (step, label, onClick) => {
+      const control = button(step < 0 ? '↑' : '↓', onClick, 'package-settings-move');
+      control.setAttribute('aria-label', (step < 0 ? 'Move up: ' : 'Move down: ') + label);
+      return control;
+    };
+    const nameField = (group, index) => {
+      const input = el('input');
+      input.type = 'text';
+      input.maxLength = textLimit(setting);
+      input.placeholder = 'Group name';
+      input.value = group.name;
+      input.setAttribute('aria-label', 'Name of group ' + (index + 1));
+      const apply = text => { draft[id] = draft[id].map((g, i) => i === index ? {...g, name: clean(text, textLimit(setting))} : g); changed(); };
+      input.oninput = () => apply(input.value);
+      if (touch) keyboardFor(input, 'Group name', setting, apply);
+      return input;
+    };
+    const draw = () => {
+      // Don't take a field away while it's being typed in.
+      if (list.contains(document.activeElement) && document.activeElement.type === 'text') return;
+      const offered = optionsOf(setting, draft[id].flatMap(group => group.items));
+      for (const option of offered) labelOf.set(option.value, option);
+      list.replaceChildren();
+      if (!draft[id].length) list.append(el('p', 'sub', 'No groups yet.'));
+      draft[id].forEach((group, index) => {
+        const card = el('div', 'package-settings-groupcard'), head = el('div', 'package-settings-row');
+        const name = group.name.trim() || 'Group ' + (index + 1);
+        const up = arrow(-1, name, () => commit(moveChoice(draft[id], group, -1)));
+        const down = arrow(1, name, () => commit(moveChoice(draft[id], group, 1)));
+        up.disabled = index === 0;
+        down.disabled = index === draft[id].length - 1;
+        const remove = button('Remove', () => commit(draft[id].filter((_, i) => i !== index)));
+        remove.setAttribute('aria-label', 'Remove group ' + name);
+        const moves = el('span', 'package-settings-moves');
+        moves.append(up, down, remove);
+        head.append(nameField(group, index), moves);
+        card.append(head);
+        group.items.forEach((value, at) => {
+          const option = labelOf.get(value) || {value, label: value, detail: 'Not available right now', missing: true};
+          const row = el('div', 'package-settings-row package-settings-item');
+          const itemUp = arrow(-1, option.label, () => edit(index, g => ({...g, items: moveChoice(g.items, value, -1)})));
+          const itemDown = arrow(1, option.label, () => edit(index, g => ({...g, items: moveChoice(g.items, value, 1)})));
+          itemUp.disabled = at === 0;
+          itemDown.disabled = at === group.items.length - 1;
+          const out = button('×', () => edit(index, g => ({...g, items: g.items.filter(v => v !== value)})), 'package-settings-move');
+          out.setAttribute('aria-label', 'Take ' + option.label + ' out of ' + name);
+          const arrows = el('span', 'package-settings-moves');
+          arrows.append(itemUp, itemDown, out);
+          row.append(optionText(option), arrows);
+          card.append(row);
+        });
+        if (group.items.length < MAX_CHOICES) {
+          const search = el('input', 'package-settings-search');
+          search.type = 'search';
+          search.placeholder = 'Add to ' + name;
+          search.setAttribute('aria-label', 'Add to ' + name);
+          search.value = queries.get(index) || '';
+          const results = el('div', 'package-settings-results');
+          const showResults = () => {
+            const query = queries.get(index) || '';
+            results.replaceChildren();
+            if (!query.trim()) return;
+            const found = offered.filter(option => !option.missing && !group.items.includes(option.value) && optionMatches(option, query)).slice(0, 8);
+            if (!found.length) results.append(el('p', 'sub', 'Nothing matches “' + query.trim() + '”.'));
+            for (const option of found) {
+              const add = button('', () => { queries.delete(index); edit(index, g => ({...g, items: [...g.items, option.value]})); }, 'package-settings-row package-settings-add');
+              add.append(optionText(option), el('span', 'package-settings-plus', 'Add'));
+              results.append(add);
+            }
+          };
+          search.oninput = () => { queries.set(index, search.value); showResults(); };
+          if (touch) keyboardFor(search, 'Add to ' + name, {maxLength: 64}, text => { queries.set(index, text); search.value = text; showResults(); });
+          showResults();
+          card.append(search, results);
+        }
+        list.append(card);
+      });
+      add.disabled = draft[id].length >= MAX_GROUPS;
+    };
+    redraws.push(draw);
+    draw();
+    const footer = el('div', 'package-settings-check');
+    footer.append(add);
+    wrap.append(list, footer);
     if (setting.dynamic && choices) wrap.append(checkNow());
     return wrap;
   }
@@ -302,6 +460,7 @@ export function settingsForm({schema = [], draft, touch = false, brand = '', ico
     const id = setting.id;
     if (setting.type === 'multi') return multiEditor(setting);
     if (setting.type === 'names') return namesEditor(setting);
+    if (setting.type === 'groups') return groupsEditor(setting);
     if (setting.type === 'choice' && setting.dynamic) {
       const choice = el('select');
       const draw = () => {

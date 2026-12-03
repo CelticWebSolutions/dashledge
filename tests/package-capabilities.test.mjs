@@ -501,3 +501,31 @@ test('the SDK opens a clip as an absolute url and closes it', async () => {
   assert.equal(await clip.close(), true);
   assert.deepEqual([sent.at(-1).name, {...sent.at(-1).args}], ['media.close', {url: '/widget-media/abc'}]);
 });
+
+test('a view changes its own settings only after a tap on screen, and only to values that fit', async () => {
+  const saves = [];
+  const {entry, posted} = frameFor({permissions: ['settings'], schema, saved: {metric: 'memory'}, saveSettings: values => saves.push(values)});
+  await handleMessage(entry, {dashledge: 1, type: 'ready'});
+  // A view that changes settings by itself, in a loop, gets nothing.
+  for (let i = 0; i < 3; i++) assert.match((await command(entry, posted, 'settings.set', {values: {metric: 'cpu'}})).error, /after a tap/);
+  entry.frame.__lastTouch = Date.now();
+  assert.match((await command(entry, posted, 'settings.set', {values: {metric: 'disk'}})).error, /doesn’t fit Reading/);
+  assert.match((await command(entry, posted, 'settings.set', {values: {stray: 1}})).error, /Not a setting/);
+  assert.match((await command(entry, posted, 'settings.set', {values: {metric: 'cpu', precision: 9}})).error, /doesn’t fit/,
+    'one value that doesn’t fit saves none');
+  assert.match((await command(entry, posted, 'settings.set', {values: {}})).error, /Name the settings/);
+  assert.equal(saves.length, 0);
+  const reply = await command(entry, posted, 'settings.set', {values: {metric: 'network', trace: false}});
+  assert.deepEqual(reply.value, {label: 'This Mac', metric: 'network', precision: 1, trace: false});
+  assert.deepEqual(saves, [{label: 'This Mac', metric: 'network', precision: 1, trace: false}]);
+  assert.equal(posted.find(m => m.type === 'state' && m.state.settings.metric === 'network')?.state.settings.trace, false, 'the view hears it');
+});
+
+test('settings.set needs the settings permission and a place to save', async () => {
+  const bare = frameFor({permissions: [], schema, saveSettings: () => {}});
+  bare.entry.frame.__lastTouch = Date.now();
+  assert.equal((await command(bare.entry, bare.posted, 'settings.set', {values: {metric: 'cpu'}})).error, 'Unknown widget command');
+  const nowhere = frameFor({permissions: ['settings'], schema});
+  nowhere.entry.frame.__lastTouch = Date.now();
+  assert.equal((await command(nowhere.entry, nowhere.posted, 'settings.set', {values: {metric: 'cpu'}})).error, 'Unknown widget command');
+});
