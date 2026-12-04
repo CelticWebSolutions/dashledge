@@ -9,7 +9,8 @@ use std::collections::BTreeSet;
 
 /// One thing a package may do. `kind` is one of `connections`, `auth`, `connectionType`,
 /// `data`, `action`, `connector`, `host`, `command`, `collector`, `image`, `media`,
-/// `stream`, `snmp` (an OID subtree), `link` or `permission`.
+/// `stream`, `snmp` (an OID subtree), `discover` (a Bonjour service and port), `link` or
+/// `permission`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Grant {
     pub kind: String,
@@ -68,6 +69,10 @@ pub fn grants(manifest: &Manifest) -> BTreeSet<Grant> {
         // A WebSocket keeps its original form, so existing grants still match.
         let transport = if stream.transport == crate::manifest::Transport::Http { " (http)" } else { "" };
         out.insert(grant("stream", format!("{} {}{transport}", stream.id, stream.path)));
+    }
+    if let Some(discover) = &manifest.discover {
+        let schemes: Vec<_> = discover.schemes.iter().map(json).collect();
+        out.insert(grant("discover", format!("{}:{} ({})", discover.bonjour, discover.port, schemes.join(", "))));
     }
     for subtree in manifest.snmp.iter().flat_map(|s| &s.oids) {
         out.insert(grant("snmp", subtree.clone()));
@@ -144,6 +149,18 @@ mod tests {
             assert!(added.contains(&expected.to_string()), "{expected} missing from {added:?}");
         }
         assert!(!added.iter().any(|g| g.starts_with("data=")), "the unchanged route isn't new");
+    }
+
+    #[test]
+    fn discovering_devices_is_a_grant_naming_the_service_and_port() {
+        let discover = |port: u16| validate(&json!({"apiVersion": 2, "id": "plugin.sonos", "title": "Sonos", "icon": "i.svg", "view": {"entry": "index.html"},
+            "discover": {"bonjour": "_sonos._tcp", "port": port, "schemes": ["http", "ws"], "household": "hhid"},
+            "connector": {"entry": "connector.js"}}), Origin::Installed).unwrap();
+        let old = manifest(json!({}));
+        let added: Vec<_> = added_grants(&old, &discover(1400)).into_iter().map(|g| format!("{}={}", g.kind, g.value)).collect();
+        assert!(added.contains(&"discover=_sonos._tcp:1400 (http, ws)".to_string()), "{added:?}");
+        let moved: Vec<_> = added_grants(&discover(1400), &discover(1443)).into_iter().map(|g| g.value).collect();
+        assert_eq!(moved, ["_sonos._tcp:1443 (http, ws)"], "a new port is a new grant");
     }
 
     #[test]

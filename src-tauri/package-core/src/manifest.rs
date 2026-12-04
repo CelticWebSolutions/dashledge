@@ -65,6 +65,11 @@ pub struct Manifest {
     /// whose `sources.protocol` is `snmp`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snmp: Option<Snmp>,
+    /// Devices a connector finds on the network instead of a connection the user types,
+    /// such as a household of Sonos speakers. Dashledge browses Bonjour for the service and
+    /// lets the connector reach each device's own private address on the declared port.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discover: Option<Discover>,
     /// Pages a view may open in the browser with the `links` permission: https origins
     /// (`https://github.com`), every subdomain of a domain (`https://*.atlassian.net`), or
     /// `connection` for the origins of the placement's own connections.
@@ -154,6 +159,74 @@ pub struct Snmp {
     /// Dotted OID subtrees, such as `1.3.6.1.2.1.1` (system) or `1.3.6.1.2.1.31.1.1`
     /// (ifXTable). Requests for any other OID are refused.
     pub oids: Vec<String>,
+}
+
+/// Bonjour service types a package may discover. Each is listed in the app's
+/// `NSBonjourServices`, which macOS requires before Dashledge may browse for it.
+pub const DISCOVERABLE: &[&str] = &["_sonos._tcp"];
+
+/// Devices found over Bonjour that a connector may reach. Dashledge resolves each device's
+/// address itself (never from TXT records or replies), keeps only private and link-local
+/// IPv4 addresses, and allows requests to those addresses on `port` with `schemes` only.
+/// No credential ever goes to a discovered device.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Discover {
+    /// The Bonjour service type, such as `_sonos._tcp`. Must be in `DISCOVERABLE`.
+    pub bonjour: String,
+    /// The port requests use, which may differ from the one the service announces.
+    pub port: u16,
+    /// `http`, `ws` or both. Discovered devices have no saved CA, so TLS isn't offered.
+    #[serde(default = "http_only")]
+    pub schemes: Vec<DeviceScheme>,
+    /// A TXT key whose value groups devices into systems, such as Sonos's `hhid`. The
+    /// connector sees it as each device's `household`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub household: Option<String>,
+}
+fn http_only() -> Vec<DeviceScheme> {
+    vec![DeviceScheme::Http]
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceScheme {
+    Http,
+    Ws,
+}
+
+fn check_discover(manifest: &Manifest) -> Result<(), String> {
+    let Some(discover) = &manifest.discover else { return Ok(()) };
+    if manifest.connector.is_none() {
+        return fail("Discovered devices are reached by a connector: declare one.");
+    }
+    if manifest.sources.is_some() {
+        return fail("A widget that discovers its devices has no connection: leave sources out.");
+    }
+    if !manifest.data.is_empty() || !manifest.actions.is_empty() || !manifest.streams.is_empty() {
+        return fail("Data, actions and streams need a connection; a discovering widget's connector fetches everything.");
+    }
+    if !DISCOVERABLE.contains(&discover.bonjour.as_str()) {
+        return fail(format!("discover.bonjour must be one of: {}.", DISCOVERABLE.join(", ")));
+    }
+    if discover.port == 0 {
+        return fail("discover.port must be 1–65535.");
+    }
+    if discover.schemes.is_empty() {
+        return fail("discover.schemes must name http, ws or both.");
+    }
+    let mut seen = discover.schemes.clone();
+    seen.sort();
+    seen.dedup();
+    if seen.len() != discover.schemes.len() {
+        return fail("discover.schemes lists a scheme twice.");
+    }
+    if let Some(key) = &discover.household {
+        if key.is_empty() || key.len() > 32 || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)) {
+            return fail("discover.household must be a TXT key of 1–32 letters, digits, _ or -.");
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -1399,6 +1472,7 @@ pub fn validate(raw: &Value, origin: Origin) -> Result<Manifest, String> {
             return fail("Data, actions, streams and images or media under the connection are HTTP; an SNMP connection's values reach the view through the connector.");
         }
     }
+    check_discover(&manifest)?;
     let hosts = manifest.connector.as_ref().map(|c| c.hosts.clone()).unwrap_or_default();
     for (permission, list, what) in [(Permission::Images, &manifest.images, "image"), (Permission::Media, &manifest.media, "media")] {
         // Media routes serve both clips (`media`) and streamed long-form audio (`audio`).
@@ -1418,7 +1492,8 @@ pub fn validate(raw: &Value, origin: Origin) -> Result<Manifest, String> {
                     }
                     image_pattern(path)?;
                 }
-                None if manifest.sources.is_none() => return fail(format!("{title} routes under the connection need sources.")),
+                // A discovering widget's relative routes are on its devices.
+                None if manifest.sources.is_none() && manifest.discover.is_none() => return fail(format!("{title} routes under the connection need sources.")),
                 None => image_pattern(pattern)?,
             }
         }
@@ -2488,5 +2563,77 @@ mod snmp_tests {
         logos["images"] = json!(["https://logos.example.com/vendor/*.png"]);
         logos["permissions"] = json!(["snmp", "images"]);
         assert!(validate(&logos, Origin::Installed).is_ok(), "images on a connector host are fine");
+    }
+}
+
+#[cfg(test)]
+mod discover_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn sonos() -> Value {
+        json!({
+            "apiVersion": 2, "id": "plugin.sonos-test", "title": "Sonos", "icon": "icon.svg", "view": {"entry": "index.html"},
+            "discover": {"bonjour": "_sonos._tcp", "port": 1400, "schemes": ["http", "ws"], "household": "hhid"},
+            "connector": {"entry": "connector.js"},
+            "images": ["getaa"], "permissions": ["images"]
+        })
+    }
+    fn refused(change: impl FnOnce(&mut Value), says: &str) {
+        let mut raw = sonos();
+        change(&mut raw);
+        let error = validate(&raw, Origin::Installed).unwrap_err();
+        assert!(error.contains(says), "{error}");
+    }
+
+    #[test]
+    fn a_household_of_speakers_is_discovered_without_a_connection() {
+        let m = validate(&sonos(), Origin::Installed).unwrap();
+        let d = m.discover.unwrap();
+        assert_eq!((d.bonjour.as_str(), d.port, d.schemes, d.household.as_deref()), ("_sonos._tcp", 1400, vec![DeviceScheme::Http, DeviceScheme::Ws], Some("hhid")));
+        assert!(m.sources.is_none());
+    }
+
+    #[test]
+    fn schemes_default_to_http() {
+        let mut raw = sonos();
+        raw["discover"] = json!({"bonjour": "_sonos._tcp", "port": 1400});
+        assert_eq!(validate(&raw, Origin::Installed).unwrap().discover.unwrap().schemes, vec![DeviceScheme::Http]);
+    }
+
+    #[test]
+    fn only_listed_services_are_browsed() {
+        refused(|r| r["discover"]["bonjour"] = json!("_ssh._tcp"), "discover.bonjour must be one of");
+        refused(|r| r["discover"]["bonjour"] = json!("_http._tcp"), "discover.bonjour must be one of");
+    }
+
+    #[test]
+    fn tls_and_odd_ports_and_keys_are_refused() {
+        refused(|r| r["discover"]["schemes"] = json!(["https"]), "Invalid widget.json");
+        refused(|r| r["discover"]["schemes"] = json!(["wss"]), "Invalid widget.json");
+        refused(|r| r["discover"]["schemes"] = json!([]), "discover.schemes must name");
+        refused(|r| r["discover"]["schemes"] = json!(["ws", "ws"]), "lists a scheme twice");
+        refused(|r| r["discover"]["port"] = json!(0), "discover.port");
+        refused(|r| r["discover"]["port"] = json!(70000), "Invalid widget.json");
+        refused(|r| r["discover"]["household"] = json!("hh id"), "discover.household");
+        refused(|r| r["discover"]["household"] = json!(""), "discover.household");
+        refused(|r| r["discover"]["extra"] = json!(true), "Invalid widget.json");
+    }
+
+    #[test]
+    fn it_needs_a_connector_and_no_connection() {
+        refused(|r| { r.as_object_mut().unwrap().remove("connector"); }, "reached by a connector");
+        refused(|r| r["sources"] = json!({"min": 1, "max": 1, "auth": "none"}), "leave sources out");
+        refused(|r| r["data"] = json!([{"id": "s", "path": "status", "every": 10}]), "need a connection");
+        refused(|r| { r["streams"] = json!([{"id": "s", "path": "ws"}]); r["permissions"] = json!(["images", "stream"]); }, "need sources");
+    }
+
+    #[test]
+    fn relative_image_routes_are_on_the_devices_only_when_discovering() {
+        assert_eq!(validate(&sonos(), Origin::Installed).unwrap().images, ["getaa"]);
+        let mut raw = sonos();
+        raw.as_object_mut().unwrap().remove("discover");
+        let error = validate(&raw, Origin::Installed).unwrap_err();
+        assert!(error.contains("need sources"), "{error}");
     }
 }
