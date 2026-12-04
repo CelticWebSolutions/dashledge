@@ -127,6 +127,17 @@ async function openLink(entry, args) {
   await invoke('package_open_link', {id: entry.feed, viewer: entry.viewer, url});
   return true;
 }
+// Sign in to a music service the manifest declares (`music.services`). It opens the
+// service's page in the browser, so it follows the link rules: on screen, one per tap.
+// Rust checks the service, household and page, and keeps the sign-in.
+async function musicLink(entry, args) {
+  const refused = linkRefusal(entry);
+  if (refused) throw new Error(refused.replace('Links open', 'Sign-in opens'));
+  entry.linkTouch = entry.frame.__lastTouch;
+  entry.linkFocusSpent = focused(entry);
+  return invoke('package_music_link', {id: entry.feed, viewer: entry.viewer, service: Number(args?.service) || 0,
+    household: String(args?.household ?? '').slice(0, 80), device: String(args?.device ?? '').slice(0, 64)});
+}
 // Raise a sheet for `entry`: `open()` returns a promise that settles when it closes.
 // `what` names it for the refusal, as in "The keyboard opens".
 async function raiseSheet(entry, what, open) {
@@ -585,6 +596,9 @@ export async function handleMessage(entry, message) {
         }
         // links: a page the manifest's `links` allow, in the user's browser.
         if (message.name === 'link.open' && granted(entry, 'links')) return reply(await openLink(entry, message.args));
+        if (message.name === 'music.link' && granted(entry, 'music.services')) return reply(await musicLink(entry, message.args));
+        if (message.name === 'music.linked' && granted(entry, 'music.services'))
+          return reply(await invoke('package_music_linked', {id: entry.feed, viewer: entry.viewer, service: Number(message.args?.service) || 0, household: String(message.args?.household ?? '').slice(0, 80)}));
         if (message.name.startsWith('speech.') && granted(entry, 'speech'))
           return reply(await speech(entry, message.name, message.args && typeof message.args === 'object' ? message.args : {}));
         if (message.name === 'mac.metrics' && granted(entry, 'mac.metrics')) return reply(latestMetrics);

@@ -106,6 +106,8 @@ export function packageEntry(info){
   // package list loaded still gets its instructions and fields.
   // A widget that finds its devices on the network: Connections lists what it found.
   if(info.discover?.bonjour)entry.discover={bonjour:info.discover.bonjour,port:info.discover.port,...(info.discover.household?{household:info.discover.household}:{})};
+  // Music services it searches once the user signs in: Connections lists the sign-ins.
+  if(info.musicServices?.length)entry.musicServices=info.musicServices.map(m=>({id:m.id,name:m.name}));
   if(info.connectionForms?.length)entry.connectionForms=JSON.parse(JSON.stringify(info.connectionForms));
   if(info.view?.viewport==='native')entry.viewport='native';
   if(info.view?.theme===true)entry.theme=true;

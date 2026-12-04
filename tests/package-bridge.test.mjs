@@ -118,6 +118,54 @@ test('a touch command reaches the collector only on screen, right after a touch'
   assert.equal(calls.length, count);
 });
 
+test('a music-service sign-in starts only with the permission, on screen, once per tap', async () => {
+  const {frame, posted} = fakeFrame();
+  const entry = {frame, viewer: 'v-music', feed: 'f-music', commands: [], permissions: ['music.services'], linkTouch: null, linkFocusSpent: false};
+  const link = id => handleMessage(entry, {type: 'command', id, name: 'music.link', args: {service: 12, household: 'Sonos_H', device: '00-00-5E-00-53-00:1', token: 'x'}});
+  const before = calls.length;
+
+  // No touch: refused before the host hears of it.
+  await link(1);
+  assert.equal(posted.at(-1)[0].error, 'Error: Sign-in opens only after a tap in the widget');
+  assert.equal(calls.length, before);
+
+  // A fresh touch starts one sign-in with only the service, household and device.
+  frame.__lastTouch = Date.now();
+  await link(2);
+  assert.deepEqual(calls.at(-1), ['package_music_link', {id: 'f-music', viewer: 'v-music', service: 12, household: 'Sonos_H', device: '00-00-5E-00-53-00:1'}]);
+  await link(3);
+  assert.equal(posted.at(-1)[0].error, 'Error: Sign-in opens only after a tap in the widget');
+  assert.equal(calls.length, before + 1);
+
+  // Hidden page: refused even right after a touch, in a loop.
+  frame.closest = selector => selector === '[hidden]' ? {} : null;
+  globalThis.document = {hidden: false};
+  try {
+    for (let id = 10; id < 20; id++) {
+      frame.__lastTouch = Date.now() + id;
+      await link(id);
+    }
+  } finally {
+    delete globalThis.document;
+    frame.closest = () => null;
+  }
+  assert.equal(calls.length, before + 1);
+  assert.equal(posted.at(-1)[0].error, 'Error: Sign-in opens only while the widget is on screen');
+
+  // Asking whether it's signed in needs no tap, and passes no more than the service and household.
+  await handleMessage(entry, {type: 'command', id: 30, name: 'music.linked', args: {service: 12, household: 'Sonos_H'}});
+  assert.deepEqual(calls.at(-1), ['package_music_linked', {id: 'f-music', viewer: 'v-music', service: 12, household: 'Sonos_H'}]);
+
+  // Without the permission both are unknown commands.
+  const bare = fakeFrame();
+  bare.frame.__lastTouch = Date.now();
+  for (const name of ['music.link', 'music.linked']) {
+    await handleMessage({frame: bare.frame, viewer: 'v-bare', feed: 'f-bare', commands: [], permissions: []}, {type: 'command', id: 40, name, args: {service: 12}});
+    assert.equal(bare.posted.at(-1)[0].error, 'Unknown widget command');
+  }
+  assert.equal(calls.length, before + 2);
+});
+
 test('a link opens only with the permission, on screen, once per tap', async () => {
   const {frame, posted} = fakeFrame();
   const entry = {frame, viewer: 'v-link', feed: 'f-link', commands: [], permissions: ['links'], linkTouch: null, linkFocusSpent: false};

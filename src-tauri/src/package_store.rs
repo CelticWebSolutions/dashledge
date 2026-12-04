@@ -591,6 +591,8 @@ pub fn remove_widget_package(window: tauri::WebviewWindow, app: tauri::AppHandle
     refresh();
     bump(&id);
     crate::package_media::forget(&app, &id);
+    // Its music-service sign-ins go with it; a locked vault keeps them until it's opened.
+    let _ = crate::vault::music_forget_all(&id);
     crate::package_playback::forget(&app, &id);
     crate::package_audio::forget(&app, &id);
     crate::marketplace::forget(&app.path().app_data_dir().map_err(|e| e.to_string())?, &id)?;

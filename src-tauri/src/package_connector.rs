@@ -551,7 +551,7 @@ pub(crate) struct Masker {
 }
 
 impl Masker {
-    fn new<'a>(secrets: impl Iterator<Item = &'a str>) -> Masker {
+    pub(crate) fn new<'a>(secrets: impl Iterator<Item = &'a str>) -> Masker {
         let mut found: Vec<Vec<u8>> = Vec::new();
         for secret in secrets.filter(|s| s.len() >= 6) {
             let mut form = Url::parse("http://x/").unwrap();
@@ -820,6 +820,7 @@ enum Event {
     Socket { id: i64, kind: String, data: String },
     Command { id: i64, name: String, args: Value },
     Snmp { id: i64, result: Result<Value, String> },
+    Music { id: i64, result: Result<Value, String> },
     /// A LEAP session's open, reply, event, error or close, as `{event, …}`.
     Leap { id: i64, data: Value },
     /// What the package's audio is doing (`package_audio`), for `dashledge.onAudio`.
@@ -865,6 +866,7 @@ struct Runtime {
     sockets: Mutex<HashMap<i64, i64>>, // global socket → connector's own id
     commands: Mutex<HashMap<i64, mpsc::Sender<Result<Value, String>>>>, // waiting views
     snmp: Arc<crate::snmp::host::State>,
+    music: Arc<crate::smapi::State>,
     leap: Mutex<HashMap<i64, LeapSlot>>, // the connector's session id → session
     leap_queued: Arc<std::sync::atomic::AtomicUsize>,
     /// A discovering widget's devices, and the list's generation last handed over.
@@ -1017,6 +1019,14 @@ fn host_op(rt: &Runtime, op: &str, args: Value) -> Result<Value, String> {
             let tx = rt.tx.clone();
             crate::snmp::host::start(&rt.kind, &rt.snmp, &rt.links, &args, move |result| {
                 let _ = tx.send(Event::Snmp { id, result });
+            })?;
+            Ok(Value::Null)
+        }
+        "music" => {
+            let id = args["id"].as_i64().ok_or("Missing request ID")?;
+            let tx = rt.tx.clone();
+            crate::smapi::start(&rt.kind, &rt.music, &args, move |result| {
+                let _ = tx.send(Event::Music { id, result });
             })?;
             Ok(Value::Null)
         }
@@ -1320,6 +1330,7 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
             sockets: Mutex::new(HashMap::new()),
             commands: Mutex::new(HashMap::new()),
             snmp: Arc::new(crate::snmp::host::State::new(&setup.manifest)),
+            music: Arc::new(crate::smapi::State::new(&setup.manifest)),
             leap: Mutex::new(HashMap::new()),
             leap_queued: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             devices: Devices::for_manifest(&setup.manifest),
@@ -1364,6 +1375,10 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
                     Ok(values) => json!({"type": "snmp", "id": id, "values": values}),
                     Err(error) => json!({"type": "snmp", "id": id, "error": error}),
                 }),
+                Ok(Event::Music { id, result }) => context.dispatch(match result {
+                    Ok(value) => json!({"type": "music", "id": id, "value": value}),
+                    Err(error) => json!({"type": "music", "id": id, "error": error}),
+                }),
                 Ok(Event::Leap { id, mut data }) => {
                     rt.leap_queued.fetch_sub(1, Ordering::SeqCst);
                     data["type"] = json!("leap");
@@ -1393,6 +1408,7 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
             socket_close(global);
         }
         rt.snmp.stop();
+        rt.music.stop();
         RUNTIMES.lock().unwrap().remove(&handle);
         let sessions: Vec<_> = rt.leap.lock().unwrap().drain().collect();
         for (_, slot) in sessions {
@@ -2214,6 +2230,48 @@ mod tests {
         assert!(data["missing"].as_str().unwrap().contains("isn’t an SNMP device"));
         assert!(data["set"].as_str().unwrap().contains("not a function"), "there is no snmp.set");
         assert_eq!(data["connections"][0], json!(format!("snmp://127.0.0.1:{port}")));
+    }
+
+    #[test]
+    fn a_connector_searches_a_music_service_and_never_sees_the_sign_in() {
+        let _one = crate::smapi::TEST_SERIAL.blocking_lock();
+        crate::smapi::tests::signed_in();
+        *crate::smapi::TEST_POST.lock().unwrap() = Some(|_, envelope| {
+            assert!(envelope.contains("<token>tok-SECRET-0001</token>") && envelope.contains("<term>jazz</term>"));
+            (200, "<searchResponse><title>Kind of Blue</title><echo>tok-SECRET-0001/key-SECRET-0002</echo></searchResponse>".into())
+        });
+        let manifest = crate::package_manifest::validate(&json!({"apiVersion": 2, "id": "plugin.sonos", "title": "Sonos", "icon": "i.svg",
+            "view": {"entry": "index.html"}, "connector": {"entry": "connector.js"}, "permissions": ["music.services"],
+            "musicServices": [{"id": 12, "name": "Spotify", "endpoint": "https://spotify-v5.ws.sonos.com/smapi", "link": "appLink"}]}),
+            crate::package_manifest::Origin::Installed).unwrap();
+        let source = r#"
+            const refusal = p => p.then(() => 'allowed', e => e.message);
+            (async () => {
+                const found = await dashledge.musicService(12, 'search', {id: 'tracks', term: 'jazz', count: 5}, {household: 'Sonos_TEST.H'});
+                dashledge.emit({
+                    found,
+                    write: await refusal(dashledge.musicService(12, 'deleteItem', {id: 'x'}, {household: 'Sonos_TEST.H'})),
+                    other: await refusal(dashledge.musicService(204, 'search', {}, {household: 'Sonos_TEST.H'})),
+                    unlinked: await refusal(dashledge.musicService(12, 'search', {}, {household: 'Sonos_ELSEWHERE'})),
+                    header: await refusal(dashledge.musicService(12, 'search', {loginToken: 'x'}, {household: 'Sonos_TEST.H'})),
+                });
+            })().catch(e => dashledge.emit({failed: String(e)}));
+        "#;
+        let output = Arc::new(Mutex::new(Output::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        run_connector(ConnectorSetup {
+            kind: "plugin.sonos".into(), package: "plugin.sonos".into(), source: source.into(),
+            links: vec![], manifest, storage_file: None,
+        }, output.clone(), stop.clone());
+        assert!(wait_for(&output, |o| o.data.get("found").is_some() || o.data.get("failed").is_some()), "{:?}", output.lock().unwrap().error);
+        let data = output.lock().unwrap().data.clone();
+        stop.store(true, Ordering::SeqCst);
+        assert!(data["found"]["xml"].as_str().unwrap().contains("<title>Kind of Blue</title>"), "{data}");
+        assert!(!data.to_string().contains("SECRET"), "the sign-in appears nowhere: {data}");
+        assert!(data["write"].as_str().unwrap().contains("isn’t a call Dashledge sends"));
+        assert!(data["other"].as_str().unwrap().contains("isn’t one this widget declares"));
+        assert_eq!(data["unlinked"], "Sign in to Spotify first.");
+        assert!(data["header"].as_str().unwrap().contains("takes no"));
     }
 
     #[test]

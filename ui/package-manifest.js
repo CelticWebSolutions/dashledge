@@ -96,6 +96,12 @@ export function permissionSummary(manifest, previous = null) {
   if (manifest.collector) lines.push('Runs a collector with full access to this Mac. Bundled widgets only.');
   const permissions = manifest.permissions || [];
   for (const permission of permissions) {
+    if (permission === 'music.services') {
+      const names = (manifest.musicServices || []).map(service => service.name).filter(Boolean), fresh = addedOf('musicService');
+      const isNew = added ? addedOf('permission').includes(permission) : previous && !(previous.permissions || []).includes(permission);
+      push('Searches ' + listed(names) + ' once you sign in there. Dashledge keeps the sign-in; the widget can only search and read, never change your library.', isNew || fresh.length > 0);
+      continue;
+    }
     if (permission === 'snmp') {
       const subtrees = manifest.snmp?.oids || [], fresh = addedOf('snmp');
       const isNew = added ? addedOf('permission').includes('snmp') : previous && !(previous.permissions || []).includes('snmp');
@@ -134,6 +140,8 @@ export function grantSummary(grants = []) {
     permissions: of('permission').map(unquote),
     snmp: {oids: of('snmp')},
     links: of('link'),
+    // `12 Spotify https://…`, as grants.rs writes it.
+    musicServices: of('musicService').map(v => /^\d+ (.+) https:\/\/\S+$/.exec(v)?.[1]).filter(Boolean).map(name => ({name})),
   };
   // `_sonos._tcp:1400 (http, ws)`, as grants.rs writes it.
   const found = of('discover').map(v => /^(\S+):(\d+)/.exec(v)).find(Boolean);

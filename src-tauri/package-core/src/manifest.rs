@@ -70,6 +70,11 @@ pub struct Manifest {
     /// lets the connector reach each device's own private address on the declared port.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discover: Option<Discover>,
+    /// Music services a connector may search through Sonos's music-service protocol (SMAPI)
+    /// with the `music.services` permission and `dashledge.musicService()`. Dashledge signs
+    /// the user in, keeps the token, builds every request and sends only read-only calls.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub music_services: Vec<MusicService>,
     /// Pages a view may open in the browser with the `links` permission: https origins
     /// (`https://github.com`), every subdomain of a domain (`https://*.atlassian.net`), or
     /// `connection` for the origins of the placement's own connections.
@@ -149,6 +154,10 @@ pub enum Permission {
     /// `Dashledge.openLink()`: only on screen, and once per tap in the view.
     #[serde(rename = "links")]
     Links,
+    /// Search the music services the manifest's `musicServices` declare, signed in by
+    /// Dashledge, with `dashledge.musicService()` in the connector. Read-only.
+    #[serde(rename = "music.services")]
+    MusicServices,
 }
 
 /// What a package may read over SNMP. Dashledge makes every request, adds the community
@@ -193,6 +202,82 @@ fn http_only() -> Vec<DeviceScheme> {
 pub enum DeviceScheme {
     Http,
     Ws,
+}
+
+/// A music service on Sonos's music-service protocol (SMAPI). The user signs in once with
+/// the service's own page; Dashledge keeps the token and adds it to each request.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MusicService {
+    /// The service's Sonos ID, such as 12 for Spotify.
+    pub id: u32,
+    /// The name the sign-in and the Connections list show, such as `Spotify`.
+    pub name: String,
+    /// The service's SMAPI endpoint: an https URL on a public host name.
+    pub endpoint: String,
+    /// How the user signs in: `appLink` or `deviceLink`, as Sonos lists the service.
+    pub link: MusicLink,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum MusicLink {
+    AppLink,
+    DeviceLink,
+}
+
+/// The most music services one package may declare.
+pub const MUSIC_SERVICES_MAX: usize = 8;
+
+/// A music service's endpoint, checked: https, a DNS name that isn't local, no user name,
+/// password, query or fragment, at most 200 characters.
+pub fn music_endpoint(endpoint: &str) -> Result<url::Url, String> {
+    let invalid = || format!("Music service endpoint “{endpoint}” must be an https URL on a public host, such as https://api.example.com/smapi.");
+    if endpoint.len() > 200 {
+        return Err(invalid());
+    }
+    let url = url::Url::parse(endpoint).map_err(|_| invalid())?;
+    let host = match url.host() {
+        Some(url::Host::Domain(h)) => h.to_ascii_lowercase(),
+        _ => return Err(invalid()),
+    };
+    let local = host == "localhost" || [".local", ".localhost", ".internal", ".lan", ".home.arpa"].iter().any(|t| host.ends_with(t)) || !host.contains('.');
+    if url.scheme() != "https" || local || !url.username().is_empty() || url.password().is_some()
+        || url.query().is_some() || url.fragment().is_some() || url.port().is_some() {
+        return Err(invalid());
+    }
+    Ok(url)
+}
+
+fn check_music_services(manifest: &Manifest, granted: &HashSet<Permission>) -> Result<(), String> {
+    let list = &manifest.music_services;
+    if granted.contains(&Permission::MusicServices) != !list.is_empty() {
+        return fail("Declare the music.services permission together with at least one music service.");
+    }
+    if list.is_empty() {
+        return Ok(());
+    }
+    if manifest.connector.is_none() {
+        return fail("Music services are searched by a connector: declare one.");
+    }
+    if list.len() > MUSIC_SERVICES_MAX {
+        return fail(format!("Declare at most {MUSIC_SERVICES_MAX} music services."));
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for service in list {
+        if service.id == 0 || service.id > 65_535 {
+            return fail(format!("Music service “{}” needs an id of 1–65535.", service.name));
+        }
+        if !ids.insert(service.id) {
+            return fail(format!("Music service id {} is declared twice.", service.id));
+        }
+        let name = service.name.trim();
+        if name.is_empty() || name.chars().count() > 40 || name != service.name || name.chars().any(char::is_control) {
+            return fail("A music service's name must be 1–40 characters of plain text.");
+        }
+        music_endpoint(&service.endpoint)?;
+    }
+    Ok(())
 }
 
 fn check_discover(manifest: &Manifest) -> Result<(), String> {
@@ -1475,6 +1560,7 @@ pub fn validate(raw: &Value, origin: Origin) -> Result<Manifest, String> {
         }
     }
     check_discover(&manifest)?;
+    check_music_services(&manifest, &granted)?;
     let hosts = manifest.connector.as_ref().map(|c| c.hosts.clone()).unwrap_or_default();
     for (permission, list, what) in [(Permission::Images, &manifest.images, "image"), (Permission::Media, &manifest.media, "media")] {
         // Media routes serve both clips (`media`) and streamed long-form audio (`audio`).
@@ -2643,3 +2729,57 @@ mod discover_tests {
         assert!(error.contains("need sources"), "{error}");
     }
 }
+
+#[cfg(test)]
+mod music_service_tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    fn raw() -> Value {
+        json!({"apiVersion": 2, "id": "plugin.sonos", "title": "Sonos", "icon": "i.svg", "view": {"entry": "index.html"},
+            "permissions": ["music.services"], "connector": {"entry": "connector.js"},
+            "musicServices": [{"id": 12, "name": "Spotify", "endpoint": "https://spotify-v5.ws.sonos.com/smapi", "link": "appLink"}]})
+    }
+    fn refused(change: impl FnOnce(&mut Value), message: &str) {
+        let mut r = raw();
+        change(&mut r);
+        let err = validate(&r, Origin::Installed).unwrap_err();
+        assert!(err.contains(message), "{err}");
+    }
+
+    #[test]
+    fn a_music_service_is_declared_with_its_endpoint_and_sign_in() {
+        let m = validate(&raw(), Origin::Installed).unwrap();
+        assert_eq!(m.music_services[0].link, MusicLink::AppLink);
+        let mut r = raw();
+        r["musicServices"][0]["link"] = json!("deviceLink");
+        r["musicServices"][0]["endpoint"] = json!("https://music.googleapis.com/v1:sendRequest");
+        assert!(validate(&r, Origin::Installed).is_ok());
+    }
+
+    #[test]
+    fn music_services_need_the_permission_a_connector_and_safe_endpoints() {
+        refused(|r| r["permissions"] = json!([]), "music.services permission");
+        refused(|r| { r["musicServices"] = json!([]); }, "music.services permission");
+        refused(|r| { r.as_object_mut().unwrap().remove("connector"); }, "declare one");
+        for bad in ["http://spotify-v5.ws.sonos.com/smapi", "https://192.168.1.5/smapi", "https://localhost/smapi", "https://nas.local/smapi",
+            "https://router/smapi", "https://u:p@api.example.com/smapi", "https://api.example.com/smapi?x=1", "https://api.example.com:8443/smapi", "ftp://api.example.com"] {
+            refused(|r| r["musicServices"][0]["endpoint"] = json!(bad), "must be an https URL on a public host");
+        }
+        refused(|r| r["musicServices"][0]["link"] = json!("anonymous"), "Invalid widget.json");
+        refused(|r| r["musicServices"][0]["id"] = json!(0), "id of 1–65535");
+        refused(|r| r["musicServices"][0]["name"] = json!(" Spotify"), "plain text");
+        refused(|r| r["musicServices"][0]["name"] = json!(""), "plain text");
+        refused(|r| r["musicServices"][0]["extra"] = json!(1), "Invalid widget.json");
+        refused(|r| { let s = r["musicServices"][0].clone(); r["musicServices"] = json!([s.clone(), s]); }, "declared twice");
+        refused(|r| r["musicServices"] = json!((1..=9).map(|i| json!({"id": i, "name": "S", "endpoint": "https://a.example.com/s", "link": "appLink"})).collect::<Vec<_>>()), "at most 8");
+    }
+
+    #[test]
+    fn each_music_service_is_a_grant() {
+        let m = validate(&raw(), Origin::Installed).unwrap();
+        let grants: Vec<_> = crate::grants::grants(&m).into_iter().map(|g| format!("{}={}", g.kind, g.value)).collect();
+        assert!(grants.contains(&"musicService=12 Spotify https://spotify-v5.ws.sonos.com/smapi".to_string()), "{grants:?}");
+    }
+}
+

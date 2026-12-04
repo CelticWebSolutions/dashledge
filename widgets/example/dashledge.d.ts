@@ -334,6 +334,13 @@ declare namespace DashledgeView {
     };
     /** Requires the `links` permission. Open `url` in the user's browser: an https page on an origin the manifest's `links` allow, or a page on the placement's own connection when they include `connection`. Call it from a tap handler: it works only while the widget is on screen, once per tap, and at most one page a second. Rejects otherwise, or when the URL isn't allowed. */
     openLink(url: string): Promise<true>;
+    /** With `music.services`: sign the user in to a music service the manifest's `musicServices` declare. */
+    musicService: {
+      /** Opens the service's sign-in page in the browser and resolves `true` once the user finishes there (at most 5 minutes). Only on screen and once per tap, like `openLink`. `household` and `device` are the music system's household ID and the serial of the speaker that asks. */
+      link(service: number, options: {household: string; device: string}): Promise<true>;
+      /** Whether the user is signed in to the service for that household. */
+      linked(service: number, options: {household: string}): Promise<boolean>;
+    };
     /** Requires the `mac.metrics` permission. */
     mac: {
       /** The latest reading, or null before the first one. */
@@ -387,6 +394,9 @@ declare namespace DashledgeConnector {
     devices(): ReadonlyArray<Readonly<Device>>;
     /** Called with the new list whenever a device appears, moves to a new address or goes away. The first list arrives shortly after the connector starts. */
     onDevices(handler: (devices: ReadonlyArray<Readonly<Device>>) => void): void;
+    /** With `music.services`: a read-only call to a music service the manifest's `musicServices` declare, signed in for `household`. Dashledge builds the request and adds the sign-in; resolves with the service's reply as `{xml}`. Rejects with `Sign in to <service> first.` before the user signs in. */
+    musicService(service: number, method: 'getMetadata' | 'search' | 'getMediaMetadata' | 'getExtendedMetadata' | 'getLastUpdate',
+      args: {id?: string; term?: string; index?: number; count?: number; recursive?: boolean}, options: {household: string}): Promise<{xml: string}>;
   }
 
   /** A device a discovering widget found over Bonjour. */

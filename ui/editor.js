@@ -1020,7 +1020,8 @@ function connectionsTab(){
   // Servers.
   const servers=panel('Servers'),groups=serverGroups(config,titleOf);
   const finders=(config.plugins||[]).filter(e=>e.discover&&installed(config,e.id)).map(e=>e.id);
-  if(!groups.length&&!finders.length)servers.append(el('p','empty-info','No servers yet. Add a connection to show a server on the Edge.'));
+  const searchers=(config.plugins||[]).filter(e=>e.musicServices?.length&&installed(config,e.id)).map(e=>e.id);
+  if(!groups.length&&!finders.length&&!searchers.length)servers.append(el('p','empty-info','No servers yet. Add a connection to show a server on the Edge.'));
   const healthText={connected:['Connected','ok'],attention:['Needs attention','danger'],checking:['Checking…','muted'],untested:['Not tested','muted']};
   const local=host=>['127.0.0.1','localhost','::1'].includes(host);
   for(const group of groups){
@@ -1076,6 +1077,32 @@ function connectionsTab(){
     };
     const load=(again)=>invoke('discovered_devices',{service:d.bonjour,household:d.household||null}).then(list=>{if(!box.isConnected)return;show(list);if(!list.length&&again)setTimeout(()=>load(false),3000)}).catch(e=>{badge.textContent='Couldn’t look';body.replaceChildren(el('p','sub',String(e)))});
     load(true);servers.append(box);
+  }
+  // Music services a widget searches once the user signs in there: each sign-in, by system,
+  // with Disconnect. Signing in starts from the widget's own Search.
+  for(const kind of searchers){
+    const services=widgetInfo(config,kind).musicServices||[],box=el('section','server-group'),head=el('div','server-head'),badge=el('span','market-badge muted'),body=el('div');
+    head.append(el('strong','','Music services'),badge);box.append(head,body);
+    const nameOf=id=>services.find(m=>m.id===id)?.name||'Service '+id;
+    const show=list=>{
+      badge.textContent=list.length?'Signed in':'Not signed in';badge.className='market-badge '+(list.length?'ok':'muted');
+      const systems=new Set(list.map(s=>s.household)).size;
+      body.replaceChildren(...(list.length?list.map(s=>{
+        const line=el('div','service-row'),details=el('div','service-identity'),actions=el('div','service-actions'),health=el('small','service-health');
+        details.append(button(titleOf(kind),()=>widgetSettings(kind),'market-open service-name'),
+          el('small','sub',nameOf(s.service)+' · signed in'+(systems>1?' · system '+s.household.slice(-6):'')),
+          el('small','sub','Search only. Dashledge keeps the sign-in; the widget never sees it.'),health);
+        const out=button('Disconnect',async()=>{
+          out.disabled=true;health.textContent='';
+          try{await invoke('music_sign_out',{kind,service:s.service,household:s.household});load()}
+          catch(e){out.disabled=false;health.textContent=String(e);health.classList.add('bad')}
+        },'quiet');
+        out.setAttribute('aria-label','Disconnect '+nameOf(s.service)+' from '+titleOf(kind));
+        actions.append(out);line.append(tag(kind),details,actions);return line;
+      }):[el('p','sub',`Sign in to ${services.map(m=>m.name).join(' or ')} from ${titleOf(kind)}’s Search to search it there.`)]));
+    };
+    const load=()=>invoke('music_sign_ins',{kind}).then(list=>{if(box.isConnected||!box.parentNode)show(list)}).catch(e=>{badge.textContent='Couldn’t check';body.replaceChildren(el('p','sub',String(e)))});
+    load();servers.append(box);
   }
   // Test what hasn't been tested while Settings has been open, so every host says how it is.
   for(const t of tests)if(!sourcesStatus.has(t.key))t.test();

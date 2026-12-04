@@ -12,7 +12,7 @@
   };
   let next = 1;
   let audioHandler = null;
-  const fetches = new Map(), timers = new Map(), sockets = new Map(), commands = new Map(), snmpCalls = new Map();
+  const fetches = new Map(), timers = new Map(), sockets = new Map(), commands = new Map(), snmpCalls = new Map(), musicCalls = new Map();
 
   // Bytes cross the host call as base64. The context has no TextEncoder or atob.
   const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -218,6 +218,17 @@
     walk: (oid, options) => snmpCall('walk', {oid: String(oid)}, options),
   });
 
+  // A read-only call to a music service the manifest's `musicServices` declare, signed in
+  // for `household`. Dashledge builds the request and adds the sign-in; the answer is the
+  // service's XML reply, {xml}, with the sign-in masked out.
+  const musicService = (service, method, args = {}, {household} = {}) => new Promise((resolve, reject) => {
+    const id = next++;
+    try {
+      call('music', {id, service: Number(service), method: String(method), args: args && typeof args === 'object' ? args : {}, household: String(household ?? '')});
+      musicCalls.set(id, {resolve, reject});
+    } catch (error) { reject(error); }
+  });
+
   // Devices a discovering widget found (`discover` in the manifest), as Dashledge last saw them.
   let deviceList = Object.freeze([]);
   const deviceHandlers = [];
@@ -246,6 +257,7 @@
       leap: (connection = 0) => new LeapSession(connection),
       storage,
       snmp,
+      musicService,
       // The devices found on the network for a widget that declares `discover`:
       // [{id, name, host, addresses, port, announcedPort, household, txt}]. Reach one at
       // `http://${host}:${port}/` or `ws://${host}:${port}/`; nothing else on the network.
@@ -271,6 +283,12 @@
       snmpCalls.delete(event.id);
       if (event.error) waiting.reject(new Error(event.error));
       else waiting.resolve(event.values);
+    } else if (event.type === 'music') {
+      const waiting = musicCalls.get(event.id);
+      if (!waiting) return;
+      musicCalls.delete(event.id);
+      if (event.error) waiting.reject(new Error(event.error));
+      else waiting.resolve(event.value);
     } else if (event.type === 'timer') {
       const t = timers.get(event.id);
       if (!t) return;
