@@ -236,6 +236,13 @@
   // links: open a page the manifest's `links` allow in the user's browser. Call it from a
   // tap handler: it works only on screen, once per tap. Resolves true, or rejects.
   api.openLink = url => api.command('link.open', {url: String(url ?? '')});
+  // music.services: sign the user in to a music service the manifest declares, for a household
+  // and the speaker that asks (resolves true once they finish on the service's page), and
+  // whether they already are. The connector searches with dashledge.musicService().
+  api.musicService = Object.freeze({
+    link: (service, {household, device} = {}) => api.command('music.link', {service: Number(service), household: String(household ?? ''), device: String(device ?? '')}),
+    linked: (service, {household} = {}) => api.command('music.linked', {service: Number(service), household: String(household ?? '')}),
+  });
   // keyboard: the shared touch keyboard. Resolves with the text, or null when closed.
   // With `suggest(text)`, Dashledge asks the view for rows while the user types and shows
   // them beside the keys; the call then resolves with {text, id}: the tapped row's id, or

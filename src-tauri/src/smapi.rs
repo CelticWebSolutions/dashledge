@@ -19,7 +19,9 @@ use crate::package_connector::Masker;
 use crate::package_manifest::{Manifest, MusicService, Permission};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::LazyLock;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -329,6 +331,158 @@ pub fn start(kind: &str, state: &Arc<State>, args: &Json, done: impl FnOnce(Resu
     Ok(())
 }
 
+// ------------------------------------------------------------------- sign-in ----
+
+/// How long a sign-in waits for the user to finish on the service's page.
+const LINK_WAIT: Duration = Duration::from_secs(300);
+const LINK_POLL: Duration = Duration::from_secs(5);
+
+/// Sign-ins in progress, by package, service and household; a new one ends the old.
+static LINKING: LazyLock<Mutex<HashMap<String, Arc<AtomicBool>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// A speaker's serial as the view passes it, such as `00-00-5E-00-53-00:1`.
+pub fn device_ok(device: &str) -> bool {
+    (1..=64).contains(&device.len()) && device.bytes().all(|b| b.is_ascii_alphanumeric() || b"-:_.".contains(&b))
+}
+
+/// The header for calls made before there's a sign-in: the device alone.
+fn anonymous(device: &str, body: &str) -> String {
+    format!("<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Header>\
+<credentials xmlns=\"{NS}\"><deviceId>{}</deviceId><deviceProvider>Sonos</deviceProvider></credentials></s:Header><s:Body>{body}</s:Body></s:Envelope>", xml_text(device))
+}
+
+/// The page the service sends the user to, if it's https on the endpoint's own domain (the
+/// last two labels of its host, as `ws.sonos.com` and `sonos.com` share `sonos.com`).
+fn sign_in_page(service: &MusicService, page: &str) -> Option<String> {
+    let endpoint = dashledge_package_core::manifest::music_endpoint(&service.endpoint).ok()?;
+    let url = reqwest::Url::parse(page).ok()?;
+    let domain = |host: &str| host.rsplit('.').take(2).collect::<Vec<_>>().join(".");
+    let host = url.domain()?.to_ascii_lowercase();
+    (url.scheme() == "https" && url.username().is_empty() && url.password().is_none() && url.port().is_none()
+        && domain(&host) == domain(endpoint.host_str()?) && page.len() <= 2048).then(|| url.to_string())
+}
+
+#[derive(Debug, PartialEq)]
+struct LinkCode {
+    page: String,
+    code: String,
+    device: String,
+}
+
+/// The link code from `getAppLink` or `getDeviceLinkCode`.
+fn link_code(service: &MusicService, reply: &str) -> Result<LinkCode, String> {
+    let name = &service.name;
+    let link = element(reply, "deviceLink").unwrap_or(reply);
+    let (page, code) = (element(link, "regUrl").map(unescape), element(link, "linkCode").map(unescape));
+    let (Some(page), Some(code)) = (page, code) else {
+        return Err(format!("{name} signs in only from the Sonos app."));
+    };
+    if element(link, "showLinkCode") == Some("true") {
+        return Err(format!("{name} asks for a code to type in, which Dashledge can’t show yet. Sign in from the Sonos app."));
+    }
+    let page = sign_in_page(service, &page).ok_or_else(|| format!("{name} sent a sign-in page Dashledge won’t open."))?;
+    Ok(LinkCode { page, code, device: element(link, "linkDeviceId").map(unescape).unwrap_or_default() })
+}
+
+/// What a poll of `getDeviceAuthToken` says: a sign-in, wait, or give up.
+fn link_poll(reply_status: u16, reply: &str) -> Result<Option<(String, String)>, ()> {
+    if let Some(result) = element(reply, "getDeviceAuthTokenResult") {
+        let token = element(result, "authToken").map(unescape).unwrap_or_default();
+        let key = element(result, "privateKey").map(unescape).unwrap_or_default();
+        return if token.is_empty() { Err(()) } else { Ok(Some((token, key))) };
+    }
+    match element(reply, "Fault") {
+        Some(fault) if fault.contains("NOT_LINKED_RETRY") => Ok(None),
+        _ if !(200..300).contains(&reply_status) => Err(()),
+        _ => Err(()),
+    }
+}
+
+/// Signs the user in to a music service for a household: opens the service's page in the
+/// browser and waits, at most `LINK_WAIT`, for the sign-in to finish there. The bridge lets
+/// a view start it only on screen and after a tap, as it does a link.
+#[tauri::command]
+pub async fn package_music_link(id: String, viewer: String, service: u32, household: String, device: String) -> Result<bool, String> {
+    let (kind, _) = crate::package_connector::feed_connection(&id, &viewer, None)?;
+    let manifest = crate::package_connector::installed_manifest(&kind)?;
+    let state = State::new(&manifest);
+    let service = state.services.iter().find(|s| s.id == service).cloned().ok_or("This widget doesn’t declare that music service.")?;
+    if !household_ok(&household) || !device_ok(&device) {
+        return Err("Name the household and speaker the sign-in is for.".into());
+    }
+    let name = service.name.clone();
+    let ask = match service.link {
+        crate::package_manifest::MusicLink::AppLink => ("getAppLink", format!("<getAppLink xmlns=\"{NS}\"><householdId>{}</householdId><hardware>Dashledge</hardware><osVersion>macOS</osVersion><sonosAppName>Dashledge</sonosAppName><callbackPath></callbackPath></getAppLink>", xml_text(&household))),
+        crate::package_manifest::MusicLink::DeviceLink => ("getDeviceLinkCode", format!("<getDeviceLinkCode xmlns=\"{NS}\"><householdId>{}</householdId></getDeviceLinkCode>", xml_text(&household))),
+    };
+    let (_, reply) = post(&service, ask.0, anonymous(&device, &ask.1)).await?;
+    let link = link_code(&service, &String::from_utf8_lossy(&reply))?;
+    let flow = format!("{kind}|{}|{household}", service.id);
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Some(old) = LINKING.lock().unwrap().insert(flow.clone(), cancel.clone()) {
+        old.store(true, Ordering::SeqCst);
+    }
+    open_page(&link.page)?;
+    let poll = format!("<getDeviceAuthToken xmlns=\"{NS}\"><householdId>{}</householdId><linkCode>{}</linkCode><linkDeviceId>{}</linkDeviceId></getDeviceAuthToken>",
+        xml_text(&household), xml_text(&link.code), xml_text(&link.device));
+    let started = std::time::Instant::now();
+    let result = loop {
+        tokio::time::sleep(link_pause()).await;
+        // Ended by a newer sign-in, by the widget closing, or by the wait running out.
+        if cancel.load(Ordering::SeqCst) || crate::package_connector::feed_connection(&id, &viewer, None).is_err() {
+            break Err(format!("The {name} sign-in stopped."));
+        }
+        if started.elapsed() > LINK_WAIT {
+            break Err(format!("The {name} sign-in timed out. Try again."));
+        }
+        let Ok((status, reply)) = post(&service, "getDeviceAuthToken", anonymous(&device, &poll)).await else { continue };
+        match link_poll(status, &String::from_utf8_lossy(&reply)) {
+            Ok(None) => continue,
+            Ok(Some((token, key))) => {
+                let sign_in = SignIn { token, key, device_id: device.clone(), household: household.clone() };
+                break vault().1(&kind, service.id, &household, &sign_in).map(|_| true);
+            }
+            Err(()) => break Err(format!("{name} didn’t finish the sign-in. Try again.")),
+        }
+    };
+    let mut linking = LINKING.lock().unwrap();
+    if linking.get(&flow).is_some_and(|c| Arc::ptr_eq(c, &cancel)) {
+        linking.remove(&flow);
+    }
+    result
+}
+
+fn link_pause() -> Duration {
+    #[cfg(test)]
+    return Duration::from_millis(5);
+    #[allow(unreachable_code)]
+    LINK_POLL
+}
+
+#[cfg(test)]
+pub static TEST_OPENED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn open_page(page: &str) -> Result<(), String> {
+    #[cfg(test)]
+    {
+        TEST_OPENED.lock().unwrap().push(page.to_string());
+        return Ok(());
+    }
+    // `sign_in_page` reserialized it as an https URL, so `open` can't take it for a flag or file.
+    #[allow(unreachable_code)]
+    std::process::Command::new("/usr/bin/open").arg(page).spawn().map(|_| ()).map_err(|_| "Dashledge couldn’t open the browser.".to_string())
+}
+
+/// Whether the user is signed in to a music service for a household.
+#[tauri::command]
+pub fn package_music_linked(id: String, viewer: String, service: u32, household: String) -> Result<bool, String> {
+    let (kind, _) = crate::package_connector::feed_connection(&id, &viewer, None)?;
+    if !household_ok(&household) {
+        return Ok(false);
+    }
+    Ok(vault().0(&kind, service, &household)?.is_some())
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -367,6 +521,34 @@ pub(crate) mod tests {
         assert!(body("getMetadata", &json!({"index": -1})).unwrap_err().contains("whole number"));
         assert!(body("getMetadata", &json!({"id": "x".repeat(513)})).unwrap_err().contains("512"));
         assert!(household_ok("Sonos_abcDEF123.xyz-9") && !household_ok("Sonos<x>") && !household_ok(""));
+    }
+
+
+    #[test]
+    fn the_sign_in_page_must_be_https_on_the_services_own_domain() {
+        let s = spotify();
+        assert_eq!(sign_in_page(&s, "https://spotify-v5.ws.sonos.com/deviceLink/home?linkCode=abc").as_deref(), Some("https://spotify-v5.ws.sonos.com/deviceLink/home?linkCode=abc"));
+        assert!(sign_in_page(&s, "https://accounts.sonos.com/link").is_some(), "the same domain");
+        for bad in ["http://spotify-v5.ws.sonos.com/x", "https://evil.example.com/x", "https://sonos.com.evil.io/x", "https://u:p@ws.sonos.com/x", "https://ws.sonos.com:8443/x", "file:///etc/passwd", "https://192.168.1.2/x"] {
+            assert!(sign_in_page(&s, bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_link_code_is_read_and_typed_codes_are_refused_for_now() {
+        let reply = "<ns2:getAppLinkResult><ns2:authorizeAccount><ns2:deviceLink><ns2:regUrl>https://spotify-v5.ws.sonos.com/deviceLink/home?linkCode=L1&amp;x=1</ns2:regUrl><ns2:linkCode>L1</ns2:linkCode><ns2:showLinkCode>false</ns2:showLinkCode></ns2:deviceLink></ns2:authorizeAccount></ns2:getAppLinkResult>";
+        assert_eq!(link_code(&spotify(), reply).unwrap(), LinkCode { page: "https://spotify-v5.ws.sonos.com/deviceLink/home?linkCode=L1&x=1".into(), code: "L1".into(), device: String::new() });
+        assert!(link_code(&spotify(), &reply.replace(">false<", ">true<")).unwrap_err().contains("code to type"));
+        assert!(link_code(&spotify(), &reply.replace("spotify-v5.ws.sonos.com", "evil.example.com")).unwrap_err().contains("won’t open"));
+        assert!(link_code(&spotify(), "<getAppLinkResult><appUrl>x</appUrl></getAppLinkResult>").unwrap_err().contains("only from the Sonos app"));
+    }
+
+    #[test]
+    fn polling_waits_on_retry_and_stops_on_anything_else() {
+        assert_eq!(link_poll(500, "<Fault><faultcode>Client.NOT_LINKED_RETRY</faultcode></Fault>"), Ok(None));
+        assert_eq!(link_poll(500, "<Fault><faultcode>Client.NOT_LINKED_FAILURE</faultcode></Fault>"), Err(()));
+        assert_eq!(link_poll(200, "<getDeviceAuthTokenResult><authToken>t</authToken><privateKey>k</privateKey></getDeviceAuthTokenResult>"), Ok(Some(("t".into(), "k".into()))));
+        assert!(device_ok("00-00-5E-00-53-00:1") && !device_ok("x y") && !device_ok(""));
     }
 
     #[test]

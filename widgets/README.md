@@ -287,7 +287,8 @@ Set `sources.auth` to how the server expects its credential:
 ```
 
 - `id` is the service's Sonos ID, `endpoint` its SMAPI URL and `link` how the user signs in (`appLink` or `deviceLink`), all as the speaker's `MusicServices#ListAvailableServices` lists them. Up to 8 services. An endpoint is https on a public host name, with no port, query or user name.
-- The user signs in on the service's own page. Dashledge keeps the sign-in, and the widget never sees it.
+- The view starts the sign-in with `Dashledge.musicService.link()` from a tap, and the user finishes it on the service's own page in the browser. Dashledge keeps the sign-in, and neither the view nor the connector ever sees it.
+- The connector searches with `dashledge.musicService()`, which sends only reads: no rating, adding or deleting, and no stream URLs.
 - The install sheet names each service, and an update that adds one waits for approval.
 
 Every request Dashledge makes to a connection names it as `User-Agent: Dashledge/<version>`, such as `Dashledge/0.12.1`. Some servers refuse requests without one: CrowdSec's Local API refuses a machine's sign-in. A connector may send its own `User-Agent` instead.
