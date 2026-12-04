@@ -88,3 +88,20 @@ export function accessGroups(items, answer, prefs = {}) {
   }
   return groups;
 }
+
+// Devices a discovering widget found, as Connections lists them: one group per system
+// (the household its devices share), each room or device name once, sorted.
+export function networkGroups(devices) {
+  const groups = new Map();
+  for (const d of devices || []) {
+    const key = d.household || '';
+    if (!groups.has(key)) groups.set(key, new Map());
+    const names = groups.get(key);
+    if (!names.has(d.name)) names.set(d.name, d.address);
+  }
+  return [...groups.entries()].map(([household, names]) => ({
+    household,
+    count: [...devices].filter(d => (d.household || '') === household).length,
+    names: [...names.keys()].sort((a, b) => a.localeCompare(b)),
+  })).sort((a, b) => b.count - a.count);
+}

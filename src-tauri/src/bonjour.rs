@@ -403,6 +403,34 @@ impl Browser {
     }
 }
 
+/// A device as Settings lists it under Connections.
+#[derive(Clone, Debug, Serialize)]
+pub struct Listed {
+    pub name: String,
+    pub host: String,
+    pub address: String,
+    pub household: Option<String>,
+}
+
+/// The devices found for a service a package discovers, for Settings → Connections.
+/// Starts the browser if none runs, so the first answer may be empty.
+#[tauri::command]
+pub fn discovered_devices(window: tauri::WebviewWindow, service: String, household: Option<String>) -> Result<Vec<Listed>, String> {
+    if window.label() != "settings" {
+        return Err("Open Settings to see devices on this network.".into());
+    }
+    if !crate::package_manifest::DISCOVERABLE.contains(&service.as_str()) {
+        return Err("Dashledge doesn’t look for that kind of device.".into());
+    }
+    let (_, devices) = Browser::get(&service).devices();
+    Ok(devices.into_iter().map(|d| Listed {
+        name: d.id.split_once('@').map_or(d.id.as_str(), |(_, n)| n).to_string(),
+        host: d.host,
+        address: d.addresses[0].to_string(),
+        household: household.as_ref().and_then(|k| d.txt.get(&k.to_ascii_lowercase()).cloned()),
+    }).collect())
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

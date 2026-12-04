@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {serverGroups, serverHealth, connectionUsers, MAC_ACCESS, accessState, accessValue, accessGroups} from '../ui/connections-view.js';
+import {serverGroups, serverHealth, connectionUsers, MAC_ACCESS, accessState, accessValue, accessGroups, networkGroups} from '../ui/connections-view.js';
 import {initial, makePage} from '../ui/model.js';
 
 function layout() {
@@ -75,4 +75,19 @@ test('Mac access leads with what macOS refused and sets aside what an off settin
   const off = accessGroups(MAC_ACCESS, answer, {directTouch: true, dockLock: false});
   assert.deepEqual(off.unused.map(item => item.key), ['dockControl'], 'the Dock lock is off, so Accessibility isn’t needed');
   assert.ok(!off.off.some(x => x.item.key === 'dockControl'));
+});
+
+test('devices a widget found are listed by system, each name once', () => {
+  const found = [
+    {name: 'Office', address: '192.168.1.225', household: 'Sonos_A'},
+    {name: 'Family Room', address: '192.168.1.240', household: 'Sonos_A'},
+    {name: 'Family Room', address: '192.168.1.241', household: 'Sonos_A'}, // a rear speaker of the same room
+    {name: 'Garage', address: '192.168.1.80', household: 'Sonos_B'},
+  ];
+  assert.deepEqual(networkGroups(found), [
+    {household: 'Sonos_A', count: 3, names: ['Family Room', 'Office']},
+    {household: 'Sonos_B', count: 1, names: ['Garage']},
+  ]);
+  assert.deepEqual(networkGroups([]), []);
+  assert.deepEqual(networkGroups([{name: 'Den', address: '10.0.0.2'}]), [{household: '', count: 1, names: ['Den']}]);
 });

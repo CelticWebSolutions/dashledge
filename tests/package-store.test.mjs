@@ -12,6 +12,9 @@ test('a v2 package records only catalog fields in the layout', () => {
     sources: {min: 1, max: 1, auth: 'bearer', addressLabel: 'Hub URL', test: ['api/']}}), {apiVersion: 2, id: 'plugin.status',
     title: 'Status', tier: 'declarative', description: 'Server status', version: '1.0.0', iconData: 'data:image/png;base64,iVBOR',
     feed: 'plugin.status', sources: {min: 1, max: 1, addressLabel: 'Hub URL'}, viewport: 'native', actions: ['toggle']});
+  assert.deepEqual(packageEntry({...info, discover: {bonjour: '_sonos._tcp', port: 1400, schemes: ['http', 'ws'], household: 'hhid'}}).discover,
+    {bonjour: '_sonos._tcp', port: 1400, household: 'hhid'}, 'a discovering widget keeps what Connections lists, not its schemes');
+  assert.equal(packageEntry(info).discover, undefined);
   assert.equal(packageEntry({...info, sources: {min: 1, max: 1, auth: 'basic', usernameLabel: 'Username'}}).sources.usernameLabel, 'Username',
     'the connection form asks for a username when the manifest labels one');
   const view = packageEntry({...info, sources: undefined});

@@ -104,6 +104,8 @@ export function packageEntry(info){
   }
   // The connection form Rust resolved, so a package installed or reloaded since the
   // package list loaded still gets its instructions and fields.
+  // A widget that finds its devices on the network: Connections lists what it found.
+  if(info.discover?.bonjour)entry.discover={bonjour:info.discover.bonjour,port:info.discover.port,...(info.discover.household?{household:info.discover.household}:{})};
   if(info.connectionForms?.length)entry.connectionForms=JSON.parse(JSON.stringify(info.connectionForms));
   if(info.view?.viewport==='native')entry.viewport='native';
   if(info.view?.theme===true)entry.theme=true;
