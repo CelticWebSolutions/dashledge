@@ -53,6 +53,7 @@ mod sessions;
 mod snmp;
 mod spaces;
 mod leap;
+mod bonjour;
 
 use std::{path::PathBuf, sync::OnceLock, time::Duration};
 use tauri::{
