@@ -223,12 +223,22 @@ impl Devices {
 
     /// Where a relative route goes when a widget has no connection: the first device found.
     pub(crate) fn base(&self) -> Option<Url> {
+        self.base_at(0)
+    }
+
+    /// The device base for the `turn`-th request: requests take turns across the devices
+    /// found, so a view's images don't all wait on one device (a Sonos speaker reads album
+    /// art off a network share one picture at a time).
+    pub(crate) fn base_at(&self, turn: usize) -> Option<Url> {
         if !self.discover.schemes.contains(&package_manifest::DeviceScheme::Http) {
             return None;
         }
+        // Only addresses a request may reach, as `allows` checks them (private, found now).
         let (_, devices) = self.browser.devices();
-        let ip = devices.first()?.addresses.first()?;
-        Url::parse(&format!("http://{ip}:{}/", self.discover.port)).ok()
+        let usable: Vec<Url> = devices.iter().filter_map(|d| d.addresses.first())
+            .filter_map(|ip| Url::parse(&format!("http://{ip}:{}/", self.discover.port)).ok())
+            .filter(|u| self.allows(u)).collect();
+        usable.get(turn % usable.len().max(1)).cloned()
     }
 }
 
@@ -2402,6 +2412,7 @@ mod tests {
         let _one = DEVICE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let browser = crate::bonjour::Browser::fake("_sonos._tcp", vec![
             speaker("RINCON_A@Office", "192.168.1.225", "Sonos_H1"),
+            speaker("RINCON_B@Kitchen", "192.168.1.97", "Sonos_H1"),
             // A device announcing a public address is never reachable, even though found.
             speaker("RINCON_EVIL@Evil", "8.8.8.8", "Sonos_H1"),
         ]);
@@ -2428,6 +2439,10 @@ mod tests {
         // No connection, so no credential: nothing links a device URL to a saved secret.
         let url = Url::parse("http://192.168.1.225:1400/xml").unwrap();
         assert!(link_for(&[], &url, None).unwrap().is_none());
+        // Images take turns across the devices a request may reach: never the public one.
+        let bases: Vec<_> = (0..4).map(|turn| devices.base_at(turn).unwrap().host_str().unwrap().to_string()).collect();
+        assert_eq!(bases.iter().filter(|h| *h == "192.168.1.225").count(), 2, "{bases:?}");
+        assert_eq!(bases.iter().filter(|h| *h == "192.168.1.97").count(), 2, "{bases:?}");
         // A device that says goodbye is refused at once.
         browser.forget("RINCON_A@Office");
         assert!(reach("http://192.168.1.225:1400/xml").is_err());

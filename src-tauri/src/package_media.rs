@@ -25,6 +25,8 @@ const CACHE_AGE: Duration = Duration::from_secs(600);
 pub(crate) const KEEP_LIMIT: Duration = Duration::from_secs(8 * 24 * 3600);
 /// Disk space for kept images, per package.
 const KEPT_LIMIT: u64 = 64 * 1024 * 1024;
+/// Which device a discovering widget's next image request goes to.
+static DEVICE_TURN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 struct Cached {
     key: String,
@@ -211,12 +213,14 @@ pub async fn package_image(app: tauri::AppHandle, id: String, viewer: String, pa
     let target = connection.as_ref().map(|c| Target::new(&kind, &c.address)).transpose()?;
     // A discovering widget has no connection: its relative routes are on a device it found,
     // which gets no credential.
+    // Its images take turns across the devices, and are cached by path, not by device.
     let device = match (&target, package_connector::Devices::for_manifest(&manifest)) {
-        (None, Some(devices)) => devices.base().map(|base| Target { account: base.clone(), base }),
+        (None, Some(devices)) => devices.base_at(DEVICE_TURN.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+            .map(|base| Target { account: base.clone(), base }),
         _ => None,
     };
     let url = image_url(&manifest, target.as_ref().or(device.as_ref()), &path)?;
-    let key = format!("{kind}|{url}");
+    let key = if device.is_some() && package_manifest::split_origin(&path).is_none() { format!("{kind}|device|{path}") } else { format!("{kind}|{url}") };
     let now = now_ms();
     let keep = self::keep_until(keep_until, now);
     let kept_dir = kept_root(&app).map(|root| kept::dir(&root, &kind));

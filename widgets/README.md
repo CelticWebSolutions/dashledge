@@ -274,7 +274,7 @@ Set `sources.auth` to how the server expects its credential:
 - Dashledge browses Bonjour for the service and resolves each device's address itself. Only private and link-local addresses count, never one a TXT record or a device's reply names.
 - Your connector reads the list with `dashledge.devices()` and hears changes with `dashledge.onDevices()`. It may reach `http://${device.host}:${port}/` and `ws://${device.host}:${port}/` with the declared schemes and port, and nothing else on the network. Discovered devices have no saved CA, so TLS isn't offered.
 - `household` names a TXT key that groups devices into systems; each device carries its value. With more than one system on the network, offer the user a choice with a `dynamic` setting.
-- No credential ever goes to a device. A widget that discovers declares no `sources`, `data`, `actions` or `streams`. Relative `images` routes are fetched from a device it found.
+- No credential ever goes to a device. A widget that discovers declares no `sources`, `data`, `actions` or `streams`. Relative `images` routes are fetched from the devices it found, taking turns, so a page of pictures doesn't wait on one device; each picture is cached by its path, whichever device served it.
 - The service type must be one Dashledge lists (`_sonos._tcp` today), because macOS lets an app browse only the types in its `NSBonjourServices`. Ask for a new one in an issue.
 - The install sheet names the devices and the port, and Settings → Connections lists what was found under **On this network**.
 
