@@ -218,6 +218,10 @@
     walk: (oid, options) => snmpCall('walk', {oid: String(oid)}, options),
   });
 
+  // Devices a discovering widget found (`discover` in the manifest), as Dashledge last saw them.
+  let deviceList = Object.freeze([]);
+  const deviceHandlers = [];
+
   globalThis.__dashledge_start = config => {
     const connections = Object.freeze((config.connections || []).map(c => Object.freeze({...c})));
     globalThis.dashledge = Object.freeze({
@@ -242,6 +246,15 @@
       leap: (connection = 0) => new LeapSession(connection),
       storage,
       snmp,
+      // The devices found on the network for a widget that declares `discover`:
+      // [{id, name, host, addresses, port, announcedPort, household, txt}]. Reach one at
+      // `http://${host}:${port}/` or `ws://${host}:${port}/`; nothing else on the network.
+      devices: () => deviceList,
+      // Called with the new list whenever a device appears, moves or goes away.
+      onDevices(handler) {
+        if (typeof handler !== 'function') throw new Error('onDevices needs a function');
+        deviceHandlers.push(handler);
+      },
     });
     delete globalThis.__dashledge_start;
   };
@@ -268,6 +281,9 @@
       const answer = (value, error) => call('commandReply', error == null ? {id: event.id, value: value ?? null} : {id: event.id, error: String(error)});
       if (!handler) return answer(null, 'The connector doesn’t handle “' + event.name + '”.');
       Promise.resolve().then(() => handler(event.args)).then(value => answer(value), error => answer(null, error?.message || error));
+    } else if (event.type === 'devices') {
+      deviceList = Object.freeze((event.devices || []).map(d => Object.freeze({...d, addresses: Object.freeze([...(d.addresses || [])]), txt: Object.freeze({...(d.txt || {})})})));
+      for (const handler of deviceHandlers) Promise.resolve().then(() => handler(deviceList)).catch(error => console.error('onDevices: ' + (error?.message || error)));
     } else if (event.type === 'audio') {
       if (audioHandler) Promise.resolve().then(() => audioHandler(event.state)).catch(error => console.error('onAudio: ' + (error?.message || error)));
     } else if (event.type === 'leap') {

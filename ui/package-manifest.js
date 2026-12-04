@@ -59,6 +59,9 @@ const linkName = link => link === 'connection' ? 'its server'
   : link.startsWith('https://*.') ? 'any ' + link.slice('https://*.'.length) + ' site' : link.replace(/^https:\/\//, '');
 const listed = names => names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
 
+// What the install sheet calls the devices a `discover` service type finds.
+const DEVICE_NAMES = {'_sonos._tcp': 'Sonos'};
+
 // Plain-language permissions for the install sheet. When the package replaces an
 // installed version, Rust lists what it adds in `manifest.added` ({kind, value} grants)
 // and each line it touches is marked as new. Without that list, `previous` (the
@@ -84,6 +87,10 @@ export function permissionSummary(manifest, previous = null) {
     const oldHosts = hosts.filter(host => !newHosts.includes(host));
     if (oldHosts.length) push('Can also connect to: ' + oldHosts.join(', ') + '.', false);
     if (newHosts.length) push('Can also connect to: ' + newHosts.join(', ') + '.', true);
+  }
+  if (manifest.discover?.bonjour) {
+    const what = DEVICE_NAMES[manifest.discover.bonjour] || 'compatible';
+    push(`Finds ${what} devices on your network by itself and reaches them on port ${manifest.discover.port}, with no connection to add. It can’t reach any other device, and Dashledge never sends it a credential.`, addedOf('discover').length);
   }
   if (addedOf('command').length) push('Adds commands its view can run: ' + addedOf('command').join(', ') + '.', true);
   if (manifest.collector) lines.push('Runs a collector with full access to this Mac. Bundled widgets only.');
@@ -128,6 +135,9 @@ export function grantSummary(grants = []) {
     snmp: {oids: of('snmp')},
     links: of('link'),
   };
+  // `_sonos._tcp:1400 (http, ws)`, as grants.rs writes it.
+  const found = of('discover').map(v => /^(\S+):(\d+)/.exec(v)).find(Boolean);
+  if (found) manifest.discover = {bonjour: found[1], port: Number(found[2])};
   if (!manifest.sources?.types?.length && manifest.sources) delete manifest.sources.types;
   return permissionSummary(manifest);
 }

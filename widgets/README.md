@@ -264,6 +264,20 @@ Set `sources.auth` to how the server expects its credential:
 - Your connector reads the device; Dashledge adds the community or the SNMPv3 keys and hands back only the values. `data`, `actions`, `streams`, and `images` or `media` under the connection are HTTP, so an SNMP widget doesn't declare them.
 - Test reads the device's system group. Leave out `test` routes, and set `displayName.serverField` to the field your connector emits sysName in.
 
+<a id="devices-found-on-the-network"></a>**Devices found on the network.** Some products are a household of devices rather than one server, such as Sonos speakers, and each device answers only for itself at its own address, which the router may change. Instead of `sources`, such a widget declares `discover`, and the user adds nothing:
+
+```json
+"discover": {"bonjour": "_sonos._tcp", "port": 1400, "schemes": ["http", "ws"], "household": "hhid"},
+"connector": {"entry": "connector.js"}
+```
+
+- Dashledge browses Bonjour for the service and resolves each device's address itself. Only private and link-local addresses count, never one a TXT record or a device's reply names.
+- Your connector reads the list with `dashledge.devices()` and hears changes with `dashledge.onDevices()`. It may reach `http://${device.host}:${port}/` and `ws://${device.host}:${port}/` with the declared schemes and port, and nothing else on the network. Discovered devices have no saved CA, so TLS isn't offered.
+- `household` names a TXT key that groups devices into systems; each device carries its value. With more than one system on the network, offer the user a choice with a `dynamic` setting.
+- No credential ever goes to a device. A widget that discovers declares no `sources`, `data`, `actions` or `streams`. Relative `images` routes are fetched from the devices it found, taking turns, so a page of pictures doesn't wait on one device; each picture is cached by its path, whichever device served it.
+- The service type must be one Dashledge lists (`_sonos._tcp` today), because macOS lets an app browse only the types in its `NSBonjourServices`. Ask for a new one in an issue.
+- The install sheet names the devices and the port, and Settings → Connections lists what was found under **On this network**.
+
 Every request Dashledge makes to a connection names it as `User-Agent: Dashledge/<version>`, such as `Dashledge/0.12.1`. Some servers refuse requests without one: CrowdSec's Local API refuses a machine's sign-in. A connector may send its own `User-Agent` instead.
 
 For sign-in forms, Dashledge signs in when it first needs to and keeps the session in memory. If the server answers 401 or 403 later, it signs in once more. Test always signs in fresh. The connection form asks for a username on its own when the auth sends one: `basic`, or `{user}` in a header format or sign-in form.
@@ -319,7 +333,7 @@ Everything is plain text. `setup` needs Dashledge 0.10.0, so set `minAppVersion`
 **Several servers in one placement.** With `"max": 4`, a placement holds up to four connections, such as Radarr and Sonarr behind one reverse proxy. A connector sees them all in `dashledge.connections`, and each request carries the credential of the connection whose address it falls under. See [Several connections](example/README.md#several-connections).
 ## Artwork and live video
 
-**Images.** Add `"images"` to `permissions` and list route patterns in `images`. `Dashledge.image(path)` resolves with a `blob:` URL for an `<img>`. Dashledge fetches the image with the connection's credential and accepts only JPEG, PNG, GIF or WebP. It caches images for 10 minutes; pass `{fresh: true}` for camera snapshots. Full URLs on a declared connector host work too, such as `https://image.tmdb.org/t/p/*/*`. When a server serves images only through its API, pin the query pairs that pick the image command, such as `api/v2?cmd=pms_image_proxy`: the view then can't use the image grant to call any other command.
+**Images.** Add `"images"` to `permissions` and list route patterns in `images`. `Dashledge.image(path)` resolves with a `blob:` URL for an `<img>`. Dashledge fetches the image with the connection's credential and accepts only JPEG, PNG, GIF or WebP. It caches images for 10 minutes; pass `{fresh: true}` for camera snapshots. Full URLs on a declared connector host work too, such as `https://image.tmdb.org/t/p/*/*`. When a server serves images only through its API, pin the query pairs that pick the image command, such as `api/v2?cmd=pms_image_proxy`: the view then can't use the image grant to call any other command. A request's query may be up to 1,024 characters of letters, digits and `- _ . ~ = & , : % +`. Escape anything else, such as `(` as `%28`.
 
 **Video clips.** Add `"media"` to `permissions` and declare the clip routes in `media`, written like `images` patterns. `Dashledge.media.open(path)` downloads an MP4, WebM or audio file once and resolves with a `url` a `<video>` plays and seeks from this Mac. Copy [`example/samples/clip-player.js`](example/samples/clip-player.js) for touch-sized controls and the muted fallback. HLS playlists aren't played: ask the server for its MP4.
 

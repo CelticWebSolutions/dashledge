@@ -17,10 +17,11 @@
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Dashledge measures Spotify or Music audio on this Mac to draw the live spectrum.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Connect to the dashboard servers you add in Settings.</string>
+	<string>Connect to the dashboard servers you add in Settings, and find speakers and bridges on your network.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_lutron._tcp</string>
+		<string>_sonos._tcp</string>
 	</array>
 	<key>LSUIElement</key>
 	<true/>

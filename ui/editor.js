@@ -23,7 +23,7 @@ import {lookPicker,refreshPicker} from './system-look.js';
 import {updateView,updateSummary,updateBusy} from './update-status.js';
 import {renderMarketplace,submissionFields} from './marketplace.js';
 import {widgetState,widgetTrust,NEEDS_YOU,ATTENTION} from './widget-state.js';
-import {serverGroups,serverHealth,MAC_ACCESS,accessState,accessValue,accessGroups} from './connections-view.js';
+import {serverGroups,serverHealth,MAC_ACCESS,accessState,accessValue,accessGroups,networkGroups} from './connections-view.js';
 import {dockLockView,DOCK_LOCK_ABOUT,DOCK_LOCK_OPTION,dockLockLimits,permissionText} from './dock-lock.js';
 import {needsYou,overviewCounts} from './overview.js';
 import {touchscreenOptions} from './touchscreens.js';
@@ -1019,7 +1019,8 @@ function connectionsTab(){
   const titleOf=kind=>widgetInfo(config,kind)?.title||titles[kind]||kind;
   // Servers.
   const servers=panel('Servers'),groups=serverGroups(config,titleOf);
-  if(!groups.length)servers.append(el('p','empty-info','No servers yet. Add a connection to show a server on the Edge.'));
+  const finders=(config.plugins||[]).filter(e=>e.discover&&installed(config,e.id)).map(e=>e.id);
+  if(!groups.length&&!finders.length)servers.append(el('p','empty-info','No servers yet. Add a connection to show a server on the Edge.'));
   const healthText={connected:['Connected','ok'],attention:['Needs attention','danger'],checking:['Checking…','muted'],untested:['Not tested','muted']};
   const local=host=>['127.0.0.1','localhost','::1'].includes(host);
   for(const group of groups){
@@ -1056,6 +1057,25 @@ function connectionsTab(){
       line.append(known?tag(kind):el('span','kind-icon'),details,actions);box.append(line);
     }
     paint();servers.append(box);
+  }
+  // Devices widgets find on the network themselves, with no connection to add: each
+  // discovering widget's systems, what it found and who uses it. Read-only.
+  for(const kind of finders){
+    const d=widgetInfo(config,kind).discover,box=el('section','server-group'),head=el('div','server-head'),badge=el('span','market-badge muted'),body=el('div');
+    head.append(el('strong','','On this network'),badge);box.append(head,body);
+    badge.textContent='Looking…';
+    const show=list=>{
+      const groups=networkGroups(list);
+      badge.textContent=groups.length?'Found':'None found';badge.className='market-badge '+(groups.length?'ok':'muted');
+      body.replaceChildren(...(groups.length?groups.map(g=>{
+        const line=el('div','service-row'),details=el('div','service-identity');
+        const what=g.count+' '+(g.count===1?'device':'devices')+(groups.length>1?' · system '+g.household.slice(-6):'');
+        details.append(button(titleOf(kind),()=>widgetSettings(kind),'market-open service-name'),el('small','sub',what+' · found automatically, no connection to add'),el('small','sub',g.names.join(', ')));
+        line.append(tag(kind),details);return line;
+      }):[el('p','sub',`Nothing found yet. This Mac must be on the same network, and macOS must allow Dashledge to find devices on your local network.`)]));
+    };
+    const load=(again)=>invoke('discovered_devices',{service:d.bonjour,household:d.household||null}).then(list=>{if(!box.isConnected)return;show(list);if(!list.length&&again)setTimeout(()=>load(false),3000)}).catch(e=>{badge.textContent='Couldn’t look';body.replaceChildren(el('p','sub',String(e)))});
+    load(true);servers.append(box);
   }
   // Test what hasn't been tested while Settings has been open, so every host says how it is.
   for(const t of tests)if(!sourcesStatus.has(t.key))t.test();
