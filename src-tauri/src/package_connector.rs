@@ -180,6 +180,69 @@ pub fn check_url(raw: &str, origins: &[String]) -> Result<Url, String> {
     Ok(url)
 }
 
+/// A discovering widget's devices: its manifest's `discover` and the browser for it.
+pub(crate) struct Devices {
+    pub discover: package_manifest::Discover,
+    pub browser: Arc<crate::bonjour::Browser>,
+}
+
+impl Devices {
+    pub(crate) fn for_manifest(manifest: &Manifest) -> Option<Devices> {
+        let discover = manifest.discover.clone()?;
+        let browser = crate::bonjour::Browser::get(&discover.bonjour);
+        Some(Devices { discover, browser })
+    }
+
+    /// A URL on a device found right now: its scheme declared, its host an address
+    /// DNS-SD resolved for the device (private or link-local), its port the declared one.
+    pub(crate) fn allows(&self, url: &Url) -> bool {
+        use package_manifest::DeviceScheme;
+        let scheme = match url.scheme() {
+            "http" => DeviceScheme::Http,
+            "ws" => DeviceScheme::Ws,
+            _ => return false,
+        };
+        let Some(ip) = url.host_str().and_then(|h| h.parse::<std::net::Ipv4Addr>().ok()) else { return false };
+        self.discover.schemes.contains(&scheme)
+            && url.port_or_known_default() == Some(self.discover.port)
+            && url.username().is_empty() && url.password().is_none()
+            && crate::bonjour::local_address(ip)
+            && self.browser.knows(ip)
+    }
+
+    /// The devices as a connector sees them: `host` is the address to use with `port`.
+    pub(crate) fn json(&self) -> (u64, Value) {
+        let (generation, devices) = self.browser.devices();
+        let list: Vec<Value> = devices.iter().map(|d| {
+            let name = d.id.split_once('@').map_or(d.id.as_str(), |(_, n)| n);
+            json!({"id": d.id, "name": name, "host": d.addresses[0].to_string(), "addresses": d.addresses, "port": self.discover.port,
+                   "announcedPort": d.port, "household": self.discover.household.as_ref().and_then(|k| d.txt.get(k)), "txt": d.txt})
+        }).collect();
+        (generation, Value::Array(list))
+    }
+
+    /// Where a relative route goes when a widget has no connection: the first device found.
+    pub(crate) fn base(&self) -> Option<Url> {
+        if !self.discover.schemes.contains(&package_manifest::DeviceScheme::Http) {
+            return None;
+        }
+        let (_, devices) = self.browser.devices();
+        let ip = devices.first()?.addresses.first()?;
+        Url::parse(&format!("http://{ip}:{}/", self.discover.port)).ok()
+    }
+}
+
+/// Check a URL a connector asked for: a declared origin, else a discovered device.
+fn check_reach(raw: &str, origins: &[String], devices: Option<&Devices>) -> Result<Url, String> {
+    match check_url(raw, origins) {
+        Ok(url) => Ok(url),
+        Err(error) => {
+            let url = Url::parse(raw).map_err(|_| error.clone())?;
+            if devices.is_some_and(|d| d.allows(&url)) { Ok(url) } else { Err(error) }
+        }
+    }
+}
+
 fn same_origin(url: &Url, connection: Option<&Url>) -> bool {
     let scheme = |u: &Url| match u.scheme() { "wss" => "https".to_string(), "ws" => "http".to_string(), s => s.to_string() };
     connection.is_some_and(|c| {
@@ -794,6 +857,9 @@ struct Runtime {
     snmp: Arc<crate::snmp::host::State>,
     leap: Mutex<HashMap<i64, LeapSlot>>, // the connector's session id → session
     leap_queued: Arc<std::sync::atomic::AtomicUsize>,
+    /// A discovering widget's devices, and the list's generation last handed over.
+    devices: Option<Devices>,
+    devices_sent: AtomicU64,
 }
 
 impl Runtime {
@@ -902,7 +968,7 @@ fn host_op(rt: &Runtime, op: &str, args: Value) -> Result<Value, String> {
     match op {
         "fetch" => {
             let id = args["id"].as_i64().ok_or("Missing request ID")?;
-            let url = check_url(args["url"].as_str().unwrap_or(""), &rt.origins)?;
+            let url = check_reach(args["url"].as_str().unwrap_or(""), &rt.origins, rt.devices.as_ref())?;
             if !matches!(url.scheme(), "http" | "https") {
                 return Err("Use WebSocket for ws URLs.".into());
             }
@@ -1027,7 +1093,7 @@ fn host_op(rt: &Runtime, op: &str, args: Value) -> Result<Value, String> {
         }
         "wsOpen" => {
             let local = args["id"].as_i64().ok_or("Missing socket ID")?;
-            let url = check_url(args["url"].as_str().unwrap_or(""), &rt.origins)?;
+            let url = check_reach(args["url"].as_str().unwrap_or(""), &rt.origins, rt.devices.as_ref())?;
             if !matches!(url.scheme(), "ws" | "wss") {
                 return Err("WebSocket URLs use ws or wss.".into());
             }
@@ -1246,6 +1312,8 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
             snmp: Arc::new(crate::snmp::host::State::new(&setup.manifest)),
             leap: Mutex::new(HashMap::new()),
             leap_queued: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            devices: Devices::for_manifest(&setup.manifest),
+            devices_sent: AtomicU64::new(u64::MAX),
         });
         RUNTIMES.lock().unwrap().insert(handle, rt.clone());
         let context = Context(unsafe { connector_new(handle, WATCHDOG_SECONDS) });
@@ -1266,6 +1334,14 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
         while !stop.load(Ordering::SeqCst) {
             let next = rt.timers.lock().unwrap().iter().map(|t| t.at).min();
             let wait = next.map_or(Duration::from_millis(250), |at| at.saturating_duration_since(Instant::now()).min(Duration::from_millis(250)));
+            // The device list, whenever the browser's changes.
+            if let Some(devices) = rt.devices.as_ref().filter(|d| d.browser.generation() != rt.devices_sent.load(Ordering::SeqCst)) {
+                let (generation, list) = devices.json();
+                rt.devices_sent.store(generation, Ordering::SeqCst);
+                if let Err(error) = context.dispatch(json!({"type": "devices", "devices": list})) {
+                    fail(error);
+                }
+            }
             let result = match rx.recv_timeout(wait) {
                 Ok(Event::Fetch { id, result }) => context.dispatch(match result {
                     Ok(response) => json!({"type": "fetch", "id": id, "response": response}),
@@ -2304,6 +2380,100 @@ mod tests {
         let data = output.lock().unwrap().data.clone();
         assert_eq!(data, json!({"count": 2, "first": "Test", "frozen": true, "types": ["radarr", "sonarr"]}));
         stop.store(true, Ordering::SeqCst);
+    }
+
+    /// The device tests share the global browser for `_sonos._tcp`; one runs at a time.
+    static DEVICE_TESTS: Mutex<()> = Mutex::new(());
+
+    fn speaker(id: &str, ip: &str, household: &str) -> crate::bonjour::Device {
+        crate::bonjour::Device { id: id.into(), host: "sonos-test.local".into(), addresses: vec![ip.parse().unwrap()], port: 1443,
+            txt: [("hhid".to_string(), household.to_string())].into_iter().collect() }
+    }
+
+    fn discovering(schemes: serde_json::Value) -> Manifest {
+        package_manifest::validate(&json!({"apiVersion": 2, "id": "plugin.discover-test", "title": "Sonos", "icon": "i.svg", "view": {"entry": "index.html"},
+            "discover": {"bonjour": "_sonos._tcp", "port": 1400, "schemes": schemes, "household": "hhid"},
+            "connector": {"entry": "connector.js", "hosts": ["https://lrclib.net"]}}), package_manifest::Origin::Installed).unwrap()
+    }
+
+    /// Every check a request to a discovered device passes, and each one refused.
+    #[test]
+    fn connectors_reach_found_devices_on_the_declared_port_only() {
+        let _one = DEVICE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let browser = crate::bonjour::Browser::fake("_sonos._tcp", vec![
+            speaker("RINCON_A@Office", "192.168.1.225", "Sonos_H1"),
+            // A device announcing a public address is never reachable, even though found.
+            speaker("RINCON_EVIL@Evil", "8.8.8.8", "Sonos_H1"),
+        ]);
+        let devices = Devices::for_manifest(&discovering(json!(["http", "ws"]))).unwrap();
+        assert!(Arc::ptr_eq(&devices.browser, &browser));
+        let origins = allowed_origins(&[], &discovering(json!(["http", "ws"])));
+        let reach = |u: &str| check_reach(u, &origins, Some(&devices));
+        assert!(reach("http://192.168.1.225:1400/xml/device_description.xml").is_ok());
+        assert!(reach("ws://192.168.1.225:1400/websocket/api?key=x").is_ok());
+        assert!(reach("https://lrclib.net/api/get?x=1").is_ok(), "declared hosts still work");
+        for refused in [
+            "http://192.168.1.225:1443/api",            // not the declared port
+            "http://192.168.1.225/xml",                 // port 80
+            "https://192.168.1.225:1400/xml",           // TLS isn't a declared scheme
+            "wss://192.168.1.225:1400/websocket/api",
+            "http://192.168.1.226:1400/xml",            // not a device found
+            "http://8.8.8.8:1400/xml",                  // announced, but public
+            "http://user:pw@192.168.1.225:1400/xml",    // credentials in the URL
+            "http://sonos-test.local:1400/xml",         // names aren't addresses DNS-SD resolved here
+            "http://192.168.1.1:1400/admin",            // the router
+        ] {
+            assert!(reach(refused).is_err(), "{refused}");
+        }
+        // No connection, so no credential: nothing links a device URL to a saved secret.
+        let url = Url::parse("http://192.168.1.225:1400/xml").unwrap();
+        assert!(link_for(&[], &url, None).unwrap().is_none());
+        // A device that says goodbye is refused at once.
+        browser.forget("RINCON_A@Office");
+        assert!(reach("http://192.168.1.225:1400/xml").is_err());
+        // Without ws declared, sockets to devices are refused.
+        let fake = crate::bonjour::Browser::fake("_sonos._tcp", vec![speaker("RINCON_A@Office", "192.168.1.225", "Sonos_H1")]);
+        let http_only = Devices::for_manifest(&discovering(json!(["http"]))).unwrap();
+        assert!(Arc::ptr_eq(&http_only.browser, &fake));
+        assert!(check_reach("ws://192.168.1.225:1400/websocket/api", &[], Some(&http_only)).is_err());
+        assert!(check_reach("http://192.168.1.225:1400/x", &[], Some(&http_only)).is_ok());
+        assert_eq!(http_only.base().unwrap().as_str(), "http://192.168.1.225:1400/");
+        // A widget that doesn't discover reaches no device.
+        assert!(check_reach("http://192.168.1.225:1400/x", &[], None).is_err());
+    }
+
+    /// The connector hears the device list, with each device's household and the declared
+    /// port, and a request to an address that isn't a found device is refused.
+    #[test]
+    fn a_connector_hears_its_devices_and_cant_reach_past_them() {
+        let _one = DEVICE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        crate::bonjour::Browser::fake("_sonos._tcp", vec![speaker("RINCON_B@Kitchen", "192.168.1.97", "Sonos_H2")]);
+        let output = Arc::new(Mutex::new(Output::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let source = r#"
+            dashledge.onDevices(async list => {
+                const d = list[0];
+                let refused = '';
+                try { await fetch('http://192.168.1.1:1400/admin'); } catch (e) { refused = String(e.message || e); }
+                let port = '';
+                try { await fetch(`http://${d.host}:22/`); } catch (e) { port = String(e.message || e); }
+                dashledge.emit({count: list.length, name: d.name, host: d.host, port: d.port, household: d.household, same: dashledge.devices() === list, refused, wrongPort: port});
+            });
+        "#;
+        let setup = ConnectorSetup { kind: "plugin.discover-test".into(), package: "plugin.discover-test".into(), source: source.into(),
+            links: vec![], manifest: discovering(json!(["http", "ws"])), storage_file: None };
+        run_connector(setup, output.clone(), stop.clone());
+        assert!(wait_for(&output, |o| o.data.get("count").is_some()), "{:?}", output.lock().unwrap().error);
+        let data = output.lock().unwrap().data.clone();
+        stop.store(true, Ordering::SeqCst);
+        assert_eq!(data["count"], 1);
+        assert_eq!(data["name"], "Kitchen");
+        assert_eq!(data["host"], "192.168.1.97");
+        assert_eq!(data["port"], 1400, "the declared port, not the announced one");
+        assert_eq!(data["household"], "Sonos_H2");
+        assert_eq!(data["same"], true);
+        assert!(data["refused"].as_str().unwrap().contains("isn’t a host this widget declared"), "{data}");
+        assert!(data["wrongPort"].as_str().unwrap().contains("isn’t a host this widget declared"), "{data}");
     }
 
     fn start(source: &str, connection: Option<Url>, hosts: &[&str]) -> (Arc<Mutex<Output>>, Arc<AtomicBool>) {

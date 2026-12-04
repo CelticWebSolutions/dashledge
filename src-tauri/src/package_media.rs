@@ -209,7 +209,13 @@ pub async fn package_image(app: tauri::AppHandle, id: String, viewer: String, pa
         return Err("This widget didn’t declare the images permission.".into());
     }
     let target = connection.as_ref().map(|c| Target::new(&kind, &c.address)).transpose()?;
-    let url = image_url(&manifest, target.as_ref(), &path)?;
+    // A discovering widget has no connection: its relative routes are on a device it found,
+    // which gets no credential.
+    let device = match (&target, package_connector::Devices::for_manifest(&manifest)) {
+        (None, Some(devices)) => devices.base().map(|base| Target { account: base.clone(), base }),
+        _ => None,
+    };
+    let url = image_url(&manifest, target.as_ref().or(device.as_ref()), &path)?;
     let key = format!("{kind}|{url}");
     let now = now_ms();
     let keep = self::keep_until(keep_until, now);

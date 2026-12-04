@@ -294,9 +294,36 @@ impl Browser {
         (self.generation.load(Ordering::SeqCst), list.values().cloned().collect())
     }
 
+    /// Bumped whenever the device list changes; cheap to read.
+    pub fn generation(&self) -> u64 {
+        *self.asked.lock().unwrap() = Instant::now();
+        self.generation.load(Ordering::SeqCst)
+    }
+
     /// Whether `ip` is an address of a device found right now.
     pub fn knows(&self, ip: Ipv4Addr) -> bool {
         self.devices.lock().unwrap().values().any(|d| d.addresses.contains(&ip))
+    }
+
+    /// A browser holding `devices`, with no browse behind it, registered for `service`.
+    #[cfg(test)]
+    pub(crate) fn fake(service: &str, devices: Vec<Device>) -> Arc<Browser> {
+        let browser = Arc::new(Browser {
+            service: service.to_string(),
+            devices: Mutex::new(devices.into_iter().map(|d| (d.id.clone(), d)).collect()),
+            generation: AtomicU64::new(1),
+            asked: Mutex::new(Instant::now()),
+            stopped: AtomicBool::new(false),
+        });
+        BROWSERS.lock().unwrap().insert(service.to_string(), browser.clone());
+        browser
+    }
+
+    /// Takes a device away, as a goodbye does.
+    #[cfg(test)]
+    pub(crate) fn forget(&self, id: &str) {
+        self.devices.lock().unwrap().remove(id);
+        self.changed();
     }
 
     fn changed(&self) {

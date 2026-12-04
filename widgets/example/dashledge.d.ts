@@ -383,6 +383,30 @@ declare namespace DashledgeConnector {
     readonly snmp: Snmp;
     /** A LEAP session with the placement's i-th connection (default 0), which must use the `lutron-leap` auth. One session per connection; Dashledge owns the TLS socket and the paired certificate. */
     leap(connection?: number): LeapSession;
+    /** For a manifest that declares `discover`: the devices found on the network right now. Reach one at `http://${host}:${port}/` or `ws://${host}:${port}/` (the declared schemes and port); Dashledge refuses every other address and never sends a credential to a device. */
+    devices(): ReadonlyArray<Readonly<Device>>;
+    /** Called with the new list whenever a device appears, moves to a new address or goes away. The first list arrives shortly after the connector starts. */
+    onDevices(handler: (devices: ReadonlyArray<Readonly<Device>>) => void): void;
+  }
+
+  /** A device a discovering widget found over Bonjour. */
+  interface Device {
+    /** The announced instance name, unique per service, such as `RINCON_7828CA0FB27E01400@Office`. */
+    id: string;
+    /** The instance name after its first `@`, or the whole name. */
+    name: string;
+    /** The device's first private address, as DNS-SD resolved it. */
+    host: string;
+    /** All of its private or link-local IPv4 addresses. */
+    addresses: ReadonlyArray<string>;
+    /** The port to use: the manifest's `discover.port`. */
+    port: number;
+    /** The port the service announced, which may differ. */
+    announcedPort: number;
+    /** The value of the TXT key `discover.household` names, which groups devices into systems; null without one. */
+    household: string | null;
+    /** The announced TXT record, keys lowercased. Data, not addresses: never reach a host it names. */
+    txt: Readonly<Record<string, string>>;
   }
 
   /** A LEAP message as a Lutron bridge sends it: `{CommuniqueType, Header, Body}`. */
