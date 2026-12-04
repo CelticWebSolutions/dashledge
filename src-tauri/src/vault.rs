@@ -320,6 +320,28 @@ pub fn music_put(kind: &str, id: u32, household: &str, sign_in: Option<crate::sm
         Ok(())
     })
 }
+/// A package's music-service sign-ins, as (service id, household), for Settings.
+pub fn music_list(kind: &str) -> Result<Vec<(u32, String)>, String> {
+    transaction(|entries| Ok(music_of(entries, kind)))
+}
+fn music_of(entries: &Entries, kind: &str) -> Vec<(u32, String)> {
+    let prefix = format!("{kind}|smapi://");
+    entries.iter()
+        .filter(|(account, value)| account.starts_with(&prefix) && value.music.is_some())
+        .filter_map(|(account, _)| {
+            let (id, household) = account[prefix.len()..].split_once('/')?;
+            Some((id.parse().ok()?, household.to_string()))
+        })
+        .collect()
+}
+/// Forget every music-service sign-in a package holds, as when it's uninstalled.
+pub fn music_forget_all(kind: &str) -> Result<(), String> {
+    let prefix = format!("{kind}|smapi://");
+    transaction(|entries| {
+        entries.retain(|account, _| !account.starts_with(&prefix));
+        Ok(())
+    })
+}
 pub fn music_set(kind: &str, id: u32, household: &str, sign_in: &crate::smapi::SignIn) -> Result<(), String> {
     music_put(kind, id, household, Some(sign_in.clone()))
 }
@@ -368,6 +390,25 @@ pub async fn recover_credential(
     .await
     .map_err(|_| "Recovery interrupted".to_string())?
 }
+#[cfg(test)]
+mod music_tests {
+    use super::*;
+
+    #[test]
+    fn a_packages_music_sign_ins_are_listed_by_service_and_household_and_no_others() {
+        let mut entries = Entries::default();
+        let signed = |household: &str| Credential { music: Some(crate::smapi::SignIn { token: "t".into(), key: "k".into(), device_id: "d".into(), household: household.into() }), ..Default::default() };
+        entries.insert(id("plugin.sonos", &music_base(12, "Sonos_A.1").unwrap()), signed("Sonos_A.1"));
+        entries.insert(id("plugin.sonos", &music_base(204, "Sonos_B").unwrap()), signed("Sonos_B"));
+        entries.insert(id("plugin.other", &music_base(12, "Sonos_A.1").unwrap()), signed("Sonos_A.1"));
+        entries.insert("plugin.sonos|https://example".into(), Credential { key: Some("x".into()), ..Default::default() });
+        let mut found = music_of(&entries, "plugin.sonos");
+        found.sort();
+        assert_eq!(found, vec![(12, "Sonos_A.1".to_string()), (204, "Sonos_B".to_string())]);
+        assert!(music_base(12, "Sonos <x>").is_err());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

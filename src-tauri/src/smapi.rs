@@ -483,6 +483,29 @@ pub fn package_music_linked(id: String, viewer: String, service: u32, household:
     Ok(vault().0(&kind, service, &household)?.is_some())
 }
 
+// --------------------------------------------------------------- Settings ----
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Listed {
+    pub service: u32,
+    pub household: String,
+}
+
+/// A package's music-service sign-ins, for Settings → Connections. Settings only.
+#[tauri::command]
+pub fn music_sign_ins(window: tauri::WebviewWindow, kind: String) -> Result<Vec<Listed>, String> {
+    crate::package_store::settings_only(&window)?;
+    Ok(crate::vault::music_list(&kind)?.into_iter().map(|(service, household)| Listed { service, household }).collect())
+}
+
+/// Forget one sign-in, from Settings → Connections.
+#[tauri::command]
+pub fn music_sign_out(window: tauri::WebviewWindow, kind: String, service: u32, household: String) -> Result<(), String> {
+    crate::package_store::settings_only(&window)?;
+    crate::vault::music_put(&kind, service, &household, None)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
