@@ -320,6 +320,7 @@ dashledge.emit(data);               // send JSON-compatible data (up to 1 MiB) t
 await dashledge.snmp.get(['1.3.6.1.2.1.1.5.0']); // SNMP reads with the snmp permission: get, next, bulk, walk
 dashledge.devices();                // with `discover`: [{id, name, host, addresses, port, announcedPort, household, txt}]
 dashledge.onDevices(list => {});     // the list again whenever a device appears, moves or goes away
+await dashledge.musicService(12, 'search', {id: 'tracks', term: 'jazz'}, {household}); // with `music.services`: {xml}
 console.log(...);                    // also info, warn, error and debug; shown in the connector log
 ```
 
@@ -353,6 +354,10 @@ console.log(...);                    // also info, warn, error and debug; shown 
   - Every OID must lie inside `snmp.oids`. Values past those subtrees, which `next` and `bulk` can reach, are dropped (`next` keeps an `endOfMibView` in their place). There's no `set`: Dashledge only reads.
   - Dashledge adds the community or the SNMPv3 keys and never shows them to the connector; a value that repeats one is masked with `*`. A connector may have 4 SNMP requests running and 64 waiting; past that a call rejects with "SNMP is busy".
 - **`dashledge.devices()`**, for a widget that declares `discover` instead of `sources` (see [widgets/README.md](../README.md#devices-found-on-the-network)), lists the devices Dashledge found over Bonjour. `host` is a private address DNS-SD resolved; reach it at `http://${host}:${port}/` or `ws://${host}:${port}/`, with the declared `port` and `schemes` only. `name` is the instance name after its first `@`, `household` the value of the TXT key `discover.household` names, and `txt` the whole TXT record, keys lowercased. TXT values are data: Dashledge refuses any host one names. The first list arrives shortly after the connector starts; `onDevices` hears every change. No credential goes to a device.
+- **`dashledge.musicService(id, method, args, {household})`**, with the `music.services` permission (see [widgets/README.md](../README.md#music-services)), calls a service the manifest's `musicServices` declare and resolves with `{xml}`, the service's reply.
+  - Only reads: `getMetadata` (`id`, `index`, `count`, `recursive`), `search` (`id`, `term`, `index`, `count`), `getMediaMetadata` and `getExtendedMetadata` (`id`) and `getLastUpdate`. Any other method or argument is refused. Text is at most 512 characters, `count` 1–100.
+  - Dashledge builds the request, adds the sign-in the user made for that household, and masks it with `*` if the reply repeats it. When the service hands out a new token, Dashledge keeps it and sends the call again.
+  - Without a sign-in the call rejects with `Sign in to <service> first.`, and when the service no longer accepts it with `Sign in to <service> again.` Other refusals are fixed text too, never the service's own message. A connector may have 2 calls running and 16 waiting.
 - **A connector that runs for more than two seconds without returning is stopped**, and the view receives the error. Waiting on `fetch` or a timer doesn't count.
 
 ## Legacy single-value widgets

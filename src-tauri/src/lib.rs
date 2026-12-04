@@ -51,6 +51,7 @@ mod package_stream;
 mod vault;
 mod sessions;
 mod snmp;
+mod smapi;
 mod spaces;
 mod leap;
 mod bonjour;

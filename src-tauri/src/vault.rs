@@ -38,6 +38,9 @@ pub struct Credential {
     /// username is `user` and the authentication passphrase is `key`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snmp: Option<SnmpUsm>,
+    /// A music service's sign-in (`smapi.rs`), under `smapi://<service id>/<household>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub music: Option<crate::smapi::SignIn>,
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -228,7 +231,7 @@ fn legacy(
     } else {
         None
     };
-    Ok(Credential { key, ca, user: None, snmp: None })
+    Ok(Credential { key, ca, user: None, snmp: None, music: None })
 }
 
 pub fn get(kind: &str, base: &reqwest::Url) -> Result<Credential, String> {
@@ -293,6 +296,32 @@ pub fn set_ca(kind: &str, base: &reqwest::Url, ca: Option<String>) -> Result<(),
         apply_ca(entries.entry(id(kind, base)).or_default(), ca);
         Ok(())
     })
+}
+/// Where a package's sign-in to a music service is kept: one entry per service and household.
+fn music_base(id: u32, household: &str) -> Result<reqwest::Url, String> {
+    if !crate::smapi::household_ok(household) {
+        return Err("Name the household the sign-in is for.".into());
+    }
+    reqwest::Url::parse(&format!("smapi://{id}/{household}")).map_err(|_| "Name the household the sign-in is for.".to_string())
+}
+pub fn music_get(kind: &str, id: u32, household: &str) -> Result<Option<crate::smapi::SignIn>, String> {
+    let base = music_base(id, household)?;
+    transaction(|entries| Ok(entries.get(&self::id(kind, &base)).and_then(|c| c.music.clone())))
+}
+/// Keep a sign-in, or forget it with `None`.
+pub fn music_put(kind: &str, id: u32, household: &str, sign_in: Option<crate::smapi::SignIn>) -> Result<(), String> {
+    let base = music_base(id, household)?;
+    transaction(|entries| {
+        let account = self::id(kind, &base);
+        match sign_in {
+            Some(s) => entries.entry(account).or_default().music = Some(s),
+            None => { entries.remove(&account); }
+        }
+        Ok(())
+    })
+}
+pub fn music_set(kind: &str, id: u32, household: &str, sign_in: &crate::smapi::SignIn) -> Result<(), String> {
+    music_put(kind, id, household, Some(sign_in.clone()))
 }
 #[tauri::command]
 pub async fn unlock_connections() -> Result<(), String> {
@@ -372,6 +401,7 @@ mod tests {
                 ca: Some("fixture-ca".into()),
                 user: Some("fixture-user".into()),
                 snmp: None,
+                music: None,
             },
         );
         save(&path, &key, &entries).unwrap();
@@ -383,19 +413,19 @@ mod tests {
     }
     #[test]
     fn a_new_token_keeps_the_certificate_and_only_remove_clears_it() {
-        let mut value = Credential { key: Some("old".into()), ca: Some("pem".into()), user: None, snmp: None };
+        let mut value = Credential { key: Some("old".into()), ca: Some("pem".into()), user: None, snmp: None, music: None };
         apply_secret(&mut value, "new".into());
-        assert!(value == Credential { key: Some("new".into()), ca: Some("pem".into()), user: None, snmp: None });
+        assert!(value == Credential { key: Some("new".into()), ca: Some("pem".into()), user: None, snmp: None, music: None });
         apply_ca(&mut value, Some("pem-2".into()));
-        assert!(value == Credential { key: Some("new".into()), ca: Some("pem-2".into()), user: None, snmp: None });
+        assert!(value == Credential { key: Some("new".into()), ca: Some("pem-2".into()), user: None, snmp: None, music: None });
         apply_ca(&mut value, None);
-        assert!(value == Credential { key: Some("new".into()), ca: None, user: None, snmp: None });
+        assert!(value == Credential { key: Some("new".into()), ca: None, user: None, snmp: None, music: None });
         apply_secret(&mut value, String::new());
         assert!(value == Credential::default());
     }
     #[test]
     fn a_username_is_kept_beside_the_token_and_old_vaults_still_load() {
-        let mut value = Credential { key: Some("pass".into()), ca: None, user: None, snmp: None };
+        let mut value = Credential { key: Some("pass".into()), ca: None, user: None, snmp: None, music: None };
         apply_user(&mut value, Some("admin".into()));
         assert!(value.user.as_deref() == Some("admin") && value.key.as_deref() == Some("pass"));
         apply_secret(&mut value, "new-pass".into());
@@ -420,7 +450,7 @@ mod snmp_tests {
     #[test]
     fn snmpv3_settings_sit_beside_the_key_and_old_vaults_still_load() {
         let usm = SnmpUsm { level: "authPriv".into(), auth_protocol: "SHA-256".into(), priv_protocol: "AES-128".into(), priv_key: Some("privacy-pass".into()) };
-        let mut value = Credential { key: Some("auth-pass".into()), ca: None, user: Some("monitor".into()), snmp: None };
+        let mut value = Credential { key: Some("auth-pass".into()), ca: None, user: Some("monitor".into()), snmp: None, music: None };
         apply_snmp(&mut value, Some(usm.clone()));
         apply_secret(&mut value, "new-auth-pass".into());
         assert!(value.snmp.as_ref() == Some(&usm) && value.user.as_deref() == Some("monitor"), "a new key keeps the SNMPv3 settings");

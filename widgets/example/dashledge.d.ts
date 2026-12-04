@@ -387,6 +387,9 @@ declare namespace DashledgeConnector {
     devices(): ReadonlyArray<Readonly<Device>>;
     /** Called with the new list whenever a device appears, moves to a new address or goes away. The first list arrives shortly after the connector starts. */
     onDevices(handler: (devices: ReadonlyArray<Readonly<Device>>) => void): void;
+    /** With `music.services`: a read-only call to a music service the manifest's `musicServices` declare, signed in for `household`. Dashledge builds the request and adds the sign-in; resolves with the service's reply as `{xml}`. Rejects with `Sign in to <service> first.` before the user signs in. */
+    musicService(service: number, method: 'getMetadata' | 'search' | 'getMediaMetadata' | 'getExtendedMetadata' | 'getLastUpdate',
+      args: {id?: string; term?: string; index?: number; count?: number; recursive?: boolean}, options: {household: string}): Promise<{xml: string}>;
   }
 
   /** A device a discovering widget found over Bonjour. */
