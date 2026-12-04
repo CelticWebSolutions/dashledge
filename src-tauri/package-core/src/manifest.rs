@@ -726,9 +726,11 @@ pub fn image_allows(pattern: &str, route: &str, query: Option<&str>) -> bool {
 }
 
 /// A query string an image request may carry: values views commonly pass for sizing
-/// and cache-busting, such as `h=360` or `lastWrite=638…`.
+/// and cache-busting, such as `h=360` or `lastWrite=638…`, or a whole escaped track URI,
+/// as a Sonos speaker's `getaa?u=x-file-cifs%3a%2f%2f…` art does (often 300–550 characters).
+pub const IMAGE_QUERY_MAX: usize = 1024;
 pub fn image_query(query: &str) -> bool {
-    query.len() <= 200 && query.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.~=&,:%+".contains(&b))
+    query.len() <= IMAGE_QUERY_MAX && query.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.~=&,:%+".contains(&b))
 }
 
 /// Request headers the app owns. A package's credential header may not be one of them.
@@ -1965,6 +1967,10 @@ mod tests {
         assert!(validate(&escaped, Origin::Installed).is_err(), "patterns stay unescaped; * matches escapes");
         assert_eq!(split_origin("https://api.example.com/t/p/*"), Some(("https://api.example.com", "t/p/*")));
         assert!(image_query("h=360&bbox=1") && !image_query("x=<script>"));
+        let art = format!("u={}&v=2175", "x-file-cifs%3a%2f%2fNAS%2fMusic%2f".repeat(20));
+        assert!(art.len() > 600 && image_query(&art), "an escaped track URI fits");
+        assert!(!image_query(&"a".repeat(IMAGE_QUERY_MAX + 1)));
+        assert!(!image_query("u=Album%20(2007)"), "parentheses must be escaped");
     }
 
     #[test]
