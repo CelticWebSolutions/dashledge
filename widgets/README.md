@@ -278,6 +278,18 @@ Set `sources.auth` to how the server expects its credential:
 - The service type must be one Dashledge lists (`_sonos._tcp` today), because macOS lets an app browse only the types in its `NSBonjourServices`. Ask for a new one in an issue.
 - The install sheet names the devices and the port, and Settings → Connections lists what was found under **On this network**.
 
+<a id="music-services"></a>**Music services.** A widget for a music system can search the user's music services, such as Spotify, through the protocol Sonos uses for them (SMAPI). It declares each service with the `music.services` permission:
+
+```json
+"permissions": ["music.services"],
+"musicServices": [{"id": 12, "name": "Spotify", "endpoint": "https://spotify-v5.ws.sonos.com/smapi", "link": "appLink"}],
+"connector": {"entry": "connector.js"}
+```
+
+- `id` is the service's Sonos ID, `endpoint` its SMAPI URL and `link` how the user signs in (`appLink` or `deviceLink`), all as the speaker's `MusicServices#ListAvailableServices` lists them. Up to 8 services. An endpoint is https on a public host name, with no port, query or user name.
+- The user signs in on the service's own page. Dashledge keeps the sign-in, and the widget never sees it.
+- The install sheet names each service, and an update that adds one waits for approval.
+
 Every request Dashledge makes to a connection names it as `User-Agent: Dashledge/<version>`, such as `Dashledge/0.12.1`. Some servers refuse requests without one: CrowdSec's Local API refuses a machine's sign-in. A connector may send its own `User-Agent` instead.
 
 For sign-in forms, Dashledge signs in when it first needs to and keeps the session in memory. If the server answers 401 or 403 later, it signs in once more. Test always signs in fresh. The connection form asks for a username on its own when the auth sends one: `basic`, or `{user}` in a header format or sign-in form.

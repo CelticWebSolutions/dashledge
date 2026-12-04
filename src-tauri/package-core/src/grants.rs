@@ -74,6 +74,9 @@ pub fn grants(manifest: &Manifest) -> BTreeSet<Grant> {
         let schemes: Vec<_> = discover.schemes.iter().map(json).collect();
         out.insert(grant("discover", format!("{}:{} ({})", discover.bonjour, discover.port, schemes.join(", "))));
     }
+    for service in &manifest.music_services {
+        out.insert(grant("musicService", format!("{} {} {}", service.id, service.name, service.endpoint)));
+    }
     for subtree in manifest.snmp.iter().flat_map(|s| &s.oids) {
         out.insert(grant("snmp", subtree.clone()));
     }
