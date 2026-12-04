@@ -264,6 +264,20 @@ Set `sources.auth` to how the server expects its credential:
 - Your connector reads the device; Dashledge adds the community or the SNMPv3 keys and hands back only the values. `data`, `actions`, `streams`, and `images` or `media` under the connection are HTTP, so an SNMP widget doesn't declare them.
 - Test reads the device's system group. Leave out `test` routes, and set `displayName.serverField` to the field your connector emits sysName in.
 
+<a id="devices-found-on-the-network"></a>**Devices found on the network.** Some products are a household of devices rather than one server, such as Sonos speakers, and each device answers only for itself at its own address, which the router may change. Instead of `sources`, such a widget declares `discover`, and the user adds nothing:
+
+```json
+"discover": {"bonjour": "_sonos._tcp", "port": 1400, "schemes": ["http", "ws"], "household": "hhid"},
+"connector": {"entry": "connector.js"}
+```
+
+- Dashledge browses Bonjour for the service and resolves each device's address itself. Only private and link-local addresses count, never one a TXT record or a device's reply names.
+- Your connector reads the list with `dashledge.devices()` and hears changes with `dashledge.onDevices()`. It may reach `http://${device.host}:${port}/` and `ws://${device.host}:${port}/` with the declared schemes and port, and nothing else on the network. Discovered devices have no saved CA, so TLS isn't offered.
+- `household` names a TXT key that groups devices into systems; each device carries its value. With more than one system on the network, offer the user a choice with a `dynamic` setting.
+- No credential ever goes to a device. A widget that discovers declares no `sources`, `data`, `actions` or `streams`. Relative `images` routes are fetched from a device it found.
+- The service type must be one Dashledge lists (`_sonos._tcp` today), because macOS lets an app browse only the types in its `NSBonjourServices`. Ask for a new one in an issue.
+- The install sheet names the devices and the port, and Settings → Connections lists what was found under **On this network**.
+
 Every request Dashledge makes to a connection names it as `User-Agent: Dashledge/<version>`, such as `Dashledge/0.12.1`. Some servers refuse requests without one: CrowdSec's Local API refuses a machine's sign-in. A connector may send its own `User-Agent` instead.
 
 For sign-in forms, Dashledge signs in when it first needs to and keeps the session in memory. If the server answers 401 or 403 later, it signs in once more. Test always signs in fresh. The connection form asks for a username on its own when the auth sends one: `basic`, or `{user}` in a header format or sign-in form.
