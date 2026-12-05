@@ -1,16 +1,21 @@
 import {titles, slot} from './model.js';
 
 import {slackWidgets} from './slack-catalog.js';
+import {onMac} from './platform.js';
 export const categories = {
   'Music & media': ['spotify','applemusic','photos'],
   'Productivity': ['googledesk','shortcuts','notes','focus'],
   'Clocks': ['clock','world','rundmd'],
   'Finance': ['markets'],
   'Slack': Object.keys(slackWidgets),
-  'Mac system': ['cpu','gpu','memory','disk','network','power','interfaces','volumes','machine'],
+  [onMac?'Mac system':'System']: ['cpu','gpu','memory','disk','network','power','interfaces','volumes','machine'],
   'Servers & storage': [],
   'AI & development': [],
 };
+// Built-in widgets that need the Mac itself: Apple Music, Spotify's now-playing tile,
+// Photos, Mail & Calendar, Shortcuts, and the GPU and power readings. Other systems leave
+// them out, as they leave out bundled packages whose manifest lists only macOS.
+export const macOnly=new Set(['applemusic','spotify','photos','googledesk','shortcuts','gpu','power']);
 // Installed packages without a category in their manifest, and legacy JSON packages.
 export const UNCATEGORIZED='Installed packages';
 const categoryOf=plugin=>typeof plugin.category==='string'&&plugin.category.trim()?plugin.category.trim():UNCATEGORIZED;
@@ -39,7 +44,7 @@ const descriptions = {
   cpu:'Processor load and activity across individual cores.', gpu:'Graphics utilization and recent activity.',
   memory:'Memory allocation, available capacity and swap usage.', disk:'Capacity and free space on a selected volume.',
   network:'Live receive and transmit rates.', power:'Battery charge, power source and thermal state.',
-  interfaces:'Network traffic by interface.', volumes:'Free space across mounted volumes.', machine:'Mac hardware, operating system and uptime.',
+  interfaces:'Network traffic by interface.', volumes:'Free space across mounted volumes.', machine:(onMac?'Mac':'Computer')+' hardware, operating system and uptime.',
   clock:'Local time and date.', world:'Local time alongside four world cities.', focus:'A countdown timer for focus sessions.',
   googledesk:'Your Mac agenda, meeting links, and Apple Mail or Spark Desktop.', notes:'A scratchpad shared across your pages.', applemusic:'Control Music on this Mac, browse playlists and visualize playback.', spotify:'Album artwork, touch playback controls and your upcoming Spotify queue.',
 };
@@ -60,6 +65,7 @@ export function widgetInfo(config,kind){
     icon:slackWidgets[kind]?'widget-icons/slack.svg':Object.hasOwn(versions,kind)?'/widget-icon/'+kind:'widget-icons/'+kind+'.svg',feed:kind};
 }
 export function installed(config,kind){
+  if(!onMac&&macOnly.has(kind))return false;
   return Object.hasOwn(titles,kind)?kind!=='empty'&&!config.removedWidgets?.includes(kind):config.plugins.some(p=>p.id===kind);
 }
 export function connectionsFor(config,kind){

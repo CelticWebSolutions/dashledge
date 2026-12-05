@@ -1,11 +1,13 @@
 import {slackWidgets} from './slack-catalog.js';
+import {onMac} from './platform.js';
 export const presets={One:[1],Two:[1,1],Three:[1,1,1],Four:[1,1,1,1],Five:[1,1,1,1,1],Six:[2,2,2],Featured:[1,2]};
-export const titles={...Object.fromEntries(Object.entries(slackWidgets).map(([kind,w])=>[kind,'Slack '+w.name])),markets:'Market Watch',photos:'Apple Photos',shortcuts:'Mac Shortcuts',rundmd:'Run-DMD',cpu:'CPU',gpu:'GPU',memory:'Memory',disk:'Disk space',network:'Network',machine:'This Mac',power:'Power & thermal',interfaces:'Network interfaces',volumes:'Storage volumes',world:'World clocks',clock:'Local time',focus:'Focus timer',notes:'Scratchpad',googledesk:'Mail & Calendar',spotify:'Spotify',applemusic:'Apple Music',empty:'Empty section'};
+export const titles={...Object.fromEntries(Object.entries(slackWidgets).map(([kind,w])=>[kind,'Slack '+w.name])),markets:'Market Watch',photos:'Apple Photos',shortcuts:'Mac Shortcuts',rundmd:'Run-DMD',cpu:'CPU',gpu:'GPU',memory:'Memory',disk:'Disk space',network:'Network',machine:onMac?'This Mac':'This computer',power:'Power & thermal',interfaces:'Network interfaces',volumes:'Storage volumes',world:'World clocks',clock:'Local time',focus:'Focus timer',notes:'Scratchpad',googledesk:'Mail & Calendar',spotify:'Spotify',applemusic:'Apple Music',empty:'Empty section'};
 export const id=()=>crypto.randomUUID();
 export const slot=(kind='empty')=>({id:id(),kind,source:'',volume:''});
 export function makePage(name,preset,kinds=[]){return {id:id(),name,preset,slots:Array.from({length:count(preset)},(_,i)=>slot(kinds[i]))}}
 export const count=p=>presets[p].reduce((x,y)=>x+y,0);
-export function initial(){return {version:1,pages:[makePage('System','Five',['cpu','gpu','memory','disk','network']),makePage('Studio','Featured',['comfy','omlx','spotify']),makePage('Media','One',['emby']),makePage('Everyday','Four',['clock','focus','notes','machine'])],sources:[],plugins:[]}}
+// A fresh layout. Off the Mac it leaves out the widgets that need the Mac itself.
+export function initial(){return {version:1,pages:[makePage('System','Five',['cpu',onMac?'gpu':'volumes','memory','disk','network']),makePage('Studio','Featured',['comfy','omlx',onMac?'spotify':'world']),makePage('Media','One',['emby']),makePage('Everyday','Four',['clock','focus','notes','machine'])],sources:[],plugins:[]}}
 // Bundled package widgets, filled from their manifests by ui/packages.js.
 export const originalKinds = [];
 // Bundled widgets whose manifest says `page: false`: a fresh layout gets no page for them.

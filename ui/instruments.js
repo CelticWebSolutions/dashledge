@@ -1,4 +1,5 @@
 import {createReading} from './metric-reading.js';
+import {titles} from './model.js';
 import {el} from './common.js';
 import {icon} from './admin-icons.js';
 import {systemKinds} from './system-data.js';
@@ -11,7 +12,7 @@ function bytes(n){
   while(n>=999.95&&i<units.length-1){n/=1000;i++}
   return fixed.format(n)+' '+units[i];
 }
-const names={cpu:'CPU',gpu:'GPU',memory:'Memory',disk:'Disk space',network:'Network',power:'Power & thermal',machine:'This Mac',interfaces:'Network interfaces',volumes:'Storage volumes'};
+const names={cpu:'CPU',gpu:'GPU',memory:'Memory',disk:'Disk space',network:'Network',power:'Power & thermal',machine:titles.machine,interfaces:'Network interfaces',volumes:'Storage volumes'};
 export const instrumentKinds=Object.keys(names);
 function heading(kind){
   const head=el('div','instrument-head');head.append(icon(kind),el('h2','',names[kind]));return head;
