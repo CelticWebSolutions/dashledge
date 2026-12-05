@@ -17,7 +17,7 @@ This file is the reference for the manifest and the APIs. For a step-by-step wal
 
 Compress the files into a ZIP with `widget.json` at the top level, or in a single folder. To update an installed widget, keep its `id`; its placements stay.
 
-**Limits:** 8 MiB per package, 4 MiB per file, 256 files. Allowed file types: HTML, JS, CSS, JSON, images, fonts, text, license and TypeScript source files. Dashledge runs only `.js`. No links or hidden files.
+**Limits:** 8 MiB per package, 4 MiB per file, 256 files. Allowed file types: HTML, JS, CSS, JSON, images, fonts, text, license and TypeScript source files. Dashledge runs only `.js`. No links or hidden files. File and folder names use letters, digits, `-`, `_` and `.`, don't end in `.`, and aren't Windows device names such as `nul.js` or `com1.png`.
 
 ## Where the data comes from
 

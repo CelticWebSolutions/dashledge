@@ -1225,7 +1225,17 @@ fn segment(part: &str, glob: bool) -> bool {
     let body = if glob { part.strip_prefix('*').unwrap_or(part) } else { part };
     !part.is_empty()
         && !part.starts_with('.')
+        && !part.ends_with('.')
+        && !windows_device(part)
         && body.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+}
+
+/// A name Windows reads as a device, with or without an extension: `nul.js` is `NUL`
+/// there. A trailing dot is refused beside it, since Windows drops it (`view.` is `view`).
+fn windows_device(part: &str) -> bool {
+    let stem = part.split('.').next().unwrap_or("").to_ascii_lowercase();
+    matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
+        || (stem.len() == 4 && (stem.starts_with("com") || stem.starts_with("lpt")) && stem.as_bytes()[3].is_ascii_digit())
 }
 
 /// A file inside the package: relative, no `..`, no hidden components.
