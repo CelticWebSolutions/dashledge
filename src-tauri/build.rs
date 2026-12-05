@@ -15,7 +15,6 @@ fn main() {
         .file("apple_music.m")
         .file("native.m")
         .file("spotify_spectrum.m")
-        .file("connector.m")
         .file("access.m")
         .flag("-fobjc-arc")
         .compile("edge_native");
@@ -26,9 +25,8 @@ fn main() {
     println!("cargo:rerun-if-changed=native.m");
     println!("cargo:rerun-if-changed=spotify_spectrum.m");
     println!("cargo:rerun-if-changed=apple_music.m");
-    println!("cargo:rerun-if-changed=connector.m");
     println!("cargo:rerun-if-changed=access.m");
-    for name in ["Photos", "Vision", "EventKit", "AVFoundation", "Foundation", "AppKit", "IOKit", "Metal", "CoreAudio", "Accelerate", "ScriptingBridge", "ImageIO", "LinkPresentation", "Security", "CoreServices"] {
+    for name in ["Photos", "Vision", "EventKit", "AVFoundation", "Foundation", "AppKit", "IOKit", "Metal", "CoreAudio", "Accelerate", "ScriptingBridge", "ImageIO", "LinkPresentation", "CoreServices"] {
         println!("cargo:rustc-link-lib=framework={name}");
     }
     tauri_build::build()

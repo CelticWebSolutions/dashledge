@@ -4,7 +4,8 @@
 //! them into the frame by transfer.
 //!
 //! - A WebSocket (the default) opens with the connection's credential and saved CA through
-//!   the connector's NSURLSession socket. Live camera video (go2rtc MSE) plays from it with
+//!   the connectors' WebSocket client (`websocket.rs`), which masks any echo of the
+//!   credential in its frames. Live camera video (go2rtc MSE) plays from it with
 //!   `video.srcObject = mediaSource`.
 //! - An `"transport": "http"` route is a long-running GET whose body is live audio or video,
 //!   such as an IPTV channel as fragmented MP4 or MPEG-TS. It goes through the same request
@@ -75,7 +76,7 @@ fn event_json(value: Value) -> InvokeResponseBody {
     InvokeResponseBody::Json(value.to_string())
 }
 
-/// A socket event from connector.m for a stream socket.
+/// A socket event from `websocket.rs` for a stream socket.
 pub fn event(socket: i64, kind: &str, data: &str) {
     let body = match kind {
         "binary" => {
@@ -316,7 +317,7 @@ mod tests {
         register(-201, "pkg-7", "a");
         register(-202, "pkg-7", "b");
         register(-203, "pkg-8", "a");
-        // These sockets were never opened; closing an unknown socket is a no-op in connector.m.
+        // These sockets were never opened; closing an unknown socket is a no-op in websocket.rs.
         close_for("pkg-7", Some("a"));
         assert!(owned("pkg-7", "a", -201).is_err());
         assert!(owned("pkg-7", "b", -202).is_ok() && owned("pkg-8", "a", -203).is_ok());

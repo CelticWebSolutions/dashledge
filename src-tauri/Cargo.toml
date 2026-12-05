@@ -35,6 +35,10 @@ sysinfo = "0.29"
 base64 = "0.22"
 bytes = "1"
 tokio = { version = "1", features = ["time", "net", "io-util", "sync", "macros"] }
+# WebSockets for connectors and view streams, on the same TLS stack as reqwest.
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "native-tls"] }
+native-tls = "0.2"
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 aes = "0.8"
 cfb-mode = "0.8"
 md-5 = "0.10"

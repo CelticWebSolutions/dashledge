@@ -51,6 +51,7 @@ mod package_audio;
 mod package_stream;
 mod keystore;
 mod vault;
+mod websocket;
 mod sessions;
 mod snmp;
 mod smapi;
