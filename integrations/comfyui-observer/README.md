@@ -2,7 +2,7 @@
 
 ComfyUI sends a job's live previews and progress only to the client that queued it. A job you queue from ComfyUI's web page therefore reaches that browser tab alone, and Dashledge's ComfyUI widget sees only that the queue is busy.
 
-This small custom node shares each job's progress and live previews with any client that asks to observe, such as Dashledge. The browser that queued the job still gets everything as before. The node adds no nodes to your graph, needs nothing but ComfyUI itself, and works alongside whatever other custom nodes you have installed.
+This small custom node shares each job's progress and live previews with any client that asks to observe, such as Dashledge. On a Mac it also tells Dashledge which Apple silicon chip ComfyUI runs on, which ComfyUI itself reports only as `mps`. The browser that queued the job still gets everything as before. The node adds no nodes to your graph, needs nothing but ComfyUI itself, and works alongside whatever other custom nodes you have installed.
 
 ## Install
 
@@ -24,11 +24,20 @@ A client observes by sending `{"type": "feature_flags", "data": {"observer": tru
 
 It receives nothing else that belongs to another client. A job queued without a `client_id` already reaches everyone and isn't sent twice.
 
+### On a Mac: `GET /dashledge/device`
+
+ComfyUI's `system_stats` names an Apple GPU only `mps`. On macOS the node adds a read-only route that answers with:
+
+- `chip`, `gpuCores`, `metal` ("Metal 4"), `model` (such as `Mac15,14`), `os` (the macOS version), `cpu` (each core cluster's name and count) and `memory` (total bytes);
+- live readings: `gpu.load`, `gpu.renderer` and `gpu.tiler` in percent, `gpu.memory` (bytes the GPU has in use) and `memoryUsed` (bytes in use, as Activity Monitor counts them).
+
+The node reads them with `sysctl`, `system_profiler`, `ioreg` and `vm_stat`, the way Activity Monitor does, with no `sudo`. Each command runs as an argument list, off ComfyUI's event loop and with a timeout. The fixed facts are read once. Live readings are taken at most every two seconds, however many clients ask. On Linux and Windows the route answers only `{"platform": …}`.
+
 ComfyUI has no accounts. Anyone who can reach its port can already read every job's outputs and history, and with this node they can watch previews too. Keep ComfyUI on a network you trust, or behind a proxy that asks for a token.
 
 ## How it works
 
-ComfyUI's `PromptServer` sends every WebSocket message through `send_json` and `send_bytes`. The node wraps both on the running server. After a message goes to its own client, the wrapper sends a copy to each socket whose feature flags include `observer: true`. It leaves the queuing client's messages alone. A failure while sending to an observer is logged at debug level and never affects the job.
+ComfyUI's `PromptServer` sends every WebSocket message through `send_json` and `send_bytes`. The node wraps both on the running server. After a message goes to its own client, the wrapper sends a copy to each socket whose feature flags include `observer: true`. It leaves the queuing client's messages alone. A failure while sending to an observer is logged at debug level and never affects the job. On a Mac it also adds the `/dashledge/device` route to the server's routes.
 
 Tested with ComfyUI 0.45. If a future ComfyUI renames those methods, the node logs a warning and does nothing.
 

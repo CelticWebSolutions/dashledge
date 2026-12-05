@@ -90,5 +90,114 @@ class ObserverTest(unittest.TestCase):
         self.assertFalse(observer.install(Old()))
 
 
+# Trimmed from a Mac Studio-class reading; values are what the commands print.
+IOREG = """+-o AGXAcceleratorG17X  <class AGXAcceleratorG17X>
+    {
+      "PerformanceStatistics" = {"In use system memory (driver)"=0,"Alloc system memory"=4174118912,"Tiler Utilization %"=3,"Renderer Utilization %"=41,"Device Utilization %"=42,"In use system memory"=82463372083}
+      "model" = "Apple M3 Ultra"
+      "gpu-core-count" = 80
+    }
+"""
+SYSCTL = """hw.model: Mac15,14
+hw.memsize: 549755813888
+hw.nperflevels: 2
+hw.perflevel0.name: Performance
+hw.perflevel0.physicalcpu: 24
+hw.perflevel1.name: Efficiency
+hw.perflevel1.physicalcpu: 8
+"""
+VM_STAT = """Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                  2337165.
+Pages wired down:                             456448.
+Pages purgeable:                              130494.
+Anonymous pages:                             3192112.
+Pages occupied by compressor:                   1000.
+"""
+DISPLAYS = '{"SPDisplaysDataType": [{"_name": "Apple M3 Ultra", "spdisplays_mtlgpufamilysupport": "spdisplays_metal4", "sppci_cores": "80"}]}'
+
+
+class Commands:
+    """Stands in for the commands, counting how often each runs."""
+
+    def __init__(self):
+        self.calls = []
+
+    async def __call__(self, *args, timeout=4.0):
+        self.calls.append(args[0].rsplit("/", 1)[-1])
+        return {"ioreg": IOREG, "sysctl": SYSCTL, "vm_stat": VM_STAT, "system_profiler": DISPLAYS}[self.calls[-1]]
+
+
+class DeviceTest(unittest.TestCase):
+    def test_parsers_read_what_the_commands_print(self):
+        self.assertEqual(observer.parse_ioreg(IOREG), {
+            "chip": "Apple M3 Ultra", "gpuCores": 80, "load": 42, "renderer": 41, "tiler": 3, "memory": 82463372083})
+        self.assertEqual(observer.cpu_clusters(observer.parse_sysctl(SYSCTL)),
+                         [{"name": "Performance", "cores": 24}, {"name": "Efficiency", "cores": 8}])
+        self.assertEqual(observer.parse_vm_stat(VM_STAT), (3192112 - 130494 + 456448 + 1000) * 16384)
+        self.assertEqual(observer.parse_displays(DISPLAYS), {"metal": "Metal 4"})
+        for bad in ("", "nonsense", "{}", "[]"):
+            self.assertEqual(observer.parse_ioreg(bad), {})
+            self.assertIsNone(observer.parse_vm_stat(bad))
+            self.assertEqual(observer.parse_displays(bad), {})
+        self.assertEqual(observer.parse_ioreg('"Device Utilization %"=400'), {}, "out of range")
+
+    def test_a_mac_reports_its_chip_and_live_readings_from_a_shared_cache(self):
+        commands, now = Commands(), [100.0]
+        device = observer.Device(output=commands, platform="darwin", clock=lambda: now[0])
+
+        async def go():
+            first = await device.report()
+            await asyncio.gather(device.report(), device.report())
+            now[0] += observer.LIVE_SECONDS
+            await device.report()
+            return first
+
+        report = asyncio.run(go())
+        self.assertEqual(report["chip"], "Apple M3 Ultra")
+        self.assertEqual(report["gpuCores"], 80)
+        self.assertEqual(report["metal"], "Metal 4")
+        self.assertEqual(report["model"], "Mac15,14")
+        self.assertEqual(report["memory"], 549755813888)
+        self.assertEqual(report["gpu"]["load"], 42)
+        self.assertIn("memoryUsed", report)
+        # Fixed facts once; live readings once per LIVE_SECONDS however many callers ask.
+        self.assertEqual(commands.calls.count("system_profiler"), 1)
+        self.assertEqual(commands.calls.count("sysctl"), 1)
+        self.assertEqual(commands.calls.count("ioreg"), 2)
+
+    def test_other_systems_report_only_their_platform(self):
+        commands = Commands()
+        device = observer.Device(output=commands, platform="linux")
+        self.assertEqual(asyncio.run(device.report()), {"platform": "linux"})
+        self.assertEqual(commands.calls, [])
+
+    def test_a_slow_command_times_out_without_blocking(self):
+        async def go():
+            return await observer._output("/bin/sleep", "5", timeout=0.2)
+        self.assertEqual(asyncio.run(go()), "")
+        self.assertEqual(asyncio.run(observer._output("/nonexistent/tool")), "")
+
+    def test_the_route_is_added_once(self):
+        class Routes:
+            def __init__(self):
+                self.paths = []
+
+            def get(self, path):
+                return lambda handler: self.paths.append(path) or handler
+
+        class Server:
+            routes = Routes()
+
+        try:
+            import aiohttp  # noqa: F401  ComfyUI always has it; a bare python3 may not.
+        except ImportError:
+            self.skipTest("aiohttp is not installed")
+        s = Server()
+        self.assertTrue(observer.add_route(s))
+        self.assertTrue(observer.add_route(s))
+        self.assertEqual(s.routes.paths, ["/dashledge/device"])
+        self.assertFalse(observer.add_route(object()))
+
+
 if __name__ == "__main__":
     unittest.main()

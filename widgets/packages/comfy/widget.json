@@ -3,7 +3,7 @@
   "id": "comfy",
   "title": "ComfyUI",
   "description": "Live render queues, worker activity, live sampler previews and finished images.",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "category": "AI & development",
   "icon": "view/comfy-icon.svg",
   "view": {

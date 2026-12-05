@@ -79,12 +79,30 @@ test('Apple GPUs are labeled and a worker without telemetry says how to add it',
   const [,,,gpu,,note]=readings.children;
   window.comfySnapshot({at:Date.now(),workers:[{name:'Mac Studio',status:'Idle',queued:0,active:null,
     devices:[{name:'mps',type:'mps',total:2**37,free:2**36}],gpuHint:'Install Crystools or add SSH access'}]});
-  const head=gpu.firstChild.firstChild;
-  assert.equal(head.children[0].textContent,'Apple');
+  const panel=gpu.firstChild,head=panel.firstChild;
+  assert.equal(panel.dataset.vendor,'Apple');
+  assert.deepEqual(head.children.map(child=>child.className),['apple-mark','metal-badge','gpu-load']);
+  assert.equal(head.children[0].textContent,'\uF8FF');
   assert.equal(head.children[1].textContent,'Metal');
-  assert.equal(gpu.firstChild.children[1].textContent,'Apple GPU');
+  // Without the observer, no guessed chip: "Apple silicon", and one bar for the one pool of memory.
+  assert.equal(panel.children[1].textContent,'Apple silicon');
+  assert.equal(panel.children[2].textContent,'MPS');
+  assert.deepEqual(panel.children.slice(3).map(row=>row.firstChild.textContent),['Unified memory']);
+  assert.equal(panel.children[3].children[2].textContent,'64.0 / 128.0 GiB');
   assert.equal(note.hidden,false);
   assert.equal(note.textContent,'GPU load unavailable · Install Crystools or add SSH access');
+  // The observer's report names the chip, its cores and Metal version, and the GPU's share of memory.
+  window.comfySnapshot({at:Date.now(),workers:[{name:'Mac Studio',status:'Idle',queued:0,active:null,
+    hardware:{ram:2**39,ramFree:2**38,torch:'2.15.0'},devices:[{name:'mps',type:'mps',total:2**39,free:2**38}],
+    apple:{chip:'Apple M3 Ultra',gpuCores:80,metal:'Metal 4',os:'26.1',memory:2**39,memoryUsed:2**37,
+      cpu:[{name:'Performance',cores:24},{name:'Efficiency',cores:8}],gpu:{load:12,memory:2**36}},
+    gpuLoad:{percent:12,at:Date.now()},gpuSource:'Dashledge observer · ioreg'}]});
+  const named=gpu.firstChild;
+  assert.deepEqual(named.firstChild.children.slice(1,3).map(c=>c.textContent),['macOS 26.1','Metal 4']);
+  assert.deepEqual(named.children[1].children.map(c=>c.textContent??c),['M3',' ','Ultra']);
+  assert.equal(named.children[2].textContent,'80-core GPU · 32-core CPU · Torch 2.15.0');
+  assert.deepEqual(named.children.slice(3).map(row=>[row.firstChild.textContent,row.children[2].textContent]),
+    [['Unified memory','128.0 / 512.0 GiB'],['GPU memory','64.0 / 512.0 GiB']]);
   window.comfySnapshot({at:Date.now(),workers:[{name:'Mac Studio',status:'Idle',queued:0,active:null,
     devices:[{name:'mps',type:'mps'}],gpuLoad:{percent:20,at:Date.now()},gpuSource:'This Mac · ioreg'}]});
   assert.equal(note.hidden,true);

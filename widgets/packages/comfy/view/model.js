@@ -42,5 +42,37 @@
       return {kind: 'output', file: w.preview, policy: settings.output};
     return {kind: null, file: null, policy: null};
   }
-  globalThis.comfyModel = {layoutFor, roomy, previews, imageSettings, pickImage};
+  // An Apple silicon worker as its hardware panel shows it. ComfyUI calls the GPU "mps" and counts the
+  // one pool of unified memory twice, as VRAM and as RAM. The Dashledge observer's /dashledge/device
+  // (or ioreg on this Mac) names the chip; without it the panel says only "Apple silicon".
+  const count = n => (Number.isInteger(n) && n > 0 && n < 10000 ? n : null);
+  const bytes = n => (Number.isFinite(n) && n >= 0 ? n : null);
+  function appleSilicon(apple, hardware, device) {
+    const a = apple || {}, hw = hardware || {}, d = device || {};
+    const chip = typeof a.chip === 'string' ? a.chip.replace(/^Apple\s+/i, '').trim().slice(0, 40) : '';
+    const parts = chip.match(/^(M\d+)(?:\s+(Pro|Max|Ultra))?$/i);
+    const gpuCores = count(a.gpuCores), cpuCores = Array.isArray(a.cpu)
+      ? a.cpu.reduce((n, c) => n + (count(c?.cores) || 0), 0) : 0;
+    const os = typeof a.os === 'string' && /^\d+(\.\d+){0,2}$/.test(a.os) ? a.os : '';
+    const torch = typeof hw.torch === 'string' ? hw.torch.slice(0, 40) : '';
+    const details = chip ? [gpuCores && gpuCores + '-core GPU', cpuCores && cpuCores + '-core CPU',
+      torch && 'Torch ' + torch] : ['MPS', torch && 'Torch ' + torch];
+    // Memory in use: the observer's Activity Monitor figure, else ComfyUI's RAM, else its device.
+    const total = bytes(a.memory) || bytes(hw.ram) || bytes(d.total);
+    let used = bytes(a.memoryUsed);
+    if (used == null && bytes(hw.ram) && bytes(hw.ramFree) != null) used = hw.ram - hw.ramFree;
+    if (used == null && bytes(d.total) && bytes(d.free) != null) used = d.total - d.free;
+    const gpuMemory = bytes(a.gpu?.memory);
+    return {
+      chip: chip || 'Apple silicon',
+      os: os ? 'macOS ' + os : '',
+      family: parts ? parts[1].toUpperCase() : '',
+      tier: parts?.[2] ? parts[2][0].toUpperCase() + parts[2].slice(1).toLowerCase() : '',
+      metal: typeof a.metal === 'string' && /^Metal \d{1,2}$/.test(a.metal) ? a.metal : 'Metal',
+      details: details.filter(Boolean),
+      memory: total && used != null ? {total, used: Math.max(0, Math.min(total, used))} : null,
+      gpuMemory: total && gpuMemory != null ? {total, used: Math.min(total, gpuMemory)} : null,
+    };
+  }
+  globalThis.comfyModel = {layoutFor, roomy, previews, imageSettings, pickImage, appleSilicon};
 })();

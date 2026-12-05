@@ -76,30 +76,67 @@ async function worker(config,index){
     state.gpuLoad={percent:Math.max(...loads),at:Date.now()};
     publish();return true;
   }
-  // GPU load, in order: Crystools' stream (handled in socket()), this Mac, SSH to the
-  // worker (tool detected per host), then a Proxmox guest mapping. Each source is
-  // used only while the one before it is silent.
+  // What the Dashledge observer's /dashledge/device says about an Apple silicon worker, kept to the
+  // fields and sizes the view shows. Anything else from the server is dropped.
+  function appleReport(r){
+    const text=(v,n)=>typeof v==='string'?v.slice(0,n):undefined,count=v=>Number.isInteger(v)&&v>0&&v<10000?v:undefined;
+    const size=v=>Number.isFinite(v)&&v>=0?v:undefined,pct=v=>Number.isFinite(v)&&v>=0&&v<=100?v:undefined;
+    const gpu=r.gpu&&typeof r.gpu==='object'?{load:pct(r.gpu.load),memory:size(r.gpu.memory)}:undefined;
+    return {chip:text(r.chip,60),gpuCores:count(r.gpuCores),metal:text(r.metal,20),os:text(r.os,20),model:text(r.model,20),
+      memory:size(r.memory),memoryUsed:size(r.memoryUsed),gpu,
+      cpu:Array.isArray(r.cpu)?r.cpu.slice(0,3).map(c=>({name:text(c?.name,24),cores:count(c?.cores)})):undefined};
+  }
+  // GPU load, in order: Crystools' stream (handled in socket()), the observer's device route on a
+  // Mac, this Mac, SSH to the worker (tool detected per host), then a Proxmox guest mapping. Each
+  // source is used only while the one before it is silent.
   function pollTelemetry(){
     const ssh=config.gpuSsh?.target?config.gpuSsh:null;
     const guest=config.gpuGuest;
     const guestTarget=typeof guest==='string'?guest:guest?.target;
     const local=isThisMac(base.hostname);
-    if(!local&&!validTarget(ssh?.target)&&!(validTarget(guestTarget)&&guestTarget.split('@').pop().toLowerCase()===base.hostname.toLowerCase())){
-      state.gpuHint='Install Crystools or add SSH access';return;
+    const sampler=local||validTarget(ssh?.target)||(validTarget(guestTarget)&&guestTarget.split('@').pop().toLowerCase()===base.hostname.toLowerCase());
+    let observerAt=0,observerAnswered=false;
+    const apple=()=>state.devices?.some(d=>String(d.type).toLowerCase()==='mps');
+    // The observer's route answers on a Mac running the Dashledge observer node; ask again after a
+    // while when it doesn't, since ComfyUI may restart with it.
+    async function observe(){
+      try{
+        const r=await request(new URL('dashledge/device',base),config.key);
+        if(r?.platform!=='macOS'){observerAt=Date.now()+300000;return false;}
+        state.apple=appleReport(r);observerAnswered=true;
+        const load=state.apple.gpu?.load;
+        if(Date.now()-streamAt>15000&&load!=null&&state.status!=='Offline'&&recordGPU([load])){state.gpuSource='Dashledge observer · ioreg';delete state.gpuHint;}
+        else publish();
+        return true;
+      }catch(e){
+        observerAt=Date.now()+(/HTTP 404/.test(e.message)?60000:30000);
+        if(observerAnswered){delete state.apple;observerAnswered=false;publish();}
+        return false;
+      }
     }
     (async()=>{
-      try{mkdirSync(sshDir,{recursive:true,mode:0o700})}catch{}
+      if(sampler)try{mkdirSync(sshDir,{recursive:true,mode:0o700})}catch{}
       while(true){
-        if(Date.now()-streamAt>15000 && state.status!=='Offline'){
-          let reading=null;
-          try{
-            if(local)reading={...await sampleThisMac(),source:'This Mac'};
-            else if(validTarget(ssh?.target))reading={...await sampleRemote(ssh.target,ssh.identityFile),source:'SSH'};
-            else reading={...await sampleRemote(guestTarget,guest?.identityFile),source:'Proxmox guest'};
-          }catch{/* Optional telemetry expires independently of the queue. */}
-          if(reading&&Date.now()-streamAt>15000&&state.status!=='Offline'&&recordGPU(reading.devices.map(d=>d.load))){
-            state.gpuSource=reading.source+' · '+reading.tool;delete state.gpuHint;
-          }else if(!reading&&!state.gpuSource){state.gpuHint='GPU telemetry unreachable · check SSH access';}
+        if(state.status!=='Offline'){
+          const observed=apple()&&Date.now()>=observerAt?await observe():false;
+          if(!observed&&Date.now()-streamAt>15000){
+            let reading=null;
+            if(sampler){
+              try{
+                if(local)reading={...await sampleThisMac(),source:'This Mac'};
+                else if(validTarget(ssh?.target))reading={...await sampleRemote(ssh.target,ssh.identityFile),source:'SSH'};
+                else reading={...await sampleRemote(guestTarget,guest?.identityFile),source:'Proxmox guest'};
+              }catch{/* Optional telemetry expires independently of the queue. */}
+            }
+            if(reading&&Date.now()-streamAt>15000&&state.status!=='Offline'&&recordGPU(reading.devices.map(d=>d.load))){
+              state.gpuSource=reading.source+' · '+reading.tool;delete state.gpuHint;
+              // ioreg on a Mac names the chip, which ComfyUI calls only "mps".
+              const d=reading.devices[0];
+              if(!observerAnswered&&d?.chip)state.apple=appleReport({chip:d.chip,gpuCores:d.cores});
+            }else if(!reading&&!state.gpuSource){
+              state.gpuHint=!sampler?(apple()?'Install the Dashledge observer node or add SSH access':'Install Crystools or add SSH access'):'GPU telemetry unreachable · check SSH access';
+            }
+          }
         }
         await delay(5000);
       }
@@ -190,7 +227,7 @@ async function worker(config,index){
       ]);
     }catch(e){
       delete state.gpuLoad;streamAt=0;state.status='Offline';state.error=e.message==='fetch failed'?'Unreachable':e.message;
-      clearLive();state.active=null;lastJob=undefined;state.pending=[];delete state.queued;delete state.devices;delete state.hardware;delete state.preview;nextStats=nextHistory=0;ws?.close();failures++;
+      clearLive();state.active=null;lastJob=undefined;state.pending=[];delete state.queued;delete state.devices;delete state.hardware;delete state.apple;delete state.preview;nextStats=nextHistory=0;ws?.close();failures++;
     }
     if(state.status!=='Offline')delete state.error;publish();
     await delay(failures?Math.min(30000,5000*failures):state.active?3000:8000);

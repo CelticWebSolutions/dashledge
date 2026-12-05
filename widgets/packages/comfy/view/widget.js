@@ -76,8 +76,29 @@
     row.append(el('span','',label),meter,el('span','amount',gib(used)+' / '+gib(total)+' GiB'));
     return row;
   }
-  function devicePanel(d,system={},load){
+  function meterOf(label,m,kind){
+    if(!m)return null;
+    const row=memoryRow(label,m.total,m.total-m.used);if(row&&kind)row.dataset.kind=kind;
+    return row;
+  }
+  // Apple silicon: the  mark, the chip as Apple names it, Metal, and one pool of unified memory.
+  function applePanel(apple,system,device,load){
+    const a=M.appleSilicon(apple,system,device),panel=el('section','accelerator'),head=el('div','accelerator-head');
+    panel.dataset.vendor='Apple';
+    const mark=el('span','apple-mark','');mark.setAttribute('role','img');mark.setAttribute('aria-label','Apple');
+    head.append(mark);if(a.os)head.append(el('span','apple-os',a.os));head.append(el('span','metal-badge',a.metal));
+    if(load)head.append(load);
+    const title=el('h3','chip');
+    if(a.family){title.append(el('span','chip-family',a.family));if(a.tier)title.append(' ',el('span','chip-tier',a.tier));}
+    else title.textContent=a.chip;
+    panel.append(head,title);
+    if(a.details.length)panel.append(el('small','runtime',a.details.join(' · ')));
+    for(const row of [meterOf('Unified memory',a.memory,'unified'),meterOf('GPU memory',a.gpuMemory,'gpu')])if(row)panel.append(row);
+    return panel;
+  }
+  function devicePanel(d,system={},load,apple){
     const raw=String(d.name||'Accelerator');
+    if(String(d.type).toLowerCase()==='mps'||/^mps$/i.test(raw.trim()))return applePanel(apple,system,d,load);
     const prefix=raw.match(/^(cuda|xpu|hip|rocm):(\d+)\s+/i);
     const type=String(d.type||prefix?.[1]||'').toLowerCase();
     const allocator=raw.match(/\s+:\s+(\S+)\s*$/)?.[1];
@@ -140,10 +161,10 @@
       const p=j?.progress;c.step.textContent=p?'Node step '+p[0]+' of '+p[1]:j?j.steps+' workflow nodes':busy?'GPU activity outside the queue':'';
       c.track.firstChild.style.width=p?Math.min(100,100*p[0]/p[1])+'%':'0%';c.track.hidden=!j&&!busy;
       c.track.classList.toggle('indeterminate',busy);
-      const roomy=M.roomy(layout),devices=w.devices||[],signature=JSON.stringify([devices,w.hardware,roomy]);
+      const roomy=M.roomy(layout),devices=w.devices||[],apple=w.apple?{...w.apple,at:0}:null,signature=JSON.stringify([devices,w.hardware,apple,roomy]);
       if(c.gpu.dataset.devices!==signature){
         c.gpu.dataset.devices=signature;
-        c.gpu.replaceChildren(...devices.map((d,index)=>devicePanel(d,w.hardware,roomy&&index===0?c.load:null)));
+        c.gpu.replaceChildren(...devices.map((d,index)=>devicePanel(d,w.hardware,roomy&&index===0?c.load:null,w.apple)));
       }
       // Without the hardware bay, the GPU-load ring sits in the worker's heading.
       if((!devices.length||!roomy) && c.load.parentElement!==c.head)c.head.append(c.load);
