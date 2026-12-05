@@ -26,6 +26,13 @@ use std::{
 use tauri::{Emitter, Manager};
 
 pub const SCHEME: &str = "dashledge-audio";
+/// Where the player's `<audio>` asks for a token. Tauri serves a custom scheme as
+/// `dashledge-audio://localhost/` on the Mac and Linux, and as
+/// `http://dashledge-audio.localhost/` in Windows' WebView2.
+#[cfg(not(windows))]
+pub const BASE: &str = "dashledge-audio://localhost/";
+#[cfg(windows)]
+pub const BASE: &str = "http://dashledge-audio.localhost/";
 /// The window the player lives in, and the only one the scheme answers.
 pub const WINDOW: &str = "audio";
 /// Bytes per block read from the server and per answer to the player.
@@ -247,7 +254,7 @@ pub async fn package_audio_open(app: tauri::AppHandle, id: String, viewer: Strin
         stopped["status"] = json!("stopped");
         notify_connector(&feed, &old_key, &stopped, 0.0);
     }
-    let tracks: Vec<Value> = list.iter().map(|t| json!({"url": format!("{SCHEME}://localhost/{}", t.token), "start": t.start, "duration": t.duration})).collect();
+    let tracks: Vec<Value> = list.iter().map(|t| json!({"url": format!("{BASE}{}", t.token), "start": t.start, "duration": t.duration})).collect();
     emit_command(&app, json!({"op": "load", "session": session, "tracks": tracks, "position": position, "rate": rate, "meta": meta}))?;
     Ok(json!({"session": session, "duration": total}))
 }
@@ -291,7 +298,7 @@ fn rewrite_playlist(text: &str, playlist: &reqwest::Url, base: &reqwest::Url,
         let url = declare(path)?;
         let token = random_id();
         parts.push((token.clone(), url));
-        Ok(format!("{SCHEME}://localhost/{token}"))
+        Ok(format!("{BASE}{token}"))
     };
     let mut out = String::with_capacity(text.len() + 64);
     for line in text.lines() {
@@ -788,7 +795,7 @@ mod tests {
         assert_eq!(urls, ["http://abs.test/audiobookshelf/hls/s1/init.mp4", "http://abs.test/audiobookshelf/hls/s1/output-0.ts",
             "http://abs.test/audiobookshelf/hls/s1/output-1.ts"]);
         assert!(!out.contains("output-") && !out.contains("init.mp4"), "no server address reaches the player");
-        assert_eq!(out.matches("dashledge-audio://localhost/").count(), 3);
+        assert_eq!(out.matches(BASE).count(), 3);
         assert!(out.contains("#EXTINF:6.0,") && out.contains("#EXT-X-ENDLIST"));
         for (bad, why) in [
             ("#EXTM3U\n#EXTINF:6,\nhttp://elsewhere.test/hls/s1/a.ts\n", "outside"),

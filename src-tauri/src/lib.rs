@@ -60,6 +60,8 @@ mod smapi;
 mod spaces;
 mod leap;
 mod bonjour;
+#[cfg(test)]
+mod test_links;
 
 use std::{path::PathBuf, sync::OnceLock, time::Duration};
 use tauri::{

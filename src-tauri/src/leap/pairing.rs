@@ -253,6 +253,9 @@ mod tests {
         json!({"Header": {"ContentType": "status;plurality=single", "StatusCode": "200 OK"}, "Body": {"Status": {"Permissions": permissions}}}).to_string()
     }
 
+    // Checked with the system's OpenSSL, which Windows doesn't have. The CSR is built
+    // by rcgen and ring, the same on every system.
+    #[cfg(unix)]
     #[test]
     fn the_key_is_rsa_2048_and_the_csr_verifies() {
         let key = new_key().unwrap();

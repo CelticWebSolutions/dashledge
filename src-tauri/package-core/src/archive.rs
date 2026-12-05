@@ -256,4 +256,27 @@ mod tests {
         fine.insert("view/Other.js".into(), b"".to_vec());
         assert!(extract(&pack(&fine).unwrap()).is_ok());
     }
+
+    #[test]
+    fn names_windows_would_read_differently_are_refused() {
+        let base = || {
+            let mut files = Files::new();
+            files.insert("widget.json".into(), br#"{"apiVersion": 2, "id": "plugin.alice.queue", "title": "Queue", "icon": "icon.svg", "view": {"entry": "view/index.html"}}"#.to_vec());
+            files.insert("icon.svg".into(), b"<svg xmlns='http://www.w3.org/2000/svg'/>".to_vec());
+            files.insert("view/index.html".into(), b"<!doctype html>".to_vec());
+            files
+        };
+        // Devices, a trailing dot Windows drops, a drive, a stream and a separator.
+        for name in ["view/nul.js", "view/AUX.css", "view/com1.png", "lpt9/x.js", "view./app.js", "license.", "view/a:b.js", "C:x.js", "view\\..\\x.js"] {
+            let mut files = base();
+            files.insert(name.into(), b"".to_vec());
+            assert!(extract(&pack(&files).unwrap()).is_err(), "{name}");
+        }
+        // Names that only start like a device stay fine.
+        let mut fine = base();
+        for name in ["view/console.js", "view/nullable.js", "view/com.js", "view/com10.js", "auxiliary/x.js"] {
+            fine.insert(name.into(), b"".to_vec());
+        }
+        assert!(extract(&pack(&fine).unwrap()).is_ok());
+    }
 }
