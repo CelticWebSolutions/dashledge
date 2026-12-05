@@ -51,6 +51,8 @@ mod package_audio;
 mod package_stream;
 mod keystore;
 mod vault;
+#[cfg(not(target_os = "macos"))]
+mod native_stubs;
 mod websocket;
 mod sessions;
 mod snmp;
@@ -68,6 +70,17 @@ use tauri::{
 pub const EDGE_MIN_ASPECT: f64 = 3.0;
 
 pub(crate) static APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+
+/// The window's `NSWindow`, for the native code. Other systems have none.
+pub(crate) fn ns_window(win: &WebviewWindow) -> Option<*mut std::ffi::c_void> {
+    #[cfg(target_os = "macos")]
+    return win.ns_window().ok();
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = win;
+        None
+    }
+}
 
 fn log_path() -> PathBuf {
     dirs::home_dir()
@@ -139,6 +152,8 @@ fn on_edge(win: &WebviewWindow, r: touch::Rect) -> bool {
 /// Window level above the menu bar (so it covers the Edge's own menu bar),
 /// shown on every Space, left alone by Mission Control.
 fn pin_above_menu_bar(win: &WebviewWindow) {
+    #[cfg(not(target_os = "macos"))]
+    let _ = win;
     #[cfg(target_os = "macos")]
     if let Ok(ptr) = win.ns_window() {
         use objc2::msg_send;

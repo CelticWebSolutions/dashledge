@@ -209,6 +209,7 @@ impl Devices {
     }
 
     /// Where a relative route goes when a widget has no connection: the first device found.
+    #[cfg(test)]
     pub(crate) fn base(&self) -> Option<Url> {
         self.base_at(0)
     }

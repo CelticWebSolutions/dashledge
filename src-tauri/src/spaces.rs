@@ -107,7 +107,7 @@ pub fn watch(f: fn()) {
 pub fn place_window(win: &tauri::WebviewWindow, every_space: bool, above: bool) -> Result<(), String> {
     let native = win.clone();
     win.run_on_main_thread(move || {
-        if let Ok(ptr) = native.ns_window() {
+        if let Some(ptr) = crate::ns_window(&native) {
             unsafe { ew_desktop_window(ptr, every_space, above) }
         }
     })
@@ -118,7 +118,7 @@ pub fn place_window(win: &tauri::WebviewWindow, every_space: bool, above: bool) 
 pub fn lock_aspect(win: &tauri::WebviewWindow, w: f64, h: f64) -> Result<(), String> {
     let native = win.clone();
     win.run_on_main_thread(move || {
-        if let Ok(ptr) = native.ns_window() {
+        if let Some(ptr) = crate::ns_window(&native) {
             unsafe { ew_window_aspect(ptr, w, h) }
         }
     })
