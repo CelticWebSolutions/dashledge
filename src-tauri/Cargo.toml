@@ -21,6 +21,8 @@ uuid = { version = "1", features = ["serde"] }
 zip = { version = "0.6.6", default-features = false, features = ["deflate"] }
 rfd = { version = "0.15.4", default-features = false }
 semver = "1"
+# Package connectors run in QuickJS: a public interrupt hook, memory and stack limits, no I/O of its own.
+rquickjs = { version = "0.15", default-features = false, features = ["std"] }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-autostart = "2"
 serde = { version = "1", features = ["derive"] }

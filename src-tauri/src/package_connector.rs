@@ -1,5 +1,5 @@
 //! Data for installed packages: tier 1 (declarative polls and actions) and tier 2
-//! (a sandboxed JavaScriptCore connector).
+//! (a sandboxed connector, run by `connector_engine`).
 //!
 //! The view never talks to the network. The app makes every request: to the
 //! placement's connection, with its stored credential added here, and, for a
@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{
     collections::{HashMap, VecDeque},
-    ffi::{c_char, c_void, CStr, CString},
+    ffi::{c_char, CStr, CString},
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering},
@@ -24,17 +24,12 @@ use tauri::Manager;
 const EMIT_LIMIT: usize = 1024 * 1024;
 const RESPONSE_LIMIT: usize = 8 * 1024 * 1024;
 const BODY_LIMIT: usize = 1024 * 1024;
-const WATCHDOG_SECONDS: f64 = 2.0;
 
 extern "C" {
-    fn connector_new(handle: usize, limit: f64) -> *mut c_void;
-    fn connector_eval(context: *mut c_void, source: *const c_char, url: *const c_char) -> *mut c_char;
-    fn connector_free(context: *mut c_void);
     fn connector_ws_open(handle: usize, socket: i64, url: *const c_char, name: *const c_char, value: *const c_char, ca: *const c_char);
     fn connector_ws_send(socket: i64, text: *const c_char);
     fn connector_ws_send_binary(socket: i64, data: *const u8, length: usize);
     fn connector_ws_close(socket: i64);
-    fn free(pointer: *mut c_void);
 }
 
 /// The connection a placement chose: where requests go and how they authenticate.
@@ -1233,25 +1228,18 @@ fn host_op(rt: &Runtime, op: &str, args: Value) -> Result<Value, String> {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn dashledge_connector_host(handle: usize, op: *const c_char, json: *const c_char) -> *mut c_char {
-    let op = unsafe { CStr::from_ptr(op) }.to_string_lossy().into_owned();
-    let args: Value = serde_json::from_slice(unsafe { CStr::from_ptr(json) }.to_bytes()).unwrap_or(Value::Null);
+/// The connector's one host call (`__host` in the prelude): an operation and its
+/// JSON arguments, answered `{ok}` or `{error}`.
+fn host_call(handle: usize, op: &str, json: &str) -> String {
+    let args: Value = serde_json::from_str(json).unwrap_or(Value::Null);
     let reply = match runtime(handle) {
-        Some(rt) => match host_op(&rt, &op, args) {
+        Some(rt) => match host_op(&rt, op, args) {
             Ok(value) => json!({"ok": value}),
             Err(error) => json!({"error": error}),
         },
         None => json!({"error": "Connector stopped"}),
     };
-    CString::new(reply.to_string()).unwrap_or_default().into_raw()
-}
-
-#[no_mangle]
-pub extern "C" fn dashledge_connector_free(value: *mut c_char) {
-    if !value.is_null() {
-        drop(unsafe { CString::from_raw(value) });
-    }
+    reply.to_string()
 }
 
 #[no_mangle]
@@ -1272,26 +1260,14 @@ pub extern "C" fn dashledge_connector_ws_event(handle: usize, socket: i64, kind:
     let _ = rt.tx.send(Event::Socket { id: local, kind, data });
 }
 
-struct Context(*mut c_void);
+/// A connector's engine, with events handed over as JSON.
+struct Context(crate::connector_engine::Engine);
 impl Context {
     fn eval(&self, source: &str, url: &str) -> Result<(), String> {
-        let source = CString::new(source).map_err(|_| "Connector source contains a NUL byte")?;
-        let url = CString::new(url).unwrap();
-        let error = unsafe { connector_eval(self.0, source.as_ptr(), url.as_ptr()) };
-        if error.is_null() {
-            return Ok(());
-        }
-        let message = unsafe { CStr::from_ptr(error) }.to_string_lossy().into_owned();
-        unsafe { free(error.cast()) };
-        Err(message)
+        self.0.eval(source, url)
     }
     fn dispatch(&self, event: Value) -> Result<(), String> {
-        self.eval(&format!("__dashledge_dispatch({event})"), "dashledge://dispatch")
-    }
-}
-impl Drop for Context {
-    fn drop(&mut self) {
-        unsafe { connector_free(self.0) };
+        self.0.dispatch(&event.to_string())
     }
 }
 
@@ -1309,7 +1285,9 @@ pub(crate) struct ConnectorSetup {
 /// `package_command` uses to reach it.
 pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, stop: Arc<AtomicBool>) -> usize {
     let handle = NEXT_HANDLE.fetch_add(1, Ordering::SeqCst) as usize;
-    std::thread::spawn(move || {
+    let failed = output.clone();
+    let thread = std::thread::Builder::new().name(format!("connector {}", setup.kind)).stack_size(crate::connector_engine::THREAD_STACK);
+    let spawned = thread.spawn(move || {
         let (tx, rx) = mpsc::channel();
         let storage = setup.storage_file.as_ref()
             .and_then(|f| std::fs::read(f).ok())
@@ -1337,13 +1315,25 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
             devices_sent: AtomicU64::new(u64::MAX),
         });
         RUNTIMES.lock().unwrap().insert(handle, rt.clone());
-        let context = Context(unsafe { connector_new(handle, WATCHDOG_SECONDS) });
         let connections: Vec<Value> = setup.links.iter().map(Link::json).collect();
         let fail = |error: String| {
+            // Stopping interrupts a running script; that isn't the connector's error.
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
             log_line(&setup.kind, "error", &error);
             let mut out = output.lock().unwrap();
             out.error = Some(error);
             out.rev += 1;
+        };
+        let host: crate::connector_engine::Host = Box::new(move |op, json| Some(host_call(handle, op, json)));
+        let context = match crate::connector_engine::Engine::new(host, crate::connector_engine::LIMITS, stop.clone()) {
+            Ok(engine) => Context(engine),
+            Err(error) => {
+                fail(error);
+                RUNTIMES.lock().unwrap().remove(&handle);
+                return;
+            }
         };
         let start = context.eval(PRELUDE, "dashledge://prelude")
             .and_then(|_| context.eval(&format!("__dashledge_start({})", json!({"connections": connections})), "dashledge://start"))
@@ -1418,6 +1408,11 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
         }
         drop(context);
     });
+    if let Err(error) = spawned {
+        let mut out = failed.lock().unwrap();
+        out.error = Some(format!("Couldn’t start the connector: {error}"));
+        out.rev += 1;
+    }
     handle
 }
 
@@ -2781,8 +2776,90 @@ mod tests {
     fn the_watchdog_stops_a_runaway_connector_and_reports_it() {
         let (output, stop) = start("while (true) {}", None, &[]);
         assert!(wait_for(&output, |o| o.error.is_some()));
-        assert!(output.lock().unwrap().error.as_deref().unwrap().contains("terminated"));
+        assert!(output.lock().unwrap().error.as_deref().unwrap().contains("more than 2 seconds"));
         stop.store(true, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn stopping_a_busy_connector_ends_it_without_an_error() {
+        let (output, stop) = start("for (;;) {}", None, &[]);
+        std::thread::sleep(Duration::from_millis(100));
+        stop.store(true, Ordering::SeqCst);
+        // Past the 2-second watchdog: the stop ended the script first, and quietly.
+        std::thread::sleep(Duration::from_millis(2300));
+        assert_eq!(output.lock().unwrap().error, None);
+    }
+
+    #[test]
+    fn names_sort_as_safaris_engine_sorted_them() {
+        use crate::connector_engine::{Engine, LIMITS};
+        let engine = Engine::new(Box::new(|_, _| Some(r#"{"ok":null}"#.into())), LIMITS, Arc::new(AtomicBool::new(false))).unwrap();
+        engine.eval(PRELUDE, "dashledge://prelude").unwrap();
+        // JavaScriptCore's order for the same list.
+        engine.eval(r#"
+            const got = ['banana','Apple','apple','Éclair','eclair','Zed','zebra','10','9'].sort((a, b) => a.localeCompare(b)).join();
+            if (got !== '10,9,apple,Apple,banana,eclair,Éclair,zebra,Zed') throw new Error(got);
+            if ('a'.localeCompare('a') !== 0 || 'b'.localeCompare('a') !== 1) throw new Error('compare');
+        "#, "check.js").unwrap();
+    }
+
+    /// Loads every `*/connector.js` under `DASHLEDGE_CONNECTORS` (such as a checkout of
+    /// dashledge-official-plugins/plugins) in the connector engine with the real prelude,
+    /// fires its timers and fails its requests, and reports any connector that throws.
+    /// `DASHLEDGE_CONNECTORS=… cargo test --lib every_connector_loads -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn every_connector_loads_and_survives_offline_servers() {
+        use crate::connector_engine::{Engine, Host, LIMITS};
+        use std::{cell::RefCell, rc::Rc};
+        let root = std::env::var("DASHLEDGE_CONNECTORS").expect("Set DASHLEDGE_CONNECTORS to a folder of plugins.");
+        let mut failures = Vec::new();
+        let mut dirs: Vec<_> = std::fs::read_dir(&root).unwrap().flatten().map(|e| e.path()).filter(|p| p.join("connector.js").exists()).collect();
+        dirs.sort();
+        assert!(!dirs.is_empty(), "no connectors under {root}");
+        for dir in dirs {
+            let name = dir.file_name().unwrap().to_string_lossy().into_owned();
+            let source = std::fs::read_to_string(dir.join("connector.js")).unwrap();
+            let timers = Rc::new(RefCell::new(Vec::<i64>::new()));
+            let fetches = Rc::new(RefCell::new(Vec::<i64>::new()));
+            let errors = Rc::new(RefCell::new(Vec::<String>::new()));
+            let (t, f, e) = (timers.clone(), fetches.clone(), errors.clone());
+            let host: Host = Box::new(move |op, json| {
+                let args: Value = serde_json::from_str(json).unwrap_or(Value::Null);
+                match op {
+                    "timer" => t.borrow_mut().push(args["id"].as_i64().unwrap_or(0)),
+                    "fetch" => f.borrow_mut().push(args["id"].as_i64().unwrap_or(0)),
+                    "log" if args["level"] == "error" => e.borrow_mut().push(args["message"].as_str().unwrap_or("").to_string()),
+                    _ => {}
+                }
+                Some(json!({"ok": Value::Null}).to_string())
+            });
+            let engine = Engine::new(host, LIMITS, Arc::new(AtomicBool::new(false))).unwrap();
+            let connection = json!({"name": "Test", "address": "http://192.0.2.1:8080/", "kind": "plugin.test", "type": null, "account": "test"});
+            let mut run = engine.eval(PRELUDE, "dashledge://prelude")
+                .and_then(|_| engine.eval(&format!("__dashledge_start({})", json!({"connections": [connection]})), "dashledge://start"))
+                .and_then(|_| engine.eval(&source, &format!("package://{name}/connector.js")));
+            // Two rounds: fire every timer, fail every request.
+            for _ in 0..2 {
+                let fired = std::mem::take(&mut *timers.borrow_mut());
+                for id in fired {
+                    run = run.and_then(|_| engine.dispatch(&json!({"type": "timer", "id": id}).to_string()));
+                }
+                let sent = std::mem::take(&mut *fetches.borrow_mut());
+                for id in sent {
+                    run = run.and_then(|_| engine.dispatch(&json!({"type": "fetch", "id": id, "error": "Couldn’t reach the server."}).to_string()));
+                }
+            }
+            let memory = engine.memory_used() / 1024;
+            match run {
+                Ok(()) => println!("ok    {name:<20} {memory:>6} KiB  {} error logs", errors.borrow().len()),
+                Err(error) => {
+                    println!("FAIL  {name:<20} {error}");
+                    failures.push(name);
+                }
+            }
+        }
+        assert!(failures.is_empty(), "connectors that threw: {failures:?}");
     }
 
     #[test]

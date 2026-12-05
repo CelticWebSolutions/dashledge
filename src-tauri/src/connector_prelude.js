@@ -1,4 +1,4 @@
-// Runs first in every package connector's JavaScriptCore context. It builds the
+// Runs first in every package connector's QuickJS context. It builds the
 // web-style API connectors use (fetch, WebSocket, timers, console) and the
 // `dashledge` object (connection, emit, storage) on the one raw host call, then
 // removes that call from the global scope.
@@ -106,6 +106,21 @@
   globalThis.setInterval = timer(true);
   globalThis.clearTimeout = globalThis.clearInterval = id => { timers.delete(id); call('clearTimer', {id}); };
   globalThis.queueMicrotask = fn => { Promise.resolve().then(fn); };
+
+  // The engine has no ICU, so its localeCompare orders by code point ("Zed" before
+  // "apple"). Sort names as people read them instead: by letter, then accent, then
+  // case with lower case first, as Safari's engine did. Locales and options are ignored.
+  const MARKS = /[̀-ͯ]/g;
+  const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  Object.defineProperty(String.prototype, 'localeCompare', {
+    configurable: true, writable: true,
+    value: function localeCompare(that) {
+      const a = String(this), b = String(that);
+      const na = a.normalize('NFD'), nb = b.normalize('NFD');
+      const la = na.toLowerCase(), lb = nb.toLowerCase();
+      return order(la.replace(MARKS, ''), lb.replace(MARKS, '')) || order(la, lb) || -order(na, nb);
+    },
+  });
 
   class WebSocket {
     constructor(url) {

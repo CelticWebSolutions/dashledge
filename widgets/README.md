@@ -222,6 +222,8 @@ Things to know:
 
 - **`dashledge.connection.address` is the resolved base and ends in `/`.** Append relative paths such as `'api/v3/queue'`, not `'/api/v3/queue'`.
 - **Synchronous work has a 2-second watchdog.** A connector that blocks longer is stopped, and the view gets the error. Awaiting a request doesn't count.
+- **A connector has 128 MiB of memory.** Past that, the work in progress fails with "The connector used too much memory", and the connector carries on. Keep large replies trimmed to what the view needs.
+- **Connectors run in QuickJS, a small standard JavaScript engine (ES2023), as classic scripts.** It has no `Intl`, and `toLocaleString` doesn't format for a locale: format numbers and dates in the view. `localeCompare` sorts by letter, then accent, then case, and ignores locale and options. `Date.parse` reads ISO 8601 and the usual HTTP date forms.
 - **Requests time out after 15 seconds.** Pass `{timeout: 600}` (seconds, at most 600) for slow operations such as loading a model.
 - **Redirects aren't followed. Responses are capped at 8 MiB, request bodies and `emit()` data at 1 MiB.**
 - **`r.arrayBuffer()` reads binary bodies**, and `WebSocket` sends and receives `ArrayBuffer`s.
@@ -440,6 +442,7 @@ The Plugin Directory lists plugins that passed the registry's checks and a maint
 | "… isn't a host this widget declared." | The connector reached a host outside the connection | Add the origin to `connector.hosts`, or fix the URL |
 | A path is doubled (`//api`) or missing | You joined a path to `connection.address` with a leading `/` | The address ends in `/`, so append `'api/…'` |
 | The connector log shows a stop after 2 seconds | Synchronous work blocked the connector | Break the work up, or move it to the view |
+| The connector log says it used too much memory | The connector holds more than 128 MiB | Keep only the fields the view needs from each reply |
 | "Response exceeds 8 MiB" | The route returns too much | Ask the server for a page, for example with `pageSize` |
 | `Dashledge.image` rejects | The path doesn't match an `images` pattern, or the reply isn't JPEG, PNG, GIF or WebP | Check the pattern (`*` is one segment) and strip a leading `/` |
 | Animation is smooth in a browser but crawls on the Edge, at a few frames a second or with pauses | A CSS gradient on or behind something that changes every frame, or a canvas gradient or `shadowBlur` made in the frame loop. Inside Dashledge, WebKit's GPU process rebuilds a color converter for each gradient paint, and the frames queue behind it | Draw the gradient, glow or overlay once into an off-screen canvas and `drawImage` it each frame; use solid backgrounds behind live text. Confirm with `scripts/wk-probe.swift` and by sampling WebKit's GPU process ([docs/widget-packages.md](../docs/widget-packages.md#rendering-performance)) |

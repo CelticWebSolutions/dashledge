@@ -3,7 +3,7 @@
 //! One manifest describes a widget's view and where its data comes from, in one of
 //! three trust tiers:
 //! 1. `data` and `actions`: declarative HTTP calls the app makes with the stored credential.
-//! 2. `connector`: package JavaScript run in an isolated JavaScriptCore context whose
+//! 2. `connector`: package JavaScript run in an isolated QuickJS runtime whose
 //!    network reaches only the connection address and the hosts declared here.
 //! 3. `collector`: a Node program with full access. Only packages bundled with the app
 //!    may declare one.
