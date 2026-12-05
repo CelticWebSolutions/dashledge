@@ -2,7 +2,7 @@
 //!
 //! The pairing port (8083) accepts Lutron's public app identity. After the bridge's
 //! button is pressed it reports `PhysicalAccess`, signs a CSR for a key made here, and
-//! returns the certificate and its CA. The key never leaves this Mac: it goes into the
+//! returns the certificate and its CA. The key never leaves this computer: it goes into the
 //! vault with the certificate, under the connection's `kind|leap://host`.
 
 use std::collections::HashMap;
@@ -30,40 +30,43 @@ pub struct Paired {
     pub version: Value,
 }
 
-/// A new RSA-2048 key from the Security framework (in memory, never in the keychain),
-/// as an rcgen key pair that signs with ring.
+/// A new RSA-2048 key, made in memory and never stored outside the vault, as an
+/// rcgen key pair that signs with ring. Lutron bridges sign RSA requests, and ring
+/// can't generate RSA keys, so the `rsa` crate makes it from ring's system random.
 fn new_key() -> Result<rcgen::KeyPair, String> {
-    use security_framework::key::{GenerateKeyOptions, KeyType, SecKey};
-    let mut options = GenerateKeyOptions::default();
-    options.set_key_type(KeyType::rsa()).set_size_in_bits(2048);
-    let key = SecKey::new(&options).map_err(|_| "Couldn’t make a pairing key.")?;
-    let pkcs1 = key.external_representation().ok_or("Couldn’t make a pairing key.")?;
-    let pkcs8 = pkcs8_from_pkcs1(pkcs1.bytes());
-    rcgen::KeyPair::try_from(pkcs8.as_slice()).map_err(|_| "Couldn’t make a pairing key.".into())
+    use rsa::pkcs8::EncodePrivateKey;
+    let key = rsa::PrivateKey::new(&mut SystemRng, 2048).map_err(|_| "Couldn’t make a pairing key.")?;
+    let pkcs8 = key.to_pkcs8_der().map_err(|_| "Couldn’t make a pairing key.")?;
+    rcgen::KeyPair::try_from(pkcs8.as_bytes()).map_err(|_| "Couldn’t make a pairing key.".into())
 }
 
-/// Wraps a PKCS#1 RSAPrivateKey in a PKCS#8 PrivateKeyInfo, as ring and rcgen read it.
-fn pkcs8_from_pkcs1(pkcs1: &[u8]) -> Vec<u8> {
-    fn der(tag: u8, content: &[u8]) -> Vec<u8> {
-        let mut out = vec![tag];
-        let len = content.len();
-        if len < 0x80 {
-            out.push(len as u8);
-        } else {
-            let bytes: Vec<u8> = len.to_be_bytes().into_iter().skip_while(|b| *b == 0).collect();
-            out.push(0x80 | bytes.len() as u8);
-            out.extend(bytes);
-        }
-        out.extend_from_slice(content);
-        out
+/// ring's system random source, as the RNG the `rsa` crate asks for.
+struct SystemRng;
+#[derive(Debug)]
+struct RandomFailed;
+impl std::fmt::Display for RandomFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the system random source failed")
     }
-    // AlgorithmIdentifier { rsaEncryption (1.2.840.113549.1.1.1), NULL }
-    let algorithm = [0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00];
-    let mut body = vec![0x02, 0x01, 0x00]; // version 0
-    body.extend_from_slice(&algorithm);
-    body.extend(der(0x04, pkcs1));
-    der(0x30, &body)
 }
+impl std::error::Error for RandomFailed {}
+impl rsa::rand_core::TryRng for SystemRng {
+    type Error = RandomFailed;
+    fn try_next_u32(&mut self) -> Result<u32, RandomFailed> {
+        let mut b = [0; 4];
+        self.try_fill_bytes(&mut b)?;
+        Ok(u32::from_le_bytes(b))
+    }
+    fn try_next_u64(&mut self) -> Result<u64, RandomFailed> {
+        let mut b = [0; 8];
+        self.try_fill_bytes(&mut b)?;
+        Ok(u64::from_le_bytes(b))
+    }
+    fn try_fill_bytes(&mut self, dst: &mut [u8]) -> Result<(), RandomFailed> {
+        ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), dst).map_err(|_| RandomFailed)
+    }
+}
+impl rsa::rand_core::TryCryptoRng for SystemRng {}
 
 fn csr(key: &rcgen::KeyPair) -> Result<String, String> {
     let mut params = rcgen::CertificateParams::default();
@@ -320,12 +323,5 @@ mod tests {
         let _ = push;
         let error = tauri::async_runtime::block_on(pair("127.0.0.1", port, 1, &lap, Arc::new(Notify::new()), || {})).err().unwrap();
         assert_eq!(error, "The bridge’s button wasn’t pressed in time. Try again.", "the fallback CA got as far as the button");
-    }
-
-    #[test]
-    fn pkcs8_wraps_long_keys_with_long_form_lengths() {
-        let wrapped = pkcs8_from_pkcs1(&vec![0u8; 1200]);
-        assert_eq!(&wrapped[..4], &[0x30, 0x82, 0x04, 0xc6]); // 3 + 15 + (4 + 1200)
-        assert_eq!(wrapped.len(), 4 + 0x04c6);
     }
 }

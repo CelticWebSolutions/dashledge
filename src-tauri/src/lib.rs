@@ -49,6 +49,7 @@ mod package_media;
 mod package_playback;
 mod package_audio;
 mod package_stream;
+mod keystore;
 mod vault;
 mod sessions;
 mod snmp;

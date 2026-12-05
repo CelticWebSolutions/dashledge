@@ -1,19 +1,15 @@
-//! One Keychain-protected encryption key for all Dashledge connections.
-//! Concurrent processes lock the same file before initialization and vault updates.
+//! One encryption key, kept in the system's credential store (`keystore.rs`), for
+//! all Dashledge connections. Concurrent processes lock the same file before
+//! initialization and vault updates.
 use ring::{
     aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM},
     rand::{SecureRandom, SystemRandom},
-};
-use security_framework::{
-    os::macos::keychain::SecKeychain,
-    passwords::{get_generic_password, set_generic_password},
 };
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs::{self, OpenOptions},
     io::Write,
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -23,7 +19,10 @@ const ACCOUNT: &str = "Local vault";
 const HEADER: &[u8] = b"EWCV1";
 const LOCKED: &str =
     "Keychain access was declined or is unavailable. Use Unlock connections in Settings to retry.";
+const UNSUPPORTED: &str = "Saved connections aren't available on this system yet.";
+#[cfg(target_os = "macos")]
 const LEGACY_SECRET: &str = "dev.edgeworkbench.connections";
+#[cfg(target_os = "macos")]
 const LEGACY_CA: &str = "dev.edgeworkbench.proxmox-ca";
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -87,26 +86,32 @@ impl Session {
 }
 static SESSION: Mutex<Session> = Mutex::new(Session::New);
 
+/// `~/Library/Application Support/dev.edgeworkbench.desktop` on the Mac.
 fn directory() -> Result<PathBuf, String> {
-    dirs::home_dir()
-        .map(|h| h.join("Library/Application Support/dev.edgeworkbench.desktop"))
+    dirs::data_dir()
+        .map(|d| d.join("dev.edgeworkbench.desktop"))
         .ok_or("Home folder unavailable".into())
 }
 fn session_key(existing: bool) -> Result<LessSafeKey, String> {
-    let bytes = match get_generic_password(SERVICE, ACCOUNT) {
+    use crate::keystore::{self, Error};
+    let bytes = match keystore::read(SERVICE, ACCOUNT) {
         Ok(data) => data,
-        Err(e) if e.code() == -25300 && !existing => {
+        Err(Error::NotFound) if !existing => {
             let mut data = vec![0; 32];
             SystemRandom::new()
                 .fill(&mut data)
                 .map_err(|_| "Cannot generate a vault key")?;
-            set_generic_password(SERVICE, ACCOUNT, &data).map_err(|_| LOCKED)?;
+            keystore::write(SERVICE, ACCOUNT, &data).map_err(|e| match e {
+                Error::Unsupported => UNSUPPORTED,
+                _ => LOCKED,
+            })?;
             data
         }
-        Err(e) if e.code() == -25300 => {
+        Err(Error::NotFound) => {
             return Err("The Keychain key for the existing Dashledge vault is missing.".into())
         }
-        Err(_) => return Err(LOCKED.into()),
+        Err(Error::Locked) => return Err(LOCKED.into()),
+        Err(Error::Unsupported) => return Err(UNSUPPORTED.into()),
     };
     UnboundKey::new(&AES_256_GCM, &bytes)
         .map(LessSafeKey::new)
@@ -158,12 +163,11 @@ fn transaction<T>(operation: impl FnOnce(&mut Entries) -> Result<T, String>) -> 
     }
     let dir = directory()?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .mode(0o600)
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let lock = options
         .open(dir.join("connections.lock"))
         .map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
@@ -195,11 +199,20 @@ fn id(kind: &str, base: &reqwest::Url) -> String {
     format!("{kind}|{address}")
 }
 // Older Dashledge versions stored tokens and certificates separately in Keychain.
+// They only ever ran on the Mac, so elsewhere there's nothing to bring over.
+#[cfg(not(target_os = "macos"))]
+fn legacy(_kind: &str, _base: &reqwest::Url, _interactive: bool) -> Result<Credential, String> {
+    Ok(Credential::default())
+}
+#[cfg(target_os = "macos")]
 fn legacy(
     kind: &str,
     base: &reqwest::Url,
     interactive: bool,
 ) -> Result<Credential, String> {
+    use security_framework::{
+        os::macos::keychain::SecKeychain, passwords::get_generic_password,
+    };
     let _quiet = if interactive {
         None
     } else {
@@ -390,6 +403,25 @@ pub async fn recover_credential(
     .await
     .map_err(|_| "Recovery interrupted".to_string())?
 }
+/// Opens a copy of this Mac's real vault with the key from the Keychain, read-only,
+/// and prints only how many entries it holds. Run by hand after changing how the key
+/// is read: `cargo test --lib real_vault -- --ignored --nocapture`.
+#[cfg(all(test, target_os = "macos"))]
+mod real_vault {
+    use super::*;
+    #[test]
+    #[ignore]
+    fn the_real_vault_opens_with_the_key_the_keystore_reads() {
+        let copy = tempfile::tempdir().unwrap();
+        let path = copy.path().join("connections.vault");
+        fs::copy(directory().unwrap().join("connections.vault"), &path).unwrap();
+        let key = session_key(true).expect("the vault key");
+        let entries = decode(&key, &fs::read(&path).unwrap()).expect("the vault decrypts");
+        println!("The vault opened: {} entries.", entries.len());
+        assert!(!entries.is_empty());
+    }
+}
+
 #[cfg(test)]
 mod music_tests {
     use super::*;
@@ -412,6 +444,15 @@ mod music_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_vault_stays_in_the_same_folder_on_the_mac() {
+        let home = dirs::home_dir().unwrap();
+        assert_eq!(
+            directory().unwrap(),
+            home.join("Library/Application Support/dev.edgeworkbench.desktop")
+        );
+    }
     #[test]
     fn widgets_share_one_unlock_and_denial_suppresses_background_prompts() {
         let mut session = Session::New;
