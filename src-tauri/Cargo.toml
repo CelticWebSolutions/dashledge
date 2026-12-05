@@ -64,6 +64,10 @@ rfd = { version = "0.15.4", default-features = false, features = ["gtk3"] }
 # on the bus in pure Rust.
 secret-service = { version = "6", features = ["crypto-rust"] }
 
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+# Bonjour where macOS's DNS-SD isn't: multicast DNS spoken directly, with no system daemon.
+mdns-sd = { version = "0.22", default-features = false }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # getifaddrs: this Mac's own addresses for a connection form's `{thisMac}`.
 libc = "0.2"
