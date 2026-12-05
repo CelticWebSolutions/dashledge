@@ -18,7 +18,7 @@ Thanks for helping. Bug fixes, widget improvements and docs are all welcome.
 
 Two checks run on every pull request:
 
-- **PR title, summary and type** labels the PR and leaves a comment that lists anything to fix. Edit the title or description and it runs again.
+- **PR title, summary and type** checks the title and description and lists anything to fix. On a fork's pull request the list is on the check itself; on a branch of this repository the check also labels the PR and leaves a comment with the list. Edit the title or description and it runs again.
 - **Tests and rules** runs `npm test` on macOS. It also runs `scripts/check-rules.mjs` on the lines your PR adds or removes, checking them against the security rules in `AGENTS.md`. Run it yourself with `npm run check:rules`. A finding names its rule and how to fix it. If a flagged line is right as it is, add `// rules-allow: <rule> <reason>` on it. Some findings are only warnings, such as a change to the package bridge without a test. They don't fail the check; the maintainer looks at them in review.
 
 Nothing merges until both pass and the maintainer approves.
@@ -41,7 +41,7 @@ docs(packages): explain the stream capability
 
 ### Type and label
 
-Tick exactly one box under **Type**. The check applies the matching label. Contributors can't set labels on a fork's pull request, so the box is how you choose one.
+Tick exactly one box under **Type**. Contributors can't set labels on a fork's pull request, so the box is how you choose one: the maintainer applies the matching label.
 
 | Box | Label | Use it when |
 |---|---|---|

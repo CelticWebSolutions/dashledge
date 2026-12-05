@@ -1,6 +1,6 @@
-// Checks a pull request's title, summary and type, then labels it and reports a
-// commit status on its head commit. The PR workflow runs this file from the base
-// branch, so a pull request can't change the rules it is checked against.
+// Checks a pull request's title, summary and type, then labels it and leaves one
+// comment that lists anything to fix. The exit code is the result: the workflow's
+// job is the required "PR title, summary and type" check.
 
 import { pathToFileURL } from 'node:url';
 import { readFileSync } from 'node:fs';
@@ -15,7 +15,6 @@ export const TYPES = {
   chore: { label: 'type: chore', name: 'Chore' },
 };
 export const BREAKING_LABEL = 'breaking change';
-export const STATUS_CONTEXT = 'PR title, summary and type';
 export const COMMENT_MARKER = '<!-- dashledge-pr-check -->';
 
 const TITLE_MAX = 90;
@@ -156,41 +155,37 @@ async function main() {
   const issue = `/repos/${repo}/issues/${pr.number}`;
   const result = checkPullRequest({ title: pr.title, body: pr.body });
 
-  // Labels: keep exactly one type label, and the breaking label only when the title says so.
-  const ours = new Set([...Object.values(TYPES).map((t) => t.label), BREAKING_LABEL]);
-  const current = (pr.labels ?? []).map((l) => l.name);
-  if (result.ok) {
-    for (const name of current) {
-      if (ours.has(name) && !result.labels.includes(name)) {
-        await api('DELETE', `${issue}/labels/${encodeURIComponent(name)}`);
+  // A fork's pull request runs with a read-only token, so only this repository's
+  // own pull requests get the label and the comment. A fork's sees the errors on
+  // the check itself, and the maintainer applies the label.
+  if (pr.head?.repo?.full_name === repo) {
+    // Labels: keep exactly one type label, and the breaking label only when the title says so.
+    const ours = new Set([...Object.values(TYPES).map((t) => t.label), BREAKING_LABEL]);
+    const current = (pr.labels ?? []).map((l) => l.name);
+    if (result.ok) {
+      for (const name of current) {
+        if (ours.has(name) && !result.labels.includes(name)) {
+          await api('DELETE', `${issue}/labels/${encodeURIComponent(name)}`);
+        }
       }
+      const missing = result.labels.filter((l) => !current.includes(l));
+      if (missing.length) await api('POST', `${issue}/labels`, { labels: missing });
     }
-    const missing = result.labels.filter((l) => !current.includes(l));
-    if (missing.length) await api('POST', `${issue}/labels`, { labels: missing });
-  }
 
-  // One comment that lists what to fix; removed once the PR passes.
-  const comments = await api('GET', `${issue}/comments?per_page=100`);
-  const mine = (comments ?? []).find((c) => c.user?.type === 'Bot' && c.body?.startsWith(COMMENT_MARKER));
-  if (!result.ok) {
-    const body = commentBody(result.errors, `${process.env.GITHUB_SERVER_URL}/${repo}`);
-    if (mine) { if (mine.body !== body) await api('PATCH', `/repos/${repo}/issues/comments/${mine.id}`, { body }); }
-    else await api('POST', `${issue}/comments`, { body });
-  } else if (mine) {
-    await api('DELETE', `/repos/${repo}/issues/comments/${mine.id}`);
+    // One comment that lists what to fix; removed once the PR passes.
+    const comments = await api('GET', `${issue}/comments?per_page=100`);
+    const mine = (comments ?? []).find((c) => c.user?.type === 'Bot' && c.body?.startsWith(COMMENT_MARKER));
+    if (!result.ok) {
+      const body = commentBody(result.errors, `${process.env.GITHUB_SERVER_URL}/${repo}`);
+      if (mine) { if (mine.body !== body) await api('PATCH', `/repos/${repo}/issues/comments/${mine.id}`, { body }); }
+      else await api('POST', `${issue}/comments`, { body });
+    } else if (mine) {
+      await api('DELETE', `/repos/${repo}/issues/comments/${mine.id}`);
+    }
   }
-
-  await api('POST', `/repos/${repo}/statuses/${pr.head.sha}`, {
-    state: result.ok ? 'success' : 'failure',
-    context: STATUS_CONTEXT,
-    description: result.ok
-      ? `${TYPES[result.type].name}${result.breaking ? ', breaking' : ''}: title, summary and type look good`
-      : `${result.errors.length} thing${result.errors.length === 1 ? '' : 's'} to fix: see the PR comment`,
-    target_url: `${process.env.GITHUB_SERVER_URL}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}`,
-  });
 
   if (result.ok) {
-    console.log(`OK: ${result.labels.join(', ')}`);
+    console.log(`OK: ${TYPES[result.type].name}${result.breaking ? ', breaking' : ''}: title, summary and type look good`);
   } else {
     for (const e of result.errors) console.log(`::error::${e}`);
     process.exitCode = 1;
