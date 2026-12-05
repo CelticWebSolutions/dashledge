@@ -1,10 +1,9 @@
 //! Stand-ins, on systems other than the Mac, for the native code the Mac build links:
 //! the Objective-C in `*.m` (Apple Music, Photos, Reminders, Calendar, speech, Spaces,
-//! windows) and Apple's DNS-SD. Each answers the way the Mac's code does when a
-//! feature is unavailable, so the Rust that calls it needs no changes:
+//! windows). Each answers the way the Mac's code does when a feature is unavailable, so the
+//! Rust that calls it needs no changes:
 //! - a null string: callers report the feature as unavailable and free nothing;
 //! - no GPU reading, no Reminders changes, no speech (it ends at once);
-//! - DNS-SD refuses every operation, so discovery finds nothing.
 //!
 //! A feature that gets a real implementation on another system replaces its stand-in.
 
@@ -82,37 +81,3 @@ pub extern "C" fn speech_play_file(_path: *const c_char, _volume: f32) -> f64 {
 }
 #[no_mangle]
 pub extern "C" fn speech_stop() {}
-
-// ---- DNS-SD (`bonjour.rs`) ----
-
-/// `kDNSServiceErr_Unsupported`.
-const UNSUPPORTED: i32 = -65569;
-
-#[no_mangle]
-pub extern "C" fn DNSServiceBrowse(_sd: *mut *mut c_void, _flags: u32, _interface: u32, _regtype: *const c_char, _domain: *const c_char, _reply: *const c_void, _context: *mut c_void) -> i32 {
-    UNSUPPORTED
-}
-#[no_mangle]
-pub extern "C" fn DNSServiceResolve(_sd: *mut *mut c_void, _flags: u32, _interface: u32, _name: *const c_char, _regtype: *const c_char, _domain: *const c_char, _reply: *const c_void, _context: *mut c_void) -> i32 {
-    UNSUPPORTED
-}
-#[no_mangle]
-pub extern "C" fn DNSServiceGetAddrInfo(_sd: *mut *mut c_void, _flags: u32, _interface: u32, _protocol: u32, _hostname: *const c_char, _reply: *const c_void, _context: *mut c_void) -> i32 {
-    UNSUPPORTED
-}
-#[no_mangle]
-pub extern "C" fn DNSServiceRefSockFD(_sd: *mut c_void) -> i32 {
-    -1
-}
-#[no_mangle]
-pub extern "C" fn DNSServiceProcessResult(_sd: *mut c_void) -> i32 {
-    UNSUPPORTED
-}
-#[no_mangle]
-pub extern "C" fn DNSServiceRefDeallocate(_sd: *mut c_void) {}
-/// Only the Bonjour tests announce; they skip when it fails.
-#[cfg(test)]
-#[no_mangle]
-pub extern "C" fn DNSServiceRegister(_sd: *mut *mut c_void, _flags: u32, _interface: u32, _name: *const c_char, _regtype: *const c_char, _domain: *const c_char, _host: *const c_char, _port: u16, _txt_len: u16, _txt: *const c_void, _reply: *const c_void, _context: *mut c_void) -> i32 {
-    UNSUPPORTED
-}
