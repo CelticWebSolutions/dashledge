@@ -751,7 +751,7 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../widgets/packages");
         let listed = read_root(&root, Origin::Bundled);
         let ids: Vec<_> = listed.iter().map(|p| p.manifest.id.as_str()).collect();
-        assert_eq!(ids, ["comfy", "ember", "emby", "omlx", "parallels", "plans", "proxmox", "reminders", "unraid", "weather"]);
+        assert_eq!(ids, ["comfy", "emby", "omlx", "parallels", "plans", "proxmox", "reminders", "unraid", "weather"]);
         for package in &listed {
             let dir = root.join(&package.manifest.id);
             // Reminders is view-only: it reads EventKit through the bridge, with no collector.
@@ -766,7 +766,7 @@ mod tests {
         assert!(is_bundled("plans"));
         assert!(is_bundled("weather"));
         // Widgets that need the Mac itself list only macOS, so other systems leave them out.
-        for id in ["reminders", "parallels", "ember"] {
+        for id in ["reminders", "parallels"] {
             assert_eq!(is_bundled(id), cfg!(target_os = "macos"), "{id}");
         }
     }

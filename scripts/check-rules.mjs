@@ -29,7 +29,7 @@ export const LINE_RULES = [
     id: 'html-sink',
     files: p => JS.test(p),
     match: l => /\.(innerHTML|outerHTML)\s*\+?=|insertAdjacentHTML\s*\(|document\.write\s*\(/.test(l),
-    why: 'HTML goes in with textContent or built nodes. Markup from a server, a package or the user is parsed into an inert <template> and rebuilt from an allowlist (see widgets/packages/ember/view/markdown.js). Static markup may opt out: `// rules-allow: html-sink static icon`.',
+    why: 'HTML goes in with textContent or built nodes. Markup from a server, a package or the user is parsed into an inert <template> and rebuilt from an allowlist (see renderRelease in widgets/packages/emby/view/widget.js). Static markup may opt out: `// rules-allow: html-sink static icon`.',
   },
   {
     id: 'same-origin-frame',

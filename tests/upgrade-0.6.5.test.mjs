@@ -15,8 +15,7 @@ const saved = () => ({
       {id: 's3', kind: 'emby', source: 'e1', volume: ''}]},
     {id: 'p2', name: 'Studio', preset: 'Featured', slots: [
       {id: 's4', kind: 'comfy', source: 'c1', volume: ''},
-      {id: 's5', kind: 'omlx', source: 'o2', volume: ''},
-      {id: 's6', kind: 'ember', source: '', volume: ''}]},
+      {id: 's5', kind: 'omlx', source: 'o2', volume: ''}]},
   ],
   sources: [
     {id: 'u1', kind: 'unraid', name: 'Tower', address: 'http://tower.local:8043/api/v1/'},
@@ -50,7 +49,6 @@ test('saved connections and defaults still apply', () => {
   assert.deepEqual(widgetSources('comfy', 'c1', config.sources)[0].gpuGuests, {worker: 'root@worker.local'});
   assert.equal(widgetSources('omlx', 'o2', config.sources)[0].name, 'Laptop');
   assert.equal(widgetSources('unraid', 'u1', config.sources).length, 1);
-  assert.deepEqual(widgetSources('ember', '', config.sources), []);
 });
 
 test('an upgraded layout gets no duplicate dashboard pages', () => {
