@@ -302,11 +302,12 @@ pub async fn image(registry: &Registry, dir: &Path, path: &str) -> Result<String
     Ok(format!("data:{mime};base64,{}", STANDARD.encode(bytes)))
 }
 
-/// The newest version this app can run that hasn't been pulled.
+/// The newest version this app can run on this system that hasn't been pulled.
 pub fn newest_for_this_app<'a>(catalog: &'a Catalog, plugin: &'a catalog::Plugin) -> Option<&'a catalog::Version> {
     let app = semver::Version::parse(env!("CARGO_PKG_VERSION")).ok()?;
     plugin.versions.iter().find(|v| {
         catalog.revoked(&plugin.id, &v.version).is_none()
+            && v.supports(std::env::consts::OS)
             && v.min_app_version.as_deref().and_then(|m| semver::Version::parse(m).ok()).map_or(true, |m| m <= app)
     })
 }
@@ -334,6 +335,11 @@ pub fn view(catalog: &Catalog, record: &Record, installed: impl Fn(&str) -> Opti
             let here = installed(&plugin.id);
             let retired = plugin.versions.iter().all(|v| catalog.revoked(&plugin.id, &v.version).is_some());
             if retired && here.is_none() {
+                return None;
+            }
+            // A plugin with no version for this system isn't offered. The package list leaves
+            // out any copy here too, so there is nothing to show it for.
+            if !plugin.versions.iter().any(|v| v.supports(std::env::consts::OS)) {
                 return None;
             }
             let available = newest_for_this_app(catalog, plugin);
@@ -705,6 +711,31 @@ pub mod tests {
         let icon = block(image(&server.registry, dir.path(), &catalog.plugins[0].icon.path)).unwrap();
         assert!(icon.starts_with("data:image/png;base64,"));
         assert!(block(image(&server.registry, dir.path(), "packages/plugin.alice.queue/1.0.0.zip")).is_err(), "only listed images");
+    }
+
+    #[test]
+    fn versions_for_another_system_are_skipped_and_refused() {
+        let server = TestRegistry::start();
+        let other = if std::env::consts::OS == "windows" { "linux" } else { "windows" };
+        let catalog = server.publish(&[
+            ("plugin.alice.queue", "1.0.0", json!({})),
+            ("plugin.alice.queue", "1.1.0", json!({"platforms": [other]})),
+            ("plugin.alice.elsewhere", "1.0.0", json!({"platforms": [other]})),
+        ], vec![], None, 3600);
+        let queue = catalog.plugin("plugin.alice.queue").unwrap();
+        assert_eq!(serde_json::to_value(&queue.versions[0]).unwrap()["platforms"], json!([other]), "the catalog carries platforms");
+        assert!(serde_json::to_value(&queue.versions[1]).unwrap().get("platforms").is_none());
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let catalog = block(fetch_catalog(&server.registry, dir.path())).unwrap();
+        let shown = view(&catalog, &load(dir.path()), |_| None);
+        let ids: Vec<_> = shown["plugins"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["plugin.alice.queue"], "a plugin with nothing for this system isn't offered");
+        assert_eq!(shown["plugins"][0]["available"], "1.0.0", "the newest version for this system");
+        let error = block(install(&server.registry, dir.path(), root.path(), "plugin.alice.queue", "1.1.0")).unwrap_err();
+        assert!(error.starts_with("This widget runs only on"), "{error}");
+        assert!(!root.path().join("plugin.alice.queue").exists());
     }
 
     #[test]

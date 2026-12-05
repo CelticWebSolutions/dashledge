@@ -197,6 +197,7 @@ fn check(package: &[u8]) -> Result<String, String> {
         "title": manifest.title,
         "version": manifest.version,
         "minAppVersion": manifest.min_app_version,
+        "platforms": manifest.platforms,
         "tier": manifest.tier(),
         "sha256": catalog::sha256_hex(package),
         "size": package.len(),

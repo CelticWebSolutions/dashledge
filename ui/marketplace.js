@@ -273,8 +273,9 @@ export function renderMarketplace(ui, state) {
     section.append(top);
     if (plugin.summary) section.append(el('p', '', plugin.summary));
     const newest = plugin.versions[0];
+    const offered = plugin.versions.find(v => v.version === plugin.available);
     const facts = packageFacts({version: plugin.available || newest?.version, license: plugin.license, homepage: plugin.homepage,
-      minAppVersion: plugin.versions.find(v => v.version === plugin.available)?.minAppVersion});
+      minAppVersion: offered?.minAppVersion, platforms: offered?.platforms});
     if (facts) section.append(el('p', 'package-facts', facts));
     const status = pluginStatus(plugin), action = pluginAction(plugin);
     if (status) section.append(el('p', 'market-status ' + status.tone, status.text));

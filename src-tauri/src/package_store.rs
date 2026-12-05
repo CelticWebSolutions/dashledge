@@ -49,11 +49,12 @@ fn forms(manifest: &Manifest) -> Vec<Form> {
     manifest.sources.as_ref().map(|s| s.forms()).unwrap_or_default()
 }
 
-/// `check`, plus the package's `minAppVersion` against this build. Listing what is
-/// already installed skips this, so an app downgrade never hides a package silently.
+/// `check`, plus the package's `platforms` and `minAppVersion` against this build. Listing
+/// what is already installed skips the version, so an app downgrade never hides a package
+/// silently; it leaves out a package for another system (see `listing`).
 pub fn check_for_this_app(raw: &Value, files: &Files) -> Result<Manifest, String> {
     let manifest = check(raw, files)?;
-    manifest.runs_on(env!("CARGO_PKG_VERSION"))?;
+    manifest.runs_on(env!("CARGO_PKG_VERSION"), std::env::consts::OS)?;
     Ok(manifest)
 }
 
@@ -262,9 +263,18 @@ fn roots() -> Option<(PathBuf, Option<PathBuf>)> {
 }
 
 /// The packages in these places, in the order that decides which one an ID means.
+///
+/// Bundled and installed packages whose `platforms` leave out this system aren't listed,
+/// so a Mac-only widget never reaches the catalog elsewhere. Unpacked folders go through
+/// `check_for_this_app`, which tells the author why.
 fn listing(bundled: &Path, unpacked: &[PathBuf], installed: Option<&Path>) -> Vec<(PackageInfo, PathBuf)> {
+    listing_on(bundled, unpacked, installed, std::env::consts::OS)
+}
+
+fn listing_on(bundled: &Path, unpacked: &[PathBuf], installed: Option<&Path>, os: &str) -> Vec<(PackageInfo, PathBuf)> {
     let mut list: Vec<_> = read_root(bundled, Origin::Bundled)
         .into_iter()
+        .filter(|p| p.manifest.supports(os))
         .map(|p| { let dir = bundled.join(&p.manifest.id); (p, dir) })
         .collect();
     // An unpacked folder takes the place of an installed package with the same ID,
@@ -278,7 +288,7 @@ fn listing(bundled: &Path, unpacked: &[PathBuf], installed: Option<&Path>) -> Ve
     }
     if let Some(installed) = installed {
         let disabled = read_disabled(installed);
-        for mut package in read_root(installed, Origin::Installed) {
+        for mut package in read_root(installed, Origin::Installed).into_iter().filter(|p| p.manifest.supports(os)) {
             if !list.iter().any(|(p, _)| p.manifest.id == package.manifest.id) {
                 let dir = installed.join(&package.manifest.id);
                 package.disabled = disabled_reason(&disabled, &package.manifest);
@@ -755,6 +765,10 @@ mod tests {
         assert!(is_bundled("emby") && !is_bundled("plugin.emby") && !is_bundled("markets"));
         assert!(is_bundled("plans"));
         assert!(is_bundled("weather"));
+        // Widgets that need the Mac itself list only macOS, so other systems leave them out.
+        for id in ["reminders", "parallels", "ember"] {
+            assert_eq!(is_bundled(id), cfg!(target_os = "macos"), "{id}");
+        }
     }
 
     #[test]
@@ -803,6 +817,28 @@ mod tests {
 
     fn origin_of(list: &[(PackageInfo, PathBuf)], id: &str) -> Option<(&'static str, String)> {
         list.iter().find(|(p, _)| p.manifest.id == id).map(|(p, _)| (p.origin, p.manifest.title.clone()))
+    }
+
+    #[test]
+    fn packages_for_another_system_are_left_out() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (bundled, installed, folder) = (tmp.path().join("bundled"), tmp.path().join("installed"), tmp.path().join("work"));
+        package_folder(&bundled.join("status"), "Mac only");
+        fs::write(bundled.join("status/widget.json"), manifest(serde_json::json!({"id": "status", "title": "Mac only", "platforms": ["macos"]}))).unwrap();
+        package_folder(&installed.join("plugin.status"), "Anywhere");
+        let titles = |os| listing_on(&bundled, &[], Some(&installed), os).into_iter().map(|(p, _)| p.manifest.title).collect::<Vec<_>>();
+        assert_eq!(titles("macos"), ["Mac only", "Anywhere"]);
+        assert_eq!(titles("linux"), ["Anywhere"], "a bundled widget for another system isn't listed");
+
+        fs::write(installed.join("plugin.status/widget.json"), manifest(serde_json::json!({"title": "Anywhere", "platforms": ["windows"]}))).unwrap();
+        assert!(titles("linux").is_empty(), "nor is an installed one");
+        assert_eq!(titles("windows"), ["Anywhere"], "the windows-only copy runs on Windows");
+
+        // An unpacked folder for another system is refused with the reason.
+        package_folder(&folder, "Elsewhere");
+        let other = if std::env::consts::OS == "windows" { "linux" } else { "windows" };
+        fs::write(folder.join("widget.json"), manifest(serde_json::json!({"platforms": [other]}))).unwrap();
+        assert!(unpacked_info(&folder).unwrap_err().starts_with("This widget runs only on"));
     }
 
     #[test]

@@ -5,6 +5,7 @@
   "description": "Workspaces, chat transcripts and usage from your local Ember installation.",
   "version": "1.22.0",
   "category": "AI & development",
+  "platforms": ["macos"],
   "icon": "view/ember-mark.png",
   "view": {
     "entry": "view/index.html",

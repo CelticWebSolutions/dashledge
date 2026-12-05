@@ -121,7 +121,7 @@ What each part does:
 - **`images`** lets the view load posters from routes that match the pattern. `*` matches within one path segment.
 - **`ui`** links Dashledge's stylesheet, with its `dl-*` classes and tokens.
 - **`category`** groups the widget in the Plugin Directory, Widgets and the Pages & layouts library. Use one of Dashledge's (Music & media, Productivity, Clocks, Finance, Mac system, Servers & storage, AI & development) to sit beside related widgets. A new name makes its own group. Without one, the widget goes under Installed packages.
-- Optional **`minAppVersion`**, **`homepage`** and **`license`** describe the package on the install sheet; see the [manifest reference](example/README.md#widgetjson).
+- Optional **`minAppVersion`**, **`platforms`**, **`homepage`** and **`license`** describe the package on the install sheet; see the [manifest reference](example/README.md#widgetjson).
 
 **2. The view.** `index.html`:
 
@@ -409,7 +409,7 @@ The Plugin Directory lists plugins that passed the registry's checks and a maint
 - **ID:** use your namespace, `plugin.<your GitHub login>.<name>`, such as `plugin.alice.radarr-queue`.
 - **Version:** give `widget.json` a version such as `1.0.0`. Each release raises it.
 - **Source:** keep it in a public GitHub repository.
-- **Optional fields:** add `homepage` and `license`. Add `minAppVersion` if you use something only newer Dashledge has.
+- **Optional fields:** add `homepage` and `license`. Add `minAppVersion` if you use something only newer Dashledge has, and `platforms` if the widget needs one system, such as the Mac.
 
 **Submit from Dashledge:**
 1. Load your folder with **Studio → Load unpacked package**, open its widget page and choose **Submit to Plugin Directory…**. Dashledge runs the registry's own checks and saves a ZIP. It then shows the listing file it will propose, `listings/<id>/<version>.json`.

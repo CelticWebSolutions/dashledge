@@ -33,6 +33,10 @@ pub struct Manifest {
     /// The oldest Dashledge version that can run this package, as `major.minor.patch`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_app_version: Option<String>,
+    /// The operating systems the package runs on. Leave it out for a package that runs
+    /// wherever Dashledge does; list `macos` alone for one that needs this Mac itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platforms: Option<Vec<Platform>>,
     /// The package's https home page, shown on the install sheet and in the Marketplace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub homepage: Option<String>,
@@ -97,6 +101,49 @@ pub struct Manifest {
 }
 fn yes() -> bool {
     true
+}
+
+/// An operating system Dashledge runs on, spelled as Rust's `std::env::consts::OS` spells it.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[serde(rename_all = "lowercase")]
+pub enum Platform {
+    Macos,
+    Windows,
+    Linux,
+}
+
+impl Platform {
+    /// The name `std::env::consts::OS` gives this system.
+    pub fn os(self) -> &'static str {
+        match self {
+            Platform::Macos => "macos",
+            Platform::Windows => "windows",
+            Platform::Linux => "linux",
+        }
+    }
+
+    /// The name people know the system by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Platform::Macos => "macOS",
+            Platform::Windows => "Windows",
+            Platform::Linux => "Linux",
+        }
+    }
+}
+
+/// Whether a `platforms` list includes this system. No list means every system.
+pub fn supports(platforms: Option<&[Platform]>, os: &str) -> bool {
+    platforms.map_or(true, |list| list.iter().any(|p| p.os() == os))
+}
+
+/// "macOS", "macOS and Linux", "macOS, Windows and Linux".
+pub fn platform_names(platforms: &[Platform]) -> String {
+    let names: Vec<&str> = platforms.iter().map(|p| p.name()).collect();
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => names.join(""),
+    }
 }
 
 /// A Dashledge capability a package view asks for. The dashboard's package bridge
@@ -1115,8 +1162,17 @@ pub enum Tier {
 }
 
 impl Manifest {
-    /// Refuses a package whose `minAppVersion` is newer than the running app.
-    pub fn runs_on(&self, app_version: &str) -> Result<(), String> {
+    /// Whether the package runs on this system, by its `platforms`.
+    pub fn supports(&self, os: &str) -> bool {
+        supports(self.platforms.as_deref(), os)
+    }
+
+    /// Refuses a package that doesn't list this system in `platforms`, or whose
+    /// `minAppVersion` is newer than the running app.
+    pub fn runs_on(&self, app_version: &str, os: &str) -> Result<(), String> {
+        if let Some(platforms) = self.platforms.as_deref().filter(|_| !self.supports(os)) {
+            return fail(format!("This widget runs only on {}.", platform_names(platforms)));
+        }
         let Some(min) = &self.min_app_version else { return Ok(()) };
         match (semver::Version::parse(min), semver::Version::parse(app_version)) {
             (Ok(min), Ok(app)) if app < min => {
@@ -1382,6 +1438,12 @@ pub fn validate(raw: &Value, origin: Origin) -> Result<Manifest, String> {
     if let Some(min) = &manifest.min_app_version {
         if semver::Version::parse(min).is_err() {
             return fail("minAppVersion must be a version such as 0.9.0.");
+        }
+    }
+    if let Some(platforms) = &manifest.platforms {
+        let unique: HashSet<_> = platforms.iter().collect();
+        if platforms.is_empty() || unique.len() != platforms.len() {
+            return fail("platforms needs at least one of macos, windows and linux, each listed once.");
         }
     }
     if let Some(homepage) = &manifest.homepage {
@@ -1836,9 +1898,9 @@ mod tests {
         raw["license"] = json!("MIT");
         raw["version"] = json!("1.0");
         let manifest = validate(&raw, Origin::Installed).expect("a free-form version and listing fields are valid");
-        assert!(manifest.runs_on("0.9.0").is_ok() && manifest.runs_on("1.2.3").is_ok());
-        assert!(manifest.runs_on("0.8.1").unwrap_err().contains("0.9.0"));
-        assert!(validate(&installed(), Origin::Installed).unwrap().runs_on("0.1.0").is_ok());
+        assert!(manifest.runs_on("0.9.0", "macos").is_ok() && manifest.runs_on("1.2.3", "linux").is_ok());
+        assert!(manifest.runs_on("0.8.1", "macos").unwrap_err().contains("0.9.0"));
+        assert!(validate(&installed(), Origin::Installed).unwrap().runs_on("0.1.0", "windows").is_ok());
         for (field, value) in [
             ("minAppVersion", "0.9"),
             ("homepage", "http://example.com"),
@@ -1849,6 +1911,39 @@ mod tests {
             let mut raw = installed();
             raw[field] = json!(value);
             assert!(validate(&raw, Origin::Installed).is_err(), "{field} = {value} must be refused");
+        }
+    }
+
+    #[test]
+    fn platforms_limit_where_a_package_runs() {
+        let manifest = validate(&installed(), Origin::Installed).unwrap();
+        assert!(manifest.platforms.is_none(), "no list means every system");
+        assert!(["macos", "windows", "linux"].iter().all(|os| manifest.runs_on("1.0.0", os).is_ok()));
+
+        let mut raw = installed();
+        raw["platforms"] = json!(["macos"]);
+        let mac = validate(&raw, Origin::Installed).unwrap();
+        assert!(mac.supports("macos") && !mac.supports("linux") && !mac.supports("windows"));
+        assert!(mac.runs_on("1.0.0", "macos").is_ok());
+        assert_eq!(mac.runs_on("1.0.0", "linux").unwrap_err(), "This widget runs only on macOS.");
+        assert!(!mac.supports("freebsd"), "a system Dashledge doesn't know isn't in any list");
+        assert_eq!(serde_json::to_value(&mac).unwrap()["platforms"], json!(["macos"]));
+
+        raw["platforms"] = json!(["macos", "linux"]);
+        let two = validate(&raw, Origin::Installed).unwrap();
+        assert_eq!(two.runs_on("1.0.0", "windows").unwrap_err(), "This widget runs only on macOS and Linux.");
+        assert_eq!(platform_names(&[Platform::Macos, Platform::Windows, Platform::Linux]), "macOS, Windows and Linux");
+
+        // Wrong platform wins over an old app: updating Dashledge wouldn't help.
+        raw["minAppVersion"] = json!("9.0.0");
+        let newer = validate(&raw, Origin::Installed).unwrap();
+        assert!(newer.runs_on("1.0.0", "windows").unwrap_err().contains("only on"));
+        assert!(newer.runs_on("1.0.0", "linux").unwrap_err().contains("9.0.0"));
+
+        for bad in [json!([]), json!(["macos", "macos"]), json!(["darwin"]), json!(["MacOS"]), json!("macos")] {
+            let mut raw = installed();
+            raw["platforms"] = bad.clone();
+            assert!(validate(&raw, Origin::Installed).is_err(), "platforms = {bad} must be refused");
         }
     }
 

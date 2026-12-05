@@ -52,6 +52,11 @@ test('the install sheet states version, license, home page and the app it needs'
   assert.equal(packageFacts({version: '1.2.0', license: 'MIT', homepage: 'https://example.com/widget', minAppVersion: '0.9.0'}),
     'Version 1.2.0 · MIT license · example.com · Needs Dashledge 0.9.0 or later');
   assert.equal(packageFacts({}), '');
+  assert.equal(packageFacts({version: '1.0.0', platforms: ['macos']}), 'Version 1.0.0 · macOS only');
+  assert.equal(packageFacts({platforms: ['macos', 'linux'], minAppVersion: '0.39.0'}), 'macOS and Linux only · Needs Dashledge 0.39.0 or later');
+  assert.equal(packageFacts({platforms: ['linux', 'windows']}), 'Linux and Windows only');
+  assert.equal(packageFacts({platforms: ['macos', 'windows', 'linux']}), '', 'every system is no limit');
+  assert.equal(packageFacts({platforms: []}), '');
 });
 
 test('a catalog version’s grants read like the install sheet', async () => {
