@@ -798,9 +798,12 @@ mod tests {
         assert_eq!(package.origin, "unpacked");
         assert_eq!(package.path.as_deref(), Some(root.to_string_lossy().as_ref()));
 
-        std::os::unix::fs::symlink("/etc/passwd", root.join("view/passwd.txt")).unwrap();
-        assert!(read_folder(root).unwrap_err().contains("link"));
-        fs::remove_file(root.join("view/passwd.txt")).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("passwd"), "secret").unwrap();
+        if crate::test_links::link(&outside.path().join("passwd"), &root.join("view/passwd.txt")) {
+            assert!(read_folder(root).unwrap_err().contains("link"));
+            fs::remove_file(root.join("view/passwd.txt")).unwrap();
+        }
 
         fs::write(root.join("widget.json"), manifest(serde_json::json!({"collector": {"entry": "c.mjs", "outputs": ["a.json"]}}))).unwrap();
         assert!(unpacked_info(root).unwrap_err().contains("collector"));

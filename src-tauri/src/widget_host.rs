@@ -167,6 +167,21 @@ fn start_collector(entry: &Path, node: &Path, directory: &Path, settings: &[Valu
     }
     Ok(child)
 }
+/// A private folder for a collector's outputs. On Unix it is owner-only, under `/tmp` so
+/// OpenSSH control socket paths stay below macOS's sockaddr_un limit. On Windows it is in
+/// the user's own temp folder, which only that user can open.
+fn collector_dir() -> std::io::Result<tempfile::TempDir> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("edge-widget-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+        builder.tempdir_in("/tmp")
+    }
+    #[cfg(not(unix))]
+    builder.tempdir()
+}
 fn launch(kind: &str, sources: &[Source], assets: &Path, node: &Path) -> Result<Feed, String> {
     let plan = plan(kind, assets)?;
     let mut settings = Vec::new();
@@ -178,12 +193,7 @@ fn launch(kind: &str, sources: &[Source], assets: &Path, node: &Path) -> Result<
         let base = resolve(kind, &source.address)?;
         settings.push(json!({"address":base.as_str(),"name":source.name,"key":key,"ca":ca,"gpuGuests":source.gpu_guests,"type":source.source_type}));
     }
-    let directory = tempfile::Builder::new()
-        .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
-        .prefix("edge-widget-")
-        // Keep OpenSSH control socket paths below macOS's sockaddr_un limit.
-        .tempdir_in("/tmp")
-        .map_err(|e| e.to_string())?;
+    let directory = collector_dir().map_err(|e| e.to_string())?;
     let child = match &plan.entry {
         Some(entry) => Some(start_collector(entry, node, directory.path(), &settings)?),
         None => None,
@@ -372,7 +382,8 @@ fn resource(id: &str, path: &str) -> Option<(Vec<u8>, &'static str)> {
 fn contained(root: &Path, path: &str) -> Option<std::path::PathBuf> {
     let mut file = root.to_path_buf();
     for part in path.split('/') {
-        if part.is_empty() || part.starts_with('.') || part == "node_modules" {
+        // `\\` and `:` would be a separator, a drive or an NTFS stream on Windows.
+        if part.is_empty() || part.starts_with('.') || part == "node_modules" || part.contains(['\\', ':']) {
             return None;
         }
         file.push(part);
@@ -503,9 +514,13 @@ mod tests {
         fs::write(view.join("app.js"), "ok").unwrap();
         fs::write(view.join("node_modules/pkg/index.js"), "unchecked").unwrap();
         // `read_folder` skips node_modules and hidden entries, so links there were never checked.
-        std::os::unix::fs::symlink(outside.path(), view.join("node_modules/escape")).unwrap();
-        std::os::unix::fs::symlink(outside.path().join("secret.js"), view.join("linked.js")).unwrap();
-        std::os::unix::fs::symlink(outside.path(), view.join("dir")).unwrap();
+        let link = crate::test_links::link;
+        if !(link(outside.path(), &view.join("node_modules/escape"))
+            && link(&outside.path().join("secret.js"), &view.join("linked.js"))
+            && link(outside.path(), &view.join("dir")))
+        {
+            return;
+        }
 
         assert_eq!(view_file(&view, "app.js", false).map(|(b, _)| b), Some(b"ok".to_vec()));
         assert!(view_file(&view, "node_modules/escape/secret.js", false).is_none(), "a link in a skipped folder");
@@ -514,5 +529,20 @@ mod tests {
         assert!(view_file(&view, "dir/secret.js", false).is_none(), "a linked folder");
         assert!(view_file(&view, "../view/app.js", false).is_none());
         assert!(view_file(&view, "missing.js", false).is_none());
+    }
+
+    #[test]
+    fn a_view_path_has_no_windows_separators_drives_or_streams() {
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("secret.js"), "stolen").unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let view = root.path().join("view");
+        fs::create_dir_all(&view).unwrap();
+        fs::write(view.join("app.js"), "ok").unwrap();
+        let away = outside.path().join("secret.js").to_string_lossy().replace('/', "\\");
+        for path in ["..\\..\\secret.js", "sub\\app.js", "app.js:stream", "C:\\Windows\\win.ini", away.as_str()] {
+            assert!(view_file(&view, path, false).is_none(), "{path}");
+        }
+        assert!(view_file(&view, "app.js", false).is_some());
     }
 }
