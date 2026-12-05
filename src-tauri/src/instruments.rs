@@ -22,6 +22,21 @@ struct Sampler {
     value: Value,
     history: std::collections::VecDeque<Value>,
 }
+
+/// Whether an interface carries this computer's own traffic. On the Mac that is `en*`,
+/// its Ethernet and Wi-Fi. Elsewhere it is every interface but loopback and the bridges,
+/// virtual pairs and tunnels that containers, VMs and VPNs add, which would count the same
+/// bytes again.
+fn counted(name: &str) -> bool {
+    if cfg!(target_os = "macos") {
+        return name.starts_with("en");
+    }
+    let name = name.to_ascii_lowercase();
+    const SKIP: [&str; 17] = ["lo", "docker", "veth", "br-", "virbr", "vmnet", "vboxnet", "tailscale", "tun", "tap", "wg", "zt",
+        "vethernet", "isatap", "teredo", "bluetooth", "utun"];
+    !SKIP.iter().any(|p| name.starts_with(p))
+}
+
 #[tauri::command]
 pub fn read_metrics() -> Value {
     static SAMPLE: OnceLock<Mutex<Sampler>> = OnceLock::new();
@@ -57,7 +72,7 @@ pub fn read_metrics() -> Value {
     let (mut rx, mut tx) = (0u64, 0u64);
     let mut interfaces = Vec::new();
     for (name, net) in sys.networks() {
-        if name.starts_with("en") {
+        if counted(name) {
             interfaces.push(json!({"name":name,"rx":rate(net.received()),"tx":rate(net.transmitted())}));
             rx += net.received();
             tx += net.transmitted();
@@ -167,5 +182,24 @@ mod tests {
         assert!(next["rx"].as_f64().is_some_and(|v|v>=0.0));
         assert!(next["tx"].as_f64().is_some_and(|v|v>=0.0));
         assert!(sample["cpu"].as_f64().is_some_and(|v|v.is_finite()));
+    }
+}
+
+#[cfg(test)]
+mod interface_tests {
+    use super::counted;
+
+    #[test]
+    fn only_the_computers_own_interfaces_count() {
+        if cfg!(target_os = "macos") {
+            assert!(counted("en0") && counted("en7") && !counted("utun3") && !counted("lo0") && !counted("bridge100"));
+            return;
+        }
+        for own in ["eth0", "enp3s0", "wlp2s0", "wlan0", "Ethernet", "Wi-Fi", "Ethernet 2"] {
+            assert!(counted(own), "{own}");
+        }
+        for not in ["lo", "docker0", "veth12ab", "br-4f2a", "virbr0", "tailscale0", "tun0", "wg0", "vEthernet (WSL)", "Loopback Pseudo-Interface 1", "Bluetooth Network Connection"] {
+            assert!(!counted(not), "{not}");
+        }
     }
 }
