@@ -9,6 +9,8 @@ test('each GPU tool’s output becomes load readings', () => {
   assert.deepEqual(parseRocm('{"card0":{"GPU use (%)":"17"},"system":{}}'), [{name: 'AMD GPU 0', load: 17}]);
   assert.deepEqual(parseXpu('{"device_id":0,"device_level":[{"metrics_type":"XPUM_STATS_GPU_UTILIZATION","value":33}]}'), [{name: 'Intel GPU 0', load: 33}]);
   assert.deepEqual(parseIoreg('"PerformanceStatistics" = {"Device Utilization %"=37,"Renderer Utilization %"=35}'), [{name: 'Apple GPU', load: 37}]);
+  assert.deepEqual(parseIoreg('+-o AGXAcceleratorG15X\n {\n "PerformanceStatistics" = {"Device Utilization %"=12}\n "model" = "Apple M3 Ultra"\n "gpu-core-count" = 80\n }'),
+    [{name: 'Apple GPU', load: 12, chip: 'Apple M3 Ultra', cores: 80}], 'the chip and its GPU cores ride along');
   assert.deepEqual(parseWindows('\r\n12.5\r\n'), [{name: 'GPU', load: 12.5}]);
   for (const [parse, junk] of [[parseNvidia, 'command not found'], [parseRocm, '{}'], [parseIoreg, 'nothing'], [parseWindows, 'error'],
     [parseAmdSmi, '[{"gpu":0,"usage":{"gfx_activity":{"value":150}}}]']])

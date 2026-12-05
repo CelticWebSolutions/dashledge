@@ -11,7 +11,8 @@ async function mount(innerWidth=1920,innerHeight=540){
       append(...children){this.children.push(...children);},
       get firstChild(){return this.children[0];},
       querySelector(name){return this.children.find(child=>child.tag===name);},
-      replaceChildren(...children){this.children=children;},setAttribute(){},querySelectorAll(){return [];}};
+      replaceChildren(...children){this.children=children;},setAttribute(name,value){(this.attributes||={})[name]=value;},
+      removeAttribute(name){if(this.attributes)delete this.attributes[name];},querySelectorAll(){return [];}};
   }
   const roots=new Map();
   const document={hidden:true,querySelector(id){if(!roots.has(id))roots.set(id,element(id));return roots.get(id);},
@@ -79,12 +80,30 @@ test('Apple GPUs are labeled and a worker without telemetry says how to add it',
   const [,,,gpu,,note]=readings.children;
   window.comfySnapshot({at:Date.now(),workers:[{name:'Mac Studio',status:'Idle',queued:0,active:null,
     devices:[{name:'mps',type:'mps',total:2**37,free:2**36}],gpuHint:'Install Crystools or add SSH access'}]});
-  const head=gpu.firstChild.firstChild;
-  assert.equal(head.children[0].textContent,'Apple');
+  const panel=gpu.firstChild,head=panel.firstChild;
+  assert.equal(panel.dataset.vendor,'Apple');
+  assert.deepEqual(head.children.map(child=>child.className),['apple-mark','metal-badge','gpu-load']);
+  assert.equal(head.children[0].textContent,'\uF8FF');
   assert.equal(head.children[1].textContent,'Metal');
-  assert.equal(gpu.firstChild.children[1].textContent,'Apple GPU');
+  // Without the observer, no guessed chip: "Apple silicon", and one bar for the one pool of memory.
+  assert.equal(panel.children[1].textContent,'Apple silicon');
+  assert.equal(panel.children[2].textContent,'MPS');
+  assert.deepEqual(panel.children.slice(3).map(row=>row.firstChild.textContent),['Unified memory']);
+  assert.equal(panel.children[3].children[2].textContent,'64.0 / 128.0 GiB');
   assert.equal(note.hidden,false);
   assert.equal(note.textContent,'GPU load unavailable · Install Crystools or add SSH access');
+  // The observer's report names the chip, its cores and Metal version, and the GPU's share of memory.
+  window.comfySnapshot({at:Date.now(),workers:[{name:'Mac Studio',status:'Idle',queued:0,active:null,
+    hardware:{ram:2**39,ramFree:2**38,torch:'2.15.0'},devices:[{name:'mps',type:'mps',total:2**39,free:2**38}],
+    apple:{chip:'Apple M3 Ultra',gpuCores:80,metal:'Metal 4',os:'26.1',memory:2**39,memoryUsed:2**37,
+      cpu:[{name:'Performance',cores:24},{name:'Efficiency',cores:8}],gpu:{load:12,memory:2**36}},
+    gpuLoad:{percent:12,at:Date.now()},gpuSource:'Dashledge observer · ioreg'}]});
+  const named=gpu.firstChild;
+  assert.deepEqual(named.firstChild.children.slice(1,3).map(c=>c.textContent),['macOS 26.1','Metal 4']);
+  assert.deepEqual(named.children[1].children.map(c=>c.textContent??c),['M3',' ','Ultra']);
+  assert.equal(named.children[2].textContent,'80-core GPU · 32-core CPU · Torch 2.15.0');
+  assert.deepEqual(named.children.slice(3).map(row=>[row.firstChild.textContent,row.children[2].textContent]),
+    [['Unified memory','128.0 / 512.0 GiB'],['GPU memory','64.0 / 512.0 GiB']]);
   window.comfySnapshot({at:Date.now(),workers:[{name:'Mac Studio',status:'Idle',queued:0,active:null,
     devices:[{name:'mps',type:'mps'}],gpuLoad:{percent:20,at:Date.now()},gpuSource:'This Mac · ioreg'}]});
   assert.equal(note.hidden,true);
@@ -107,4 +126,30 @@ test('one saved connection shows one worker card, two show both',async()=>{
   assert.equal(main.dataset.count,'1');assert.ok(!first.hidden);assert.ok(second.hidden);
   window.comfySnapshot({at:Date.now(),workers:[{name:'A',status:'Idle'},{name:'B',status:'Idle'}]});
   assert.equal(main.dataset.count,'2');assert.ok(!first.hidden);assert.ok(!second.hidden);
+});
+
+test('tapping a worker shows it alone, without revealing an image that waits for a tap',async()=>{
+  const {window,roots}=await mount();
+  const main=roots.get('main'),[first,second]=main.children;
+  const tap=(card,button=false)=>card.onclick({target:{closest:()=>button?{}:null}});
+  const workers=[{name:'A',status:'Idle',preview:'0-0123456789abcdef0123.jpg',recent:[{id:'abcdef1234',status:'success'}]},
+    {name:'B',status:'Idle'}];
+  window.comfySnapshot({at:Date.now(),workers});
+  const preview=first.children[1].children[0],hint=preview.children[2],more=first.children[1].children[2];
+  assert.equal(hint.textContent,'Tap to reveal');
+  tap(first,true);
+  assert.equal(main.dataset.count,'2','a tap on a button is the button’s');
+  tap(first);
+  assert.equal(main.dataset.count,'1');assert.equal(main.dataset.focus,'on');
+  assert.ok(first.classes.has('focused'));assert.ok(!first.hidden);assert.ok(second.hidden);
+  assert.equal(first.children[0].attributes['aria-expanded'],'true');
+  assert.equal(preview.attributes['aria-pressed'],'false');assert.equal(hint.textContent,'Tap to reveal');
+  assert.equal(more.children[1].children[0].children[1].textContent,'abcdef12');
+  tap(first);
+  assert.equal(main.dataset.count,'2');assert.equal(main.dataset.focus,undefined);assert.ok(!second.hidden);
+  tap(second);assert.ok(first.hidden);
+  window.comfySnapshot({at:Date.now(),workers:[workers[0]]});
+  assert.equal(main.dataset.count,'1');assert.equal(main.dataset.focus,undefined,'one worker left: nothing to expand');
+  assert.ok(!first.classes.has('focused'));assert.equal(first.children[0].attributes.role,undefined);
+  tap(first);assert.equal(main.dataset.focus,undefined);
 });

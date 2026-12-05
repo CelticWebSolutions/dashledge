@@ -62,10 +62,16 @@ export function parseXpu(output) {
   return [{name: "Intel GPU " + (stats.device_id ?? 0), load}];
 }
 
-// ioreg -r -c IOAccelerator -d 1: "Device Utilization %"=37 inside PerformanceStatistics.
+// ioreg -r -c IOAccelerator -d 1: "Device Utilization %"=37 inside PerformanceStatistics, with the
+// chip ("model" = "Apple M3 Ultra") and "gpu-core-count" in the same accelerator's block.
 export function parseIoreg(output) {
-  const devices = [...output.matchAll(/"Device Utilization %"\s*=\s*(\d+)/g)]
-    .map((match, i) => ({name: "Apple GPU" + (i ? " " + (i + 1) : ""), load: percent(match[1])}))
+  const devices = String(output).split(/^\+-o /m).filter(block => /"Device Utilization %"/.test(block))
+    .map((block, i) => {
+      const chip = block.match(/"model"\s*=\s*"([^"]{1,80})"/)?.[1];
+      const cores = Number(block.match(/"gpu-core-count"\s*=\s*(\d{1,5})\b/)?.[1]);
+      return {name: "Apple GPU" + (i ? " " + (i + 1) : ""), load: percent(block.match(/"Device Utilization %"\s*=\s*(\d+)/)[1]),
+        ...(chip ? {chip} : {}), ...(cores > 0 ? {cores} : {})};
+    })
     .filter(d => d.load != null);
   if (!devices.length) throw Error("No Apple GPU readings");
   return devices;
