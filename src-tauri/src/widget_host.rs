@@ -452,9 +452,7 @@ pub fn serve(req: Request<Vec<u8>>, res: &mut Response<Cow<'static, [u8]>>) {
         .and_then(|(id, path)| resource(id, path));
     let builder = Response::builder().header("Cache-Control","no-store")
         .header("X-Content-Type-Options","nosniff")
-                // Package frames are sandboxed with an opaque origin, where 'self' matches
-        // nothing, so the app origin is named. No network or nested frames.
-        .header("Content-Security-Policy","default-src tauri://localhost; script-src tauri://localhost; style-src tauri://localhost 'unsafe-inline'; img-src tauri://localhost data: blob:; font-src tauri://localhost; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'");
+        .header("Content-Security-Policy", view_csp());
     *res = if let Some((data, mime)) = asset {
         builder
             .header("Content-Type", mime)
@@ -465,9 +463,35 @@ pub fn serve(req: Request<Vec<u8>>, res: &mut Response<Cow<'static, [u8]>>) {
     };
 }
 
+/// The origin the app and its widget views load from: Tauri's own scheme on the Mac and
+/// Linux, and the `http://tauri.localhost` stand-in WebView2 uses on Windows.
+#[cfg(not(windows))]
+pub(crate) const APP_ORIGIN: &str = "tauri://localhost";
+#[cfg(windows)]
+pub(crate) const APP_ORIGIN: &str = "http://tauri.localhost";
+
+/// A view's CSP. Package frames are sandboxed with an opaque origin, where 'self' matches
+/// nothing, so the app origin is named. No network or nested frames.
+fn view_csp() -> String {
+    let o = APP_ORIGIN;
+    format!("default-src {o}; script-src {o}; style-src {o} 'unsafe-inline'; img-src {o} data: blob:; font-src {o}; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_view_may_load_only_from_the_app_origin() {
+        let csp = view_csp();
+        assert!(!csp.contains("'self'") && !csp.contains('*'), "{csp}");
+        assert_eq!(csp.matches(APP_ORIGIN).count(), 5);
+        for closed in ["connect-src 'none'", "frame-src 'none'", "object-src 'none'", "base-uri 'none'", "form-action 'none'"] {
+            assert!(csp.contains(closed), "{closed}");
+        }
+        #[cfg(target_os = "macos")]
+        assert_eq!(csp, "default-src tauri://localhost; script-src tauri://localhost; style-src tauri://localhost 'unsafe-inline'; img-src tauri://localhost data: blob:; font-src tauri://localhost; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'");
+    }
 
     #[test]
     fn unpacked_views_never_follow_links_out_of_their_folder() {
