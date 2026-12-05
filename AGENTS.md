@@ -106,7 +106,7 @@ These rules come from security reviews of Dashledge. A plugin is untrusted code:
 - **Every bridge message is checked twice:** `event.source` must be a registered frame, and the manifest must declare the permission.
 - **A view changes only its own page.** Anything that changes what the Edge or the Mac shows needs the frame on screen (`onScreen`): turning pages, opening the page selector or a sheet, focusing the window, speaking. Anything that interrupts the user also needs a user action in that frame (`touchedRecently` or `focused`). A view has at most one sheet open at a time.
 - **Every new message type or capability gets a test that it is refused when it should be** (`bridge-tests`).
-- **HTML goes in as text or built nodes** (`html-sink`). Markup from a server, a package or the user is parsed into an inert `<template>` and rebuilt from an allowlist, as `widgets/packages/ember/view/markdown.js` does.
+- **HTML goes in as text or built nodes** (`html-sink`). Markup from a server, a package or the user is parsed into an inert `<template>` and rebuilt from an allowlist, as `renderRelease` in `widgets/packages/emby/view/widget.js` does.
 - **Views have no network** (`view-network`). They use `data`, `actions`, `images`, `stream` or a connector command, so Rust adds the credential.
 - **Package text never passes for Dashledge's own.** A sheet or prompt that shows a package's title or text also shows its tier: Dashledge, Community or Unverified.
 

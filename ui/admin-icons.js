@@ -24,7 +24,6 @@ const paths={
  proxmox:'M3 3l14 14 M3 17l6-6 M12 8l5-5',
  omlx:'M2 13l4-6 4 7 4-9 4 6',
  unraid:'M2 13v-3 M5 13V8 M8 12V5 M11 10V3 M14 12V6 M17 14v-4',
- ember:'M10 2c1 6 8 7 5 12-1 3-3 4-5 4 2-2 2-4 0-6-2 1-3 3-2 5-6-2-5-7-1-11-1 3 0 4 1 4 1-2 3-4 2-8z',
  notes:'M4 3h12v11l-3 3H4z M7 7h6 M7 10h6',
  shelf:'M3 4h6v5H3z M12 4h5v5h-5z M3 12h6v5H3z M12 12h5v5h-5z',
  plus:'M10 4v12 M4 10h12', find:'M13 8a5 5 0 1 1-10 0 5 5 0 0 1 10 0 M12 12l5 5',
