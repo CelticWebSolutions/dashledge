@@ -1,58 +1,13 @@
-// JavaScriptCore host for sandboxed package connectors (package_connector.rs).
-// A connector's context has no fetch, XMLHttpRequest, WebSocket, module loader or
-// file access of its own. Its only way out is __host(op, json), which Rust checks.
+// WebSockets for sandboxed package connectors and streams (package_connector.rs,
+// package_stream.rs), on NSURLSession. The connector's JavaScript runs in QuickJS
+// (connector_engine.rs); this file only carries its sockets.
 #import <Foundation/Foundation.h>
-#import <JavaScriptCore/JavaScriptCore.h>
 #import <Security/Security.h>
 #include <stdint.h>
 #include <string.h>
 
-// Exported by JavaScriptCore and used by Safari's watchdog; not in the public headers.
-extern void JSContextGroupSetExecutionTimeLimit(JSContextGroupRef, double, bool (*)(JSContextRef, void *), void *);
-
 // Implemented in Rust.
-extern char *dashledge_connector_host(uintptr_t handle, const char *op, const char *json);
-extern void dashledge_connector_free(char *value);
 extern void dashledge_connector_ws_event(uintptr_t handle, long socket, const char *type, const char *data);
-
-static bool stop_script(JSContextRef context, void *info) { (void)context; (void)info; return true; }
-
-void *connector_new(uintptr_t handle, double limit) {
-  @autoreleasepool {
-    JSContext *context = [JSContext new];
-    context[@"__host"] = ^JSValue *(NSString *op, NSString *json) {
-      JSContext *current = [JSContext currentContext];
-      char *out = dashledge_connector_host(handle, op.UTF8String ?: "", json.UTF8String ?: "null");
-      if (!out) return [JSValue valueWithNullInContext:current];
-      NSString *text = [NSString stringWithUTF8String:out];
-      dashledge_connector_free(out);
-      return text ? [JSValue valueWithObject:text inContext:current] : [JSValue valueWithNullInContext:current];
-    };
-    JSContextGroupSetExecutionTimeLimit(JSContextGetGroup(context.JSGlobalContextRef), limit, stop_script, NULL);
-    return (__bridge_retained void *)context;
-  }
-}
-
-// Evaluate source. Returns a malloc'd error message, or NULL on success.
-char *connector_eval(void *pointer, const char *source, const char *url) {
-  @autoreleasepool {
-    JSContext *context = (__bridge JSContext *)pointer;
-    context.exception = nil;
-    NSString *text = [NSString stringWithUTF8String:source];
-    if (!text) return strdup("Connector source isn't UTF-8.");
-    [context evaluateScript:text withSourceURL:[NSURL URLWithString:@(url)]];
-    if (!context.exception) return NULL;
-    NSString *message = [context.exception toString] ?: @"Connector error";
-    context.exception = nil;
-    return strdup(message.UTF8String ?: "Connector error");
-  }
-}
-
-void connector_free(void *pointer) {
-  @autoreleasepool {
-    CFRelease(pointer);
-  }
-}
 
 // ---- WebSocket, on NSURLSession's delegate queue ----
 @interface DLSocketDelegate : NSObject <NSURLSessionWebSocketDelegate>

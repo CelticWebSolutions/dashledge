@@ -360,6 +360,8 @@ console.log(...);                    // also info, warn, error and debug; shown 
   - Dashledge builds the request, adds the sign-in the user made for that household, and masks it with `*` if the reply repeats it. When the service hands out a new token, Dashledge keeps it and sends the call again.
   - Without a sign-in the call rejects with `Sign in to <service> first.`, and when the service no longer accepts it with `Sign in to <service> again.` Other refusals are fixed text too, never the service's own message. A connector may have 2 calls running and 16 waiting.
 - **A connector that runs for more than two seconds without returning is stopped**, and the view receives the error. Waiting on `fetch` or a timer doesn't count.
+- **A connector may hold 128 MiB of memory.** Past that, the work in progress fails and the view receives the error.
+- **The engine is QuickJS (ES2023), without `Intl`.** Format numbers and dates for people in the view; `localeCompare` sorts by letter, then accent, then case, and ignores locale arguments.
 
 ## Legacy single-value widgets
 

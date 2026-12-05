@@ -43,6 +43,7 @@ mod package_manifest {
 mod package_store;
 mod this_mac;
 mod marketplace;
+mod connector_engine;
 mod package_connector;
 mod package_media;
 mod package_playback;

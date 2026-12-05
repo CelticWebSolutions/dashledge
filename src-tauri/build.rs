@@ -28,7 +28,7 @@ fn main() {
     println!("cargo:rerun-if-changed=apple_music.m");
     println!("cargo:rerun-if-changed=connector.m");
     println!("cargo:rerun-if-changed=access.m");
-    for name in ["Photos", "Vision", "EventKit", "AVFoundation", "Foundation", "AppKit", "IOKit", "Metal", "CoreAudio", "Accelerate", "ScriptingBridge", "ImageIO", "LinkPresentation", "JavaScriptCore", "Security", "CoreServices"] {
+    for name in ["Photos", "Vision", "EventKit", "AVFoundation", "Foundation", "AppKit", "IOKit", "Metal", "CoreAudio", "Accelerate", "ScriptingBridge", "ImageIO", "LinkPresentation", "Security", "CoreServices"] {
         println!("cargo:rustc-link-lib=framework={name}");
     }
     tauri_build::build()
