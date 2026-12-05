@@ -60,6 +60,9 @@ rcgen = { version = "0.13", default-features = false, features = ["pem", "ring",
 [target.'cfg(target_os = "linux")'.dependencies]
 # File dialogs through GTK, which Tauri's Linux webview already needs.
 rfd = { version = "0.15.4", default-features = false, features = ["gtk3"] }
+# The vault key in the Secret Service (GNOME Keyring, KWallet), with the secret encrypted
+# on the bus in pure Rust.
+secret-service = { version = "6", features = ["crypto-rust"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # getifaddrs: this Mac's own addresses for a connection form's `{thisMac}`.
