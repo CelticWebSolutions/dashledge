@@ -74,5 +74,13 @@
       gpuMemory: total && gpuMemory != null ? {total, used: Math.min(total, gpuMemory)} : null,
     };
   }
-  globalThis.comfyModel = {layoutFor, roomy, previews, imageSettings, pickImage, appleSilicon};
+  // Whether the settings hide the image worker i's card would show now: its latest output, unless a
+  // job is rendering and live frames are allowed. An expanded card then leaves out the empty frame;
+  // a card that simply has no image yet keeps its "No preview" frame.
+  function imageHeld(w, settings, stale) {
+    if (stale || !w || w.status === 'Offline') return false;
+    const live = w.status === 'Rendering' && !!w.active?.id && settings.live !== 'hide';
+    return !live && settings.output === 'hide';
+  }
+  globalThis.comfyModel = {layoutFor, roomy, previews, imageSettings, pickImage, appleSilicon, imageHeld};
 })();

@@ -11,7 +11,8 @@ async function mount(innerWidth=1920,innerHeight=540){
       append(...children){this.children.push(...children);},
       get firstChild(){return this.children[0];},
       querySelector(name){return this.children.find(child=>child.tag===name);},
-      replaceChildren(...children){this.children=children;},setAttribute(){},querySelectorAll(){return [];}};
+      replaceChildren(...children){this.children=children;},setAttribute(name,value){(this.attributes||={})[name]=value;},
+      removeAttribute(name){if(this.attributes)delete this.attributes[name];},querySelectorAll(){return [];}};
   }
   const roots=new Map();
   const document={hidden:true,querySelector(id){if(!roots.has(id))roots.set(id,element(id));return roots.get(id);},
@@ -125,4 +126,30 @@ test('one saved connection shows one worker card, two show both',async()=>{
   assert.equal(main.dataset.count,'1');assert.ok(!first.hidden);assert.ok(second.hidden);
   window.comfySnapshot({at:Date.now(),workers:[{name:'A',status:'Idle'},{name:'B',status:'Idle'}]});
   assert.equal(main.dataset.count,'2');assert.ok(!first.hidden);assert.ok(!second.hidden);
+});
+
+test('tapping a worker shows it alone, without revealing an image that waits for a tap',async()=>{
+  const {window,roots}=await mount();
+  const main=roots.get('main'),[first,second]=main.children;
+  const tap=(card,button=false)=>card.onclick({target:{closest:()=>button?{}:null}});
+  const workers=[{name:'A',status:'Idle',preview:'0-0123456789abcdef0123.jpg',recent:[{id:'abcdef1234',status:'success'}]},
+    {name:'B',status:'Idle'}];
+  window.comfySnapshot({at:Date.now(),workers});
+  const preview=first.children[1].children[0],hint=preview.children[2],more=first.children[1].children[2];
+  assert.equal(hint.textContent,'Tap to reveal');
+  tap(first,true);
+  assert.equal(main.dataset.count,'2','a tap on a button is the button’s');
+  tap(first);
+  assert.equal(main.dataset.count,'1');assert.equal(main.dataset.focus,'on');
+  assert.ok(first.classes.has('focused'));assert.ok(!first.hidden);assert.ok(second.hidden);
+  assert.equal(first.children[0].attributes['aria-expanded'],'true');
+  assert.equal(preview.attributes['aria-pressed'],'false');assert.equal(hint.textContent,'Tap to reveal');
+  assert.equal(more.children[1].children[0].children[1].textContent,'abcdef12');
+  tap(first);
+  assert.equal(main.dataset.count,'2');assert.equal(main.dataset.focus,undefined);assert.ok(!second.hidden);
+  tap(second);assert.ok(first.hidden);
+  window.comfySnapshot({at:Date.now(),workers:[workers[0]]});
+  assert.equal(main.dataset.count,'1');assert.equal(main.dataset.focus,undefined,'one worker left: nothing to expand');
+  assert.ok(!first.classes.has('focused'));assert.equal(first.children[0].attributes.role,undefined);
+  tap(first);assert.equal(main.dataset.focus,undefined);
 });

@@ -60,3 +60,18 @@ test('ComfyUI image settings default to today’s behaviour and pick live frames
   assert.equal(pick(rendering, {}, 0, true).kind, null, 'stale');
   assert.equal(pick({...rendering, status: 'Offline'}, {}).kind, null);
 });
+
+test('an expanded ComfyUI card leaves out the frame only for an image the settings hide', async () => {
+  const context = {};
+  vm.runInNewContext(await read('view/model.js'), context);
+  const {imageSettings, imageHeld} = context.comfyModel;
+  const held = (w, s, stale = false) => imageHeld(w, imageSettings(s), stale);
+  const idle = {status: 'Idle', active: null}, rendering = {status: 'Rendering', active: {id: 'job'}};
+  assert.equal(held(idle, {}), false, 'output waits for a tap: the frame stays');
+  assert.equal(held(idle, {output: 'hide'}), true);
+  assert.equal(held(rendering, {output: 'hide'}), false, 'live frames may still arrive');
+  assert.equal(held(rendering, {output: 'hide', live: 'hide'}), true);
+  assert.equal(held(rendering, {live: 'hide'}), false);
+  assert.equal(held({status: 'Offline'}, {output: 'hide'}), false);
+  assert.equal(held(idle, {output: 'hide'}, true), false, 'stale');
+});

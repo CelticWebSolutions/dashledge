@@ -171,3 +171,38 @@ meter::-webkit-meter-optimum-value { background:#ad96ef }
 /* This placement hides both kinds of image: the readings take the whole card. */
 article[data-images=off] .preview { display:none!important }
 article[data-images=off] .body { grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) }
+
+/* ---- One worker across the whole widget ----
+   With two workers, tapping a card's heading or readings expands it: it lays out as a single
+   connection does, and in full and wide sections its queue joins the preview and readings as a
+   third column. Tapping the heading again, or "Both workers", goes back. */
+main[data-count="2"] :is(.heading,.readings),.focused :is(.heading,.readings) { cursor:pointer }
+.heading:focus-visible { outline:calc(2px*var(--px-scale,1)) solid var(--yellow);outline-offset:-3px }
+.expand { display:none;flex:none;width:.7em;height:.7em;border:solid var(--canvas);border-width:calc(2px*var(--px-scale,1)) calc(2px*var(--px-scale,1)) 0 0;opacity:.55;
+  clip-path:polygon(0 0,100% 0,100% 100%,62% 100%,62% 38%,0 38%) }
+main[data-count="2"] .expand { display:block }
+/* The button keeps its 44px hit area without making the heading taller. */
+.unfocus { display:none;flex:none;margin-block:calc(-.55em/.82);border-radius:.4em;background:#42344a;font-weight:600;padding:0 .7em;font-size:.82em;white-space:nowrap }
+.unfocus:active { background:#5a4766 }
+.focused .unfocus { display:block }
+/* Where the button would make the heading taller (narrow strips, tiny), it goes: the heading itself,
+   marked with a back chevron, takes the worker back. */
+[data-layout=tiny] .focused .unfocus { display:none }
+[data-layout=tiny] .focused h2:before { content:'‹ ';color:var(--canvas) }
+@media(max-width:519px) {
+  [data-layout=strip] .focused .unfocus { display:none }
+  [data-layout=strip] .focused h2:before { content:'‹ ';color:var(--canvas) }
+}
+.more { display:none }
+:is([data-layout=full],[data-layout=wide]) .focused .body { grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.85fr);gap:1em }
+:is([data-layout=full],[data-layout=wide]) .focused .more { display:flex;flex-direction:column;min-height:0;min-width:0;padding:.5em .8em;border:1px solid #534458;border-radius:.45em;background:#1b1520 }
+.more-title { margin:0 0 .2em;font-size:.62em;letter-spacing:.09em;text-transform:uppercase;color:var(--canvas);font-weight:600 }
+.more-list { flex:1;min-height:0;overflow:auto;scrollbar-width:none;touch-action:pan-y;font-size:.8em }
+.more-list .row { grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr);gap:.5em;padding:.4em 0 }
+.more-list .row :is(b,code,small) { overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.more-list p { color:var(--canvas) }
+/* The column already lists the queue; its button would only repeat it. */
+:is([data-layout=full],[data-layout=wide]) .focused .readings > .queue { display:none }
+/* Expanded, an image the settings hide leaves no empty frame. */
+.focused[data-images=held] .preview { display:none }
+:is([data-layout=full],[data-layout=wide]) .focused:is([data-images=off],[data-images=held]) .body { grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) }
