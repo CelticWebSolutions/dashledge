@@ -1,14 +1,17 @@
 name: PR check
 
-# pull_request_target runs this workflow from the base branch, and checkout's
-# default ref is that branch's latest commit, so .github/scripts/check-pr.mjs
-# comes from there too. A pull request can't change the rules it's checked
-# against, and fork PRs can be labeled. Don't pin the ref to
-# pull_request.base.sha: it's older for PRs opened before the check changed.
-# Never check out or run the PR's own code here: the token can write labels,
-# comments and statuses.
+# GitHub blocks pull_request_target on public repositories by default, so this
+# runs on pull_request, with the pull request's own copy of the workflow and of
+# .github/scripts/check-pr.mjs. The job is the required "PR title, summary and
+# type" check: it passes or fails with the script.
+# A pull request from a branch here comes from someone with push access, and its
+# token may label and comment. A fork's pull request gets a read-only token and
+# waits for the maintainer to allow workflows (CONTRIBUTING.md → Review); the
+# script then only reports what to fix, and the maintainer applies the label.
+# The token can write labels and comments: never add a step that runs other
+# code from the pull request.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize, ready_for_review]
 
 permissions: {}
@@ -19,14 +22,13 @@ concurrency:
 
 jobs:
   check:
-    name: Title, summary and type
+    name: PR title, summary and type
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       issues: write
       pull-requests: write
-      statuses: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
