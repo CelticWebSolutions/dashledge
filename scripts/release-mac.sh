@@ -3,6 +3,7 @@
 set -euo pipefail
 repo=dgruhin-hrizn/dashledge
 root="$(cd "$(dirname "$0")/.." && pwd)"
+source "$root/scripts/remote-ref.sh"
 version="$(node "$root/scripts/release-version.mjs")"
 tag="v$version"
 [[ "$(uname -sm)" == "Darwin arm64" ]] || { echo 'Use an Apple Silicon Mac.' >&2; exit 1; }
@@ -14,7 +15,7 @@ cd "$work/source"
 sha="$(git rev-parse HEAD)"
 [[ "$(node scripts/release-version.mjs)" == "$version" ]] || { echo 'Merge the version bump into main first.' >&2; exit 1; }
 asset="Dashledge-$tag-macOS-arm64.zip"
-remote_tag="$(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -1 | cut -f1)"
+remote_tag="$(remote_ref "refs/tags/$tag" "refs/tags/$tag^{}")"
 [[ -z "$remote_tag" || "$remote_tag" == "$sha" ]] || { echo "$tag already belongs to another revision." >&2; exit 1; }
 if [[ "$(gh release view "$tag" -R "$repo" --json isDraft --jq .isDraft 2>/dev/null || true)" == false ]]; then
   gh release view "$tag" -R "$repo" --json url --jq .url
@@ -43,7 +44,8 @@ xcrun stapler validate "$app"
 codesign --verify --deep --strict "$app"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$work/$asset"
 (cd "$work" && shasum -a 256 "$asset" > "$asset.sha256")
-[[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$sha" ]] || { echo 'main advanced. Restart the release.' >&2; exit 1; }
+remote_main="$(remote_ref refs/heads/main)"
+[[ "$remote_main" == "$sha" ]] || { echo 'main advanced. Restart the release.' >&2; exit 1; }
 if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
   gh release create "$tag" -R "$repo" --target "$sha" --title "Dashledge $version" --generate-notes --draft
 fi
