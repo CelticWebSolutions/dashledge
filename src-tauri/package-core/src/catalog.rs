@@ -6,7 +6,7 @@
 //! `sequence` is not lower than one it has seen, then checks every download against the
 //! sha256 the catalog gives. An expired catalog still pulls the versions it lists as
 //! revoked, but offers no installs or updates.
-use crate::{archive, grants::{grants, Grant}, manifest::Manifest};
+use crate::{archive, grants::{grants, Grant}, manifest::{self, Manifest, Platform}};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use ring::{rand::SystemRandom, signature::{self, Ed25519KeyPair, KeyPair}};
 use serde::{Deserialize, Serialize};
@@ -69,6 +69,9 @@ pub struct Version {
     pub size: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_app_version: Option<String>,
+    /// The manifest's `platforms`: absent when the package runs wherever Dashledge does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platforms: Option<Vec<Platform>>,
     pub tier: String,
     pub grants: Vec<Grant>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -82,6 +85,13 @@ pub struct Revoked {
     pub id: String,
     pub version: String,
     pub reason: String,
+}
+
+impl Version {
+    /// Whether this version runs on this system, by its `platforms`.
+    pub fn supports(&self, os: &str) -> bool {
+        manifest::supports(self.platforms.as_deref(), os)
+    }
 }
 
 impl Catalog {
@@ -293,6 +303,7 @@ pub fn build(input: Build) -> Result<Built, String> {
                 sha256: listing.sha256.to_ascii_lowercase(),
                 size: submitted.package.len() as u64,
                 min_app_version: manifest.min_app_version.clone(),
+                platforms: manifest.platforms.clone(),
                 tier: serde_json::to_value(manifest.tier()).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default(),
                 grants: grants(manifest).into_iter().collect(),
                 notes: listing.notes.clone(),

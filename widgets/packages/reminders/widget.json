@@ -5,6 +5,7 @@
   "description": "Your Apple Reminders: what’s due, check it off, add new ones with a due date, and hear them spoken when they’re due.",
   "version": "1.2.1",
   "category": "Everyday",
+  "platforms": ["macos"],
   "icon": "view/icon.svg",
   "view": {
     "entry": "view/index.html",

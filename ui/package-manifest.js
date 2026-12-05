@@ -3,7 +3,19 @@
 
 export const isV2 = manifest => manifest?.apiVersion === 2;
 
-// One line of facts for the install sheet: version, license and home page host.
+const PLATFORM_NAMES = {macos: 'macOS', windows: 'Windows', linux: 'Linux'};
+
+// "macOS only", "macOS and Linux only": the systems a manifest's `platforms` lists.
+// Nothing when it lists none or every one.
+export function platformsFact(platforms) {
+  if (!Array.isArray(platforms) || !platforms.length) return '';
+  if (Object.keys(PLATFORM_NAMES).every(p => platforms.includes(p))) return '';
+  const names = platforms.map(p => PLATFORM_NAMES[p] || p);
+  return (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0]) + ' only';
+}
+
+// One line of facts for the install sheet: version, license, home page host and the
+// systems and app it needs.
 export function packageFacts(manifest) {
   const facts = [];
   if (manifest.version) facts.push('Version ' + manifest.version);
@@ -11,6 +23,8 @@ export function packageFacts(manifest) {
   if (manifest.homepage) {
     try { facts.push(new URL(manifest.homepage).host); } catch {}
   }
+  const platforms = platformsFact(manifest.platforms);
+  if (platforms) facts.push(platforms);
   if (manifest.minAppVersion) facts.push('Needs Dashledge ' + manifest.minAppVersion + ' or later');
   return facts.join(' · ');
 }

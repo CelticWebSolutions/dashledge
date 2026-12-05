@@ -129,6 +129,7 @@ Settings and colors are left out of the dashboard's page signature, so changing 
 ## Manifest fields that change app behavior
 
 `package_manifest.rs` is the reference; unknown fields are refused. These are the fields the host acts on:
+- `platforms`: the systems a package runs on, any of `macos`, `windows` and `linux` (`Platform` in `manifest.rs`, spelled as `std::env::consts::OS`). Absent means every system; an empty or repeated list is refused. `Manifest::runs_on` refuses another system at install and for an unpacked folder, before `minAppVersion`, since updating Dashledge wouldn't help. `package_store::listing` leaves out bundled and installed packages for another system, so they never reach the widget catalog. The catalog copies the field onto each version, `marketplace::newest_for_this_app` skips versions for another system, and `marketplace::view` hides a plugin with none. Bundled widgets that need the Mac itself (Reminders, Parallels, Ember) list `["macos"]`. Apps before 0.39.0 refuse the field, so a plugin that sets it also sets `minAppVersion`.
 - `view.viewport`: `native` renders at the display's real size when the widget fills a page. The SDK sets `--px-scale` (4/3 on the Edge) so px-authored sizes keep their physical size.
 - `view.theme`: which of Dashledge's colors the view follows (`state.theme`, also set as `--text` and `--accent`). `true` is both, `false` (the default) neither, or a list drawn from `"accent"` and `"text"`, such as `["accent"]` for a view that only highlights. Pages & layouts offers a per-placement picker only for the colors listed: Highlight for `accent`, Text for `text` (`colorKeys` in `ui/placement-colors.js`). A list needs Dashledge 0.24.0; older apps refuse it. Every view still receives both colors in `state.theme`.
 - `sources`:
@@ -329,7 +330,7 @@ The Plugin Directory distributes reviewed plugins from the registry repository [
 
 **Updates and pulled versions.** `marketplace::check` runs a minute after launch, then every 24 hours, and from **Check for updates**.
 - **Pulled versions:** it writes `<packages>/.disabled.json` for installed versions the catalog revokes. A plugin with every version pulled is retired: the Plugin Directory tab lists it only on a Mac that has it installed (`marketplace::view`). The registry can't drop a published listing, so this is how a plugin leaves the Plugin Directory, for example when it moves to a new ID. `package_store::lookup` hides those, so their views, connectors, polls, images and streams stop; `lookup_any` still lists them with `disabled`. An entry names a version, so installing any other version lifts it.
-- **Updates:** for each Plugin Directory package with a newer version this app can run, it compares the catalog's grants with the installed manifest's. With nothing new and automatic updates on, it installs. Otherwise the Plugin Directory tab lists the update as needing approval.
+- **Updates:** for each Plugin Directory package with a newer version this app can run on this system, it compares the catalog's grants with the installed manifest's. With nothing new and automatic updates on, it installs. Otherwise the Plugin Directory tab lists the update as needing approval.
 - **The layout:** `syncInstalled` in `ui/widget-catalog.js` brings `config.plugins` entries in line on the next load.
 
 **Rules.**

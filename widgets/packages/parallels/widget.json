@@ -5,6 +5,7 @@
   "description": "Your Parallels Desktop VMs: state, Mac-side load and screenshots, with start, suspend, shut down and snapshots.",
   "version": "1.0.0",
   "category": "Servers & storage",
+  "platforms": ["macos"],
   "icon": "view/icon.svg",
   "view": {
     "entry": "view/index.html",
