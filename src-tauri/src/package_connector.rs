@@ -836,6 +836,47 @@ impl LeapSlot {
 /// LEAP events a connector may have waiting before new ones are dropped.
 const LEAP_QUEUE: usize = 256;
 
+// What may wait for one connector. Every producer of an `Event` has a limit, so a server,
+// a view or the connector itself can't grow the queue while the script is busy.
+/// Fetches a connector may have running at once.
+const FETCH_IN_FLIGHT: usize = 8;
+/// Fetches a connector may have started and not yet heard back from, running or queued.
+const FETCH_PENDING: usize = 128;
+/// Socket events waiting across a connector's sockets, and their bytes. Past either, the
+/// socket that sent the next message is closed instead of buffering more.
+const SOCKET_EVENTS: usize = 1024;
+const SOCKET_BYTES: usize = 32 * 1024 * 1024;
+/// View commands waiting for a connector's answer.
+const COMMANDS_PENDING: usize = 16;
+/// Audio states waiting for a connector; later ones are dropped until it catches up.
+const AUDIO_QUEUE: usize = 64;
+pub(crate) const FETCH_BUSY: &str = "This widget already has 128 requests waiting.";
+pub(crate) const COMMANDS_BUSY: &str = "This widget’s connector already has 16 commands waiting.";
+pub(crate) const SOCKET_SLOW: &str = "The widget’s connector isn’t keeping up with this socket.";
+
+/// A count of things waiting, with a limit checked when one is added.
+#[derive(Default)]
+struct Waiting(std::sync::atomic::AtomicUsize);
+impl Waiting {
+    /// Count one more unless `limit` already wait.
+    fn take(&self, limit: usize) -> bool {
+        if self.0.fetch_add(1, Ordering::SeqCst) >= limit {
+            self.0.fetch_sub(1, Ordering::SeqCst);
+            return false;
+        }
+        true
+    }
+    fn add(&self, n: usize) {
+        self.0.fetch_add(n, Ordering::SeqCst);
+    }
+    fn done(&self, n: usize) {
+        self.0.fetch_sub(n, Ordering::SeqCst);
+    }
+    fn get(&self) -> usize {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
 /// How long a view waits for a connector to answer a command.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(660);
 static NEXT_COMMAND: AtomicI64 = AtomicI64::new(1);
@@ -863,6 +904,13 @@ struct Runtime {
     music: Arc<crate::smapi::State>,
     leap: Mutex<HashMap<i64, LeapSlot>>, // the connector's session id → session
     leap_queued: Arc<std::sync::atomic::AtomicUsize>,
+    /// Fetches started and not yet handed back, and the gate on how many run at once.
+    fetches: Waiting,
+    fetch_gate: Arc<tokio::sync::Semaphore>,
+    /// Socket events waiting, and their data's bytes.
+    socket_events: Waiting,
+    socket_bytes: Waiting,
+    audio_queued: Waiting,
     /// A discovering widget's devices, and the list's generation last handed over.
     devices: Option<Devices>,
     devices_sent: AtomicU64,
@@ -1000,8 +1048,12 @@ fn host_op(rt: &Runtime, op: &str, args: Value) -> Result<Value, String> {
             let timeout = args["timeout"].as_f64().filter(|t| *t > 0.0).map(|t| Duration::from_secs_f64(t.min(600.0)));
             let index = args["connection"].as_u64().map(|i| i as usize);
             let link = link_for(&rt.links, &url, index)?.cloned();
-            let (kind, tx) = (rt.kind.clone(), rt.tx.clone());
+            if !rt.fetches.take(FETCH_PENDING) {
+                return Err(FETCH_BUSY.into());
+            }
+            let (kind, tx, gate) = (rt.kind.clone(), rt.tx.clone(), rt.fetch_gate.clone());
             tauri::async_runtime::spawn(async move {
+                let Ok(_running) = gate.acquire_owned().await else { return };
                 let (target, auth) = link.map_or((None, Auth::None), |l| (Some(l.target), l.auth));
                 let result = send(&kind, target.as_ref(), &auth, Request { url, method, headers, body, timeout, range: None }).await;
                 let _ = tx.send(Event::Fetch { id, result });
@@ -1141,6 +1193,10 @@ fn host_op(rt: &Runtime, op: &str, args: Value) -> Result<Value, String> {
                     if !tracked {
                         return;
                     }
+                    if let Some(rt) = runtime(handle) {
+                        rt.socket_events.add(2);
+                        rt.socket_bytes.add(error.len() + 4);
+                    }
                     let _ = tx.send(Event::Socket { id: local, kind: "error".into(), data: error });
                     let _ = tx.send(Event::Socket { id: local, kind: "close".into(), data: "1006".into() });
                 }
@@ -1248,6 +1304,23 @@ pub(crate) fn socket_event(handle: usize, socket: i64, kind: &str, data: &str) {
     }
     let Some(rt) = runtime(handle) else { return };
     let Some(local) = rt.sockets.lock().unwrap().get(&socket).copied() else { return };
+    // A message past the limit closes its socket. Its error and close still go through:
+    // there are at most two per socket, and sockets are limited.
+    let message = matches!(kind, "message" | "binary");
+    if message && (rt.socket_bytes.get() + data.len() > SOCKET_BYTES || !rt.socket_events.take(SOCKET_EVENTS)) {
+        rt.sockets.lock().unwrap().remove(&socket);
+        socket_close(socket);
+        for (kind, data) in [("error", SOCKET_SLOW), ("close", "1008")] {
+            rt.socket_events.add(1);
+            rt.socket_bytes.add(data.len());
+            let _ = rt.tx.send(Event::Socket { id: local, kind: kind.into(), data: data.into() });
+        }
+        return;
+    }
+    if !message {
+        rt.socket_events.add(1);
+    }
+    rt.socket_bytes.add(data.len());
     let (kind, data) = (kind.to_string(), data.to_string());
     if kind == "close" {
         rt.sockets.lock().unwrap().remove(&socket);
@@ -1283,7 +1356,8 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
     let failed = output.clone();
     let thread = std::thread::Builder::new().name(format!("connector {}", setup.kind)).stack_size(crate::connector_engine::THREAD_STACK);
     let spawned = thread.spawn(move || {
-        let (tx, rx) = mpsc::channel();
+        // Every producer counts what it adds against a limit above, so the channel needn't.
+        let (tx, rx) = mpsc::channel(); // rules-allow: unbounded-queue each Event source is capped: FETCH_PENDING, SOCKET_EVENTS/BYTES, COMMANDS_PENDING, AUDIO_QUEUE, LEAP_QUEUE, snmp and smapi QUEUED
         let storage = setup.storage_file.as_ref()
             .and_then(|f| std::fs::read(f).ok())
             .and_then(|b| serde_json::from_slice::<Map<String, Value>>(&b).ok())
@@ -1306,6 +1380,11 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
             music: Arc::new(crate::smapi::State::new(&setup.manifest)),
             leap: Mutex::new(HashMap::new()),
             leap_queued: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            fetches: Waiting::default(),
+            fetch_gate: Arc::new(tokio::sync::Semaphore::new(FETCH_IN_FLIGHT)),
+            socket_events: Waiting::default(),
+            socket_bytes: Waiting::default(),
+            audio_queued: Waiting::default(),
             devices: Devices::for_manifest(&setup.manifest),
             devices_sent: AtomicU64::new(u64::MAX),
         });
@@ -1349,13 +1428,23 @@ pub(crate) fn run_connector(setup: ConnectorSetup, output: Arc<Mutex<Output>>, s
                 }
             }
             let result = match rx.recv_timeout(wait) {
-                Ok(Event::Fetch { id, result }) => context.dispatch(match result {
-                    Ok(response) => json!({"type": "fetch", "id": id, "response": response}),
-                    Err(error) => json!({"type": "fetch", "id": id, "error": error}),
-                }),
-                Ok(Event::Socket { id, kind, data }) => context.dispatch(json!({"type": "socket", "id": id, "event": kind, "data": data})),
+                Ok(Event::Fetch { id, result }) => {
+                    rt.fetches.done(1);
+                    context.dispatch(match result {
+                        Ok(response) => json!({"type": "fetch", "id": id, "response": response}),
+                        Err(error) => json!({"type": "fetch", "id": id, "error": error}),
+                    })
+                }
+                Ok(Event::Socket { id, kind, data }) => {
+                    rt.socket_events.done(1);
+                    rt.socket_bytes.done(data.len());
+                    context.dispatch(json!({"type": "socket", "id": id, "event": kind, "data": data}))
+                }
                 Ok(Event::Command { id, name, args }) => context.dispatch(json!({"type": "command", "id": id, "name": name, "args": args})),
-                Ok(Event::Audio { state }) => context.dispatch(json!({"type": "audio", "state": state})),
+                Ok(Event::Audio { state }) => {
+                    rt.audio_queued.done(1);
+                    context.dispatch(json!({"type": "audio", "state": state}))
+                }
                 Ok(Event::Snmp { id, result }) => context.dispatch(match result {
                     Ok(values) => json!({"type": "snmp", "id": id, "values": values}),
                     Err(error) => json!({"type": "snmp", "id": id, "error": error}),
@@ -1607,7 +1696,9 @@ pub async fn package_command(id: String, viewer: String, name: String, args: Opt
 pub(crate) fn notify_audio(feed: &str, state: Value) {
     let handle = FEEDS.lock().unwrap().get(feed).and_then(|f| f.connector);
     if let Some(rt) = handle.and_then(runtime) {
-        let _ = rt.tx.send(Event::Audio { state });
+        if rt.audio_queued.take(AUDIO_QUEUE) {
+            let _ = rt.tx.send(Event::Audio { state });
+        }
     }
 }
 
@@ -1616,7 +1707,13 @@ async fn ask_connector(handle: usize, name: String, args: Value) -> Result<Value
     let rt = runtime(handle).ok_or("The widget’s connector isn’t running.")?;
     let command = NEXT_COMMAND.fetch_add(1, Ordering::SeqCst);
     let (reply, answer) = mpsc::channel();
-    rt.commands.lock().unwrap().insert(command, reply);
+    {
+        let mut waiting = rt.commands.lock().unwrap();
+        if waiting.len() >= COMMANDS_PENDING {
+            return Err(COMMANDS_BUSY.into());
+        }
+        waiting.insert(command, reply);
+    }
     rt.tx.send(Event::Command { id: command, name, args }).map_err(|_| "The widget’s connector stopped.")?;
     let result = tauri::async_runtime::spawn_blocking(move || answer.recv_timeout(COMMAND_TIMEOUT)).await.map_err(|e| e.to_string())?;
     rt.commands.lock().unwrap().remove(&command);
@@ -2398,6 +2495,107 @@ mod tests {
         assert_eq!(ask("broken", Value::Null).unwrap_err(), "queue is locked");
         assert!(ask("missing", Value::Null).unwrap_err().contains("doesn’t handle"));
         stop.store(true, Ordering::SeqCst);
+    }
+
+    fn start_with(source: &str, links: Vec<Link>) -> (usize, Arc<Mutex<Output>>, Arc<AtomicBool>) {
+        let output = Arc::new(Mutex::new(Output::default()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let handle = run_connector(ConnectorSetup {
+            kind: "plugin.test".into(), package: "plugin.test".into(), source: source.into(),
+            links, manifest: manifest(&[]), storage_file: None,
+        }, output.clone(), stop.clone());
+        (handle, output, stop)
+    }
+
+    #[test]
+    fn fetches_run_eight_at_a_time_and_past_128_waiting_are_refused() {
+        // A server that accepts and never answers, counting connections.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepted = Arc::new(AtomicU64::new(0));
+        let count = accepted.clone();
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for stream in listener.incoming().flatten() {
+                count.fetch_add(1, Ordering::SeqCst);
+                held.push(stream);
+            }
+        });
+        let source = format!(r#"
+            const refused = [];
+            for (let i = 0; i < 130; i++) fetch('http://127.0.0.1:{port}/slow/' + i).catch(e => {{ refused.push(String(e.message || e)); dashledge.emit({{refused}}); }});
+        "#);
+        let (_, output, stop) = start_with(&source, vec![link(Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap(), None)]);
+        assert!(wait_for(&output, |o| o.data["refused"].as_array().is_some_and(|r| r.len() == 2)), "{:?}", output.lock().unwrap().data);
+        assert_eq!(output.lock().unwrap().data["refused"], json!([FETCH_BUSY, FETCH_BUSY]), "the 129th and 130th are refused");
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(accepted.load(Ordering::SeqCst), FETCH_IN_FLIGHT as u64, "the rest wait their turn");
+        stop.store(true, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn a_socket_a_busy_connector_cant_keep_up_with_is_closed() {
+        let port = crate::websocket::tests::server(|stream| async move {
+            use futures_util::SinkExt;
+            let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+            for i in 0..(SOCKET_EVENTS + 500) {
+                if ws.send(tokio_tungstenite::tungstenite::Message::text(format!("m{i}"))).await.is_err() {
+                    return;
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+        // The open handler keeps the connector busy while the server sends.
+        let source = format!(r#"
+            let messages = 0, error = null;
+            const ws = new WebSocket('ws://127.0.0.1:{port}/');
+            ws.onopen = () => {{ const end = Date.now() + 1500; while (Date.now() < end) {{}} }};
+            ws.onmessage = () => {{ messages++; }};
+            ws.onerror = e => {{ error = e.message; }};
+            ws.onclose = e => dashledge.emit({{messages, error, code: e.code}});
+        "#);
+        let (handle, output, stop) = start_with(&source, vec![link(Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap(), None)]);
+        assert!(wait_for(&output, |o| o.data.get("code").is_some()), "{:?} {:?}", output.lock().unwrap().data, output.lock().unwrap().error);
+        let data = output.lock().unwrap().data.clone();
+        assert_eq!((data["error"].as_str(), data["code"].as_i64()), (Some(SOCKET_SLOW), Some(1008)), "{data}");
+        assert!(data["messages"].as_u64().unwrap() <= SOCKET_EVENTS as u64, "{data}");
+        let rt = runtime(handle).unwrap();
+        assert_eq!((rt.socket_events.get(), rt.socket_bytes.get()), (0, 0), "everything queued was handed over");
+        stop.store(true, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn commands_past_sixteen_waiting_are_refused() {
+        let (handle, output, stop) = start_with(r#"
+            dashledge.onCommand('hang', () => new Promise(() => {}));
+            dashledge.onCommand('quick', () => 'ok');
+            dashledge.emit({ready: true});
+        "#, vec![]);
+        assert!(wait_for(&output, |o| o.data.get("ready").is_some()));
+        for _ in 0..COMMANDS_PENDING {
+            tauri::async_runtime::spawn(ask_connector(handle, "hang".into(), Value::Null));
+        }
+        let rt = runtime(handle).unwrap();
+        let start = Instant::now();
+        while rt.commands.lock().unwrap().len() < COMMANDS_PENDING && start.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let ask = |name: &str| tauri::async_runtime::block_on(ask_connector(handle, name.into(), Value::Null));
+        assert_eq!(ask("quick").unwrap_err(), COMMANDS_BUSY);
+        stop.store(true, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn waiting_counts_refuse_past_their_limit_and_come_back_down() {
+        let waiting = Waiting::default();
+        assert!(waiting.take(2) && waiting.take(2));
+        assert!(!waiting.take(2), "a third is refused");
+        assert_eq!(waiting.get(), 2, "and isn't counted");
+        waiting.done(1);
+        assert!(waiting.take(2));
+        waiting.add(3);
+        waiting.done(5);
+        assert_eq!(waiting.get(), 0);
     }
 
     #[test]
