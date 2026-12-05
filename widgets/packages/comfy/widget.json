@@ -67,13 +67,20 @@
       "system_stats"
     ],
     "setup": {
-      "intro": "Follows ComfyUI’s render queue and worker activity, with previews of new images.",
+      "intro": "Follows ComfyUI’s render queue and worker activity, with previews of new images. Add a second worker as another connection.",
       "steps": [
-        "Enter the address you open ComfyUI at, usually on port 8188.",
-        "If ComfyUI runs on another machine, start it with --listen so this Mac can reach it.",
+        "Enter the address you open ComfyUI at, usually on port 8188. If ComfyUI runs on another machine, start it with --listen so this Mac can reach it.",
         "For live previews while an image generates, start ComfyUI with --preview-method auto.",
-        "Add a second worker as another connection.",
-        "To also see previews of jobs queued from ComfyUI’s web page, add the Dashledge observer node to ComfyUI’s custom_nodes."
+        "To also see jobs queued from ComfyUI’s web page, and an Apple silicon chip by name, download the Dashledge observer with the link below.",
+        "Unzip it into ComfyUI’s custom_nodes folder, so you have custom_nodes/dashledge_observer.",
+        "Restart ComfyUI. Its log then shows “[dashledge_observer] job progress and previews are shared with observing clients”."
+      ],
+      "commands": [
+        {
+          "label": "Install or update the observer from a terminal",
+          "text": "cd ~/ComfyUI/custom_nodes && curl -fL -o dashledge-observer.zip https://github.com/dgruhin-hrizn/dashledge/releases/latest/download/dashledge-comfyui-observer.zip && rm -rf dashledge_observer && unzip -q dashledge-observer.zip && rm dashledge-observer.zip",
+          "note": "Change ~/ComfyUI/custom_nodes to your ComfyUI’s folder. Where it is for ComfyUI Desktop and the Windows build: the observer’s README, in integrations/comfyui-observer on GitHub."
+        }
       ],
       "address": {
         "label": "Worker URL",
@@ -85,8 +92,8 @@
         "hint": "Only when a proxy in front of ComfyUI asks for one."
       },
       "link": {
-        "label": "Dashledge observer for ComfyUI",
-        "url": "https://github.com/dgruhin-hrizn/dashledge/tree/main/integrations/comfyui-observer"
+        "label": "Download the Dashledge observer",
+        "url": "https://github.com/dgruhin-hrizn/dashledge/releases/latest/download/dashledge-comfyui-observer.zip"
       }
     }
   },
