@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{
     collections::{HashMap, VecDeque},
-    ffi::{c_char, CStr, CString},
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering},
@@ -24,13 +23,6 @@ use tauri::Manager;
 const EMIT_LIMIT: usize = 1024 * 1024;
 const RESPONSE_LIMIT: usize = 8 * 1024 * 1024;
 const BODY_LIMIT: usize = 1024 * 1024;
-
-extern "C" {
-    fn connector_ws_open(handle: usize, socket: i64, url: *const c_char, name: *const c_char, value: *const c_char, ca: *const c_char);
-    fn connector_ws_send(socket: i64, text: *const c_char);
-    fn connector_ws_send_binary(socket: i64, data: *const u8, length: usize);
-    fn connector_ws_close(socket: i64);
-}
 
 /// The connection a placement chose: where requests go and how they authenticate.
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -331,32 +323,40 @@ fn scrub(text: &str, credential: Option<&Credential>, key: &str) -> String {
 }
 
 /// Open a WebSocket for `handle` (a connector runtime, or `STREAM_HANDLE` for view
-/// streams). On the connection it carries the credential and trusts the saved CA.
+/// streams). On the connection it carries the credential and trusts the saved CA, and
+/// its frames are scrubbed of the credential (`websocket.rs`).
 pub(crate) async fn open_socket(handle: usize, socket: i64, kind: &str, connection: Option<&Target>, auth: &Auth, url: Url) -> Result<(), String> {
-    let (mut url, mut name, mut value, mut ca) = (url, String::new(), String::new(), String::new());
+    let (mut url, mut header, mut ca) = (url, None, None);
+    let (mut credential, mut key) = (None, String::new());
     if let Some(t) = connection.filter(|t| *auth != Auth::None && same_origin(&url, Some(&t.base))) {
         // The connection's saved CA is trusted for wss, as `send` trusts it for https.
         let (secret, saved_ca) = crate::connections::secret_and_ca(kind, &t.account)?;
-        let credential = match auth {
+        credential = match auth {
             Auth::Login(login) => {
                 let client = crate::connections::service_client(kind, &t.account)?;
                 Some(crate::sessions::credential(kind, t, login, &secret, &client, false).await?)
             }
             _ => Credential::for_auth(auth, &secret),
         };
-        if let Some((n, v)) = credential.and_then(|c| c.apply(&mut url)) {
-            (name, value) = (n, v);
-        }
-        ca = saved_ca.unwrap_or_default();
+        header = credential.as_ref().and_then(|c| c.apply(&mut url));
+        ca = saved_ca;
+        key = secret.key;
     }
-    let (url, name, value) = (CString::new(url.as_str()).unwrap(), CString::new(name).unwrap(), CString::new(value).unwrap_or_default());
-    let ca = CString::new(ca).unwrap_or_default();
-    // Held across the native open, so a close that races it waits and then finds the socket.
+    let secrets = credential.as_ref().map(|c| c.secret().to_string()).into_iter().chain([key.clone()]).collect();
+    let scrubbing = credential;
+    let setup = crate::websocket::Setup {
+        url,
+        header,
+        ca,
+        scrub: Box::new(move |text| scrub(text, scrubbing.as_ref(), &key)),
+        secrets,
+    };
+    // Held across the open, so a close that races it waits and then finds the socket.
     let mut opening = OPENING.lock().unwrap();
     if opening.remove(&socket) != Some(false) {
         return Err(CLOSED_BEFORE_OPEN.into());
     }
-    unsafe { connector_ws_open(handle, socket, url.as_ptr(), name.as_ptr(), value.as_ptr(), ca.as_ptr()) };
+    crate::websocket::open(handle, socket, setup, socket_event);
     Ok(())
 }
 
@@ -384,9 +384,7 @@ pub(crate) fn next_socket() -> i64 {
 }
 
 pub(crate) fn socket_send_text(socket: i64, text: &str) -> Result<(), String> {
-    let text = CString::new(text).map_err(|_| "Invalid message")?;
-    unsafe { connector_ws_send(socket, text.as_ptr()) };
-    Ok(())
+    crate::websocket::send_text(socket, text.to_string())
 }
 
 /// Close a socket, or, when it hasn't opened yet, make sure it never does.
@@ -397,7 +395,7 @@ pub(crate) fn socket_close(socket: i64) {
         return;
     }
     drop(opening);
-    unsafe { connector_ws_close(socket) };
+    crate::websocket::close(socket);
 }
 
 /// Headers a package may not set itself: credentials, the request's framing, and the
@@ -1156,18 +1154,17 @@ fn host_op(rt: &Runtime, op: &str, args: Value) -> Result<Value, String> {
                 if let Some(encoded) = args["base64"].as_str() {
                     use base64::Engine;
                     let data = base64::engine::general_purpose::STANDARD.decode(encoded).map_err(|_| "Invalid binary message")?;
-                    if data.len() > 4 * 1024 * 1024 {
+                    if data.len() > crate::websocket::MESSAGE_LIMIT {
                         return Err("Messages are limited to 4 MiB.".into());
                     }
-                    unsafe { connector_ws_send_binary(global, data.as_ptr(), data.len()) };
+                    crate::websocket::send_binary(global, data)?;
                     return Ok(Value::Null);
                 }
                 let text = args["text"].as_str().unwrap_or("");
-                if text.len() > 4 * 1024 * 1024 {
+                if text.len() > crate::websocket::MESSAGE_LIMIT {
                     return Err("Messages are limited to 4 MiB.".into());
                 }
-                let text = CString::new(text).map_err(|_| "Invalid message")?;
-                unsafe { connector_ws_send(global, text.as_ptr()) };
+                crate::websocket::send_text(global, text.to_string())?;
             } else {
                 rt.sockets.lock().unwrap().remove(&global);
                 socket_close(global);
@@ -1242,18 +1239,15 @@ fn host_call(handle: usize, op: &str, json: &str) -> String {
     reply.to_string()
 }
 
-#[no_mangle]
-pub extern "C" fn dashledge_connector_ws_event(handle: usize, socket: i64, kind: *const c_char, data: *const c_char) {
+/// A socket event from `websocket.rs`, for a view stream or a connector's socket.
+pub(crate) fn socket_event(handle: usize, socket: i64, kind: &str, data: &str) {
     if handle == STREAM_HANDLE {
-        let kind = unsafe { CStr::from_ptr(kind) }.to_string_lossy();
-        let data = unsafe { CStr::from_ptr(data) }.to_string_lossy();
-        crate::package_stream::event(socket, &kind, &data);
+        crate::package_stream::event(socket, kind, data);
         return;
     }
     let Some(rt) = runtime(handle) else { return };
     let Some(local) = rt.sockets.lock().unwrap().get(&socket).copied() else { return };
-    let kind = unsafe { CStr::from_ptr(kind) }.to_string_lossy().into_owned();
-    let data = unsafe { CStr::from_ptr(data) }.to_string_lossy().into_owned();
+    let (kind, data) = (kind.to_string(), data.to_string());
     if kind == "close" {
         rt.sockets.lock().unwrap().remove(&socket);
     }
