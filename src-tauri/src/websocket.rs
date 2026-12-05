@@ -275,7 +275,7 @@ fn failure(error: &tungstenite::Error) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicI64, Ordering};
     use std::time::Instant;
@@ -321,7 +321,8 @@ mod tests {
     }
 
     /// A WebSocket server that runs `serve` on each connection.
-    fn server<F, Fut>(serve: F) -> u16
+    /// A WebSocket test server on 127.0.0.1 that runs `serve` for each connection.
+    pub(crate) fn server<F, Fut>(serve: F) -> u16
     where
         F: Fn(tokio::net::TcpStream) -> Fut + Send + Sync + 'static,
         Fut: std::future::Future<Output = ()> + Send + 'static,
