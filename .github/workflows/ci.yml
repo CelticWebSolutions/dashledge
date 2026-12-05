@@ -69,12 +69,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Tauri's Linux dependencies: WebKitGTK, GTK, the tray, SVG icons and xdo.
+      # Tauri's Linux dependencies: WebKitGTK, GTK, the tray, SVG icons and xdo. GNOME
+      # Keyring and a session bus are for the vault key's Secret Service test.
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
             libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev libsoup-3.0-dev \
-            libjavascriptcoregtk-4.1-dev pkg-config
+            libjavascriptcoregtk-4.1-dev pkg-config gnome-keyring dbus-daemon
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -85,3 +86,9 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-
       - run: cargo build --locked --manifest-path src-tauri/Cargo.toml
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --workspace
+      # The vault key against a real Secret Service: an unlocked GNOME Keyring on a
+      # private session bus, with a throwaway password.
+      - name: Keyring test (GNOME Keyring)
+        run: |
+          dbus-run-session -- sh -c 'printf test | gnome-keyring-daemon --unlock --components=secrets >/dev/null &&
+            cargo test --locked --manifest-path src-tauri/Cargo.toml --lib keystore -- --include-ignored'

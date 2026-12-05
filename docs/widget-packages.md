@@ -37,7 +37,7 @@ Every widget with its own view is a **package**: a folder with a `widget.json` m
 | `src-tauri/src/connections.rs` | Connection addresses (`endpoint`, `resolve`), Test, credentials and CA in requests |
 | `src-tauri/src/vault.rs` | Encrypted credentials (key, optional username) and CA certificates, keyed by `kind\|address` |
 | `src-tauri/src/websocket.rs` | WebSockets for connectors and view streams: tokio-tungstenite on native-tls (the system roots plus a connection's saved CA), redirects refused, 4 MiB messages, a bounded send queue, every frame scrubbed of the credential |
-| `src-tauri/src/keystore.rs` | The vault's encryption key in the system's credential store: the login Keychain on the Mac, the only platform-specific part of the vault |
+| `src-tauri/src/keystore.rs` | The vault's encryption key in the system's credential store: the login Keychain on the Mac, the Secret Service (GNOME Keyring, KWallet) on Linux, found by `application`, `service` and `account` attributes. The only platform-specific part of the vault; Windows still answers `Unsupported` |
 | `ui/packages.js` | Registers bundled packages from `list_packages` into the UI tables |
 | `ui/widget-catalog.js` | Catalog entries; `packageEntry()` turns a manifest into a layout plugin entry |
 | `ui/original-widgets.js` | `mountOriginal` (bundled) and `mountPackage` (installed): create the sandboxed frame and drive its feed |

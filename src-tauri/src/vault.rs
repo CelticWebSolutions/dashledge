@@ -17,9 +17,16 @@ use std::{
 const SERVICE: &str = "Edge Workbench Connections";
 const ACCOUNT: &str = "Local vault";
 const HEADER: &[u8] = b"EWCV1";
+#[cfg(not(target_os = "linux"))]
 const LOCKED: &str =
     "Keychain access was declined or is unavailable. Use Unlock connections in Settings to retry.";
+#[cfg(target_os = "linux")]
+const LOCKED: &str = "The system keyring declined access or isn't running. Start GNOME Keyring or KWallet, then use Unlock connections in Settings to retry.";
 const UNSUPPORTED: &str = "Saved connections aren't available on this system yet.";
+#[cfg(not(target_os = "linux"))]
+const MISSING_KEY: &str = "The Keychain key for the existing Dashledge vault is missing.";
+#[cfg(target_os = "linux")]
+const MISSING_KEY: &str = "The keyring key for the existing Dashledge vault is missing.";
 #[cfg(target_os = "macos")]
 const LEGACY_SECRET: &str = "dev.edgeworkbench.connections";
 #[cfg(target_os = "macos")]
@@ -108,7 +115,7 @@ fn session_key(existing: bool) -> Result<LessSafeKey, String> {
             data
         }
         Err(Error::NotFound) => {
-            return Err("The Keychain key for the existing Dashledge vault is missing.".into())
+            return Err(MISSING_KEY.into())
         }
         Err(Error::Locked) => return Err(LOCKED.into()),
         Err(Error::Unsupported) => return Err(UNSUPPORTED.into()),
