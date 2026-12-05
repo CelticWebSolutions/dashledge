@@ -141,7 +141,7 @@ extern "C" {
 fn size_preview(win: &WebviewWindow, vertical: bool) -> Result<(), String> {
     let native = win.clone();
     win.run_on_main_thread(move || {
-        if let Ok(ptr) = native.ns_window() {
+        if let Some(ptr) = crate::ns_window(&native) {
             unsafe { ew_preview_size(ptr, vertical) }
         }
     })

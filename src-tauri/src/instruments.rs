@@ -4,8 +4,11 @@ use std::{
     time::Instant,
 };
 use sysinfo::{CpuExt, DiskExt, NetworkExt, System, SystemExt};
+/// What `ew_music_spectrum` answers where there's no native spectrum (`native_stubs.rs`).
+const SPECTRUM_UNSUPPORTED: i32 = -1;
+
 extern "C" {
-    fn ew_apple_music(action: *const i8, value: *const i8, known: *const i8) -> *mut i8;
+    fn ew_apple_music(action: *const std::ffi::c_char, value: *const std::ffi::c_char, known: *const std::ffi::c_char) -> *mut std::ffi::c_char;
     fn ew_extra_metrics() -> *mut std::ffi::c_char;
     fn ew_gpu() -> f64;
     fn ew_music_spectrum(apple: bool, levels: *mut u8, wave: *mut u8) -> i32;
@@ -113,6 +116,7 @@ pub async fn spotify_spectrum(waveform: Option<bool>, apple: Option<bool>) -> Re
             },
             1=>Err(format!("Play {} audio on this Mac.", if apple.unwrap_or(false) {"Apple Music"} else {"Spotify"})),
             3=>Err("Spectrum requires macOS 14.2 or newer.".into()),
+            SPECTRUM_UNSUPPORTED=>Err("Spectrum is only on the Mac for now.".into()),
             _=>Err("Check System Audio Recording access for Dashledge in Privacy & Security.".into()),
         }
     }).await.map_err(|_|"Spectrum interrupted.")?

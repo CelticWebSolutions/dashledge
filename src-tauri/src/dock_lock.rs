@@ -26,6 +26,8 @@
 //!
 //! Touches on the Edge never reach this tap: `touch.rs` seizes the touchscreen,
 //! so they don't move the pointer.
+// Only the Mac drives this module; elsewhere its logic compiles but nothing calls it.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};

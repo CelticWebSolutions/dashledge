@@ -133,7 +133,8 @@ These rules come from security reviews of Dashledge. A plugin is untrusted code:
   - **`pre-push`** runs `npm test` when Rust changed.
   - Never skip them with `--no-verify`. Fix the finding, or opt out with a reason.
 - **Errors and warnings:** a line rule fails the check. `// rules-allow: <rule> <reason>` on the line, or the line above it, opts out of one, and the reviewer judges the reason. Rules about the whole change only warn: `bridge-tests`, `boundary-tests`, `docs-with-rules` and `guard-removed`. They show as annotations on the pull request for the reviewer to weigh. A `Rules-Allow: <rule> <reason>` commit trailer silences one.
-- **CI:** every pull request runs **Tests and rules** (`.github/workflows/ci.yml`): the rules check and `npm test` on macOS. **PR title, summary and type** runs too. Both must pass before the maintainer merges.
+- **CI:** every pull request runs **Tests and rules** (`.github/workflows/ci.yml`): the rules check, `npm test` on macOS, and a Linux build with the Rust tests. **PR title, summary and type** runs too. Both workflows must pass before the maintainer merges.
+- **Building off the Mac:** native code that only the Mac has stays behind `cfg(target_os = "macos")`. A Rust `extern` that links to Objective-C or to a Mac framework gets a stand-in in `src-tauri/src/native_stubs.rs` that answers the way the Mac does when the feature is unavailable. The Linux job builds and tests that.
 - **Reviewing a widget or plugin change:** try it as a hostile package would.
   - Echo the credential back from the server.
   - Send `..` in a route value.

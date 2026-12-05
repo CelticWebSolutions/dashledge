@@ -95,6 +95,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "macos")]
     fn reading_mac_access_never_asks_and_answers_every_item() {
         // macOS can leave an Automation check waiting forever (a terminal, an agent,
         // a git hook, or a stuck app such as Spotify). Each check has a 2 s deadline

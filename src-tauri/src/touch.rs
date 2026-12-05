@@ -12,6 +12,8 @@
 //!    delivers them straight into the Edge Deck window. The mouse never moves.
 //!
 //! Needs Input Monitoring permission (macOS asks once).
+// Only the Mac drives this module; elsewhere its logic compiles but nothing calls it.
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
 use std::collections::HashMap;
 
@@ -180,7 +182,12 @@ pub fn enable(on:bool) {
 }
 pub fn retry() { GENERATION.fetch_add(1,std::sync::atomic::Ordering::SeqCst); }
 
-pub fn monitors()->Vec<serde_json::Value>{ mac::monitors() }
+pub fn monitors()->Vec<serde_json::Value>{
+    #[cfg(target_os = "macos")]
+    return mac::monitors();
+    #[cfg(not(target_os = "macos"))]
+    Vec::new()
+}
 
 /// The touchscreens connected now, one per vendor and product, for the
 /// Touchscreen picker in Settings. Empty off macOS.

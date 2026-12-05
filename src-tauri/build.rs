@@ -1,4 +1,13 @@
 fn main() {
+    // The native code is the Mac's own: Apple Music, Photos, EventKit, speech, windows
+    // and Spaces. Other systems build without it.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        macos();
+    }
+    tauri_build::build()
+}
+
+fn macos() {
     let out = std::env::var("OUT_DIR").unwrap();
     let dictionary = "/System/Applications/Music.app/Contents/Resources/com.apple.Music.sdef";
     let status = std::process::Command::new("xcrun")
@@ -29,5 +38,4 @@ fn main() {
     for name in ["Photos", "Vision", "EventKit", "AVFoundation", "Foundation", "AppKit", "IOKit", "Metal", "CoreAudio", "Accelerate", "ScriptingBridge", "ImageIO", "LinkPresentation", "CoreServices"] {
         println!("cargo:rustc-link-lib=framework={name}");
     }
-    tauri_build::build()
 }

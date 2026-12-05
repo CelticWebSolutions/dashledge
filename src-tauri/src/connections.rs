@@ -97,6 +97,8 @@ fn with_mode(mut url: Url, mode: Option<crate::package_manifest::AddressMode>) -
     }
     url
 }
+/// Only the Mac's legacy vault import reads these.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn account_ids(kind: &str, base: &Url) -> Vec<String> {
     let exact = format!("{kind}|{base}");
     // Earlier releases saved bundled widgets' credentials with or without a trailing slash.

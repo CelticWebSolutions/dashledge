@@ -43,6 +43,8 @@ pub type Host = Box<dyn Fn(&str, &str) -> Option<String> + 'static>;
 const TIMED_OUT: &str = "The connector ran for more than 2 seconds without waiting, and was stopped.";
 const STOPPED: &str = "The connector was stopped.";
 const OUT_OF_MEMORY: &str = "The connector used too much memory, and was stopped.";
+/// How close to the limit a thrown `null` counts as running out of memory.
+const OOM_MARGIN: i64 = 1024 * 1024;
 
 pub struct Engine {
     // Dropped in this order: the context before its runtime.
@@ -132,7 +134,23 @@ impl Engine {
             first.and(jobs)
         });
         self.deadline.store(0, Ordering::SeqCst);
-        result
+        result.map_err(|error| {
+            // At the limit QuickJS can't build its "out of memory" error either, and
+            // throws nothing (`null`). That happens when the allocator counts slack the
+            // way glibc does, so it is checked here, outside the runtime's lock.
+            if (error == "null" || error == "undefined") && self.near_memory_limit() {
+                OUT_OF_MEMORY.into()
+            } else {
+                error
+            }
+        })
+    }
+
+    /// Whether the runtime is within `OOM_MARGIN` of its memory limit, by the count
+    /// the limit is checked against.
+    fn near_memory_limit(&self) -> bool {
+        let usage = self.runtime.memory_usage();
+        usage.malloc_limit > 0 && usage.malloc_size + OOM_MARGIN >= usage.malloc_limit
     }
 
     /// The text for an error a script raised: its `String()` form, as JavaScriptCore
@@ -249,6 +267,13 @@ mod tests {
         assert!(engine.memory_used() <= 16 * 1024 * 1024);
         let error = engine.eval("'x'.repeat(64 * 1024 * 1024)", "bomb.js").unwrap_err();
         assert!(error == OUT_OF_MEMORY || error.contains("RangeError"), "{error}");
+    }
+
+    #[test]
+    fn a_thrown_null_far_from_the_memory_limit_stays_null() {
+        let (engine, _, _) = engine();
+        assert_eq!(engine.eval("throw null", "a.js").unwrap_err(), "null");
+        assert_eq!(engine.eval("throw undefined", "a.js").unwrap_err(), "undefined");
     }
 
     #[test]

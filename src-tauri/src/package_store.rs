@@ -338,6 +338,7 @@ pub fn lookup_any(id: &str) -> Option<(PackageInfo, PathBuf)> {
     all().into_iter().find(|(p, _)| p.manifest.id == id)
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn is_bundled(id: &str) -> bool {
     lookup(id).is_some_and(|(p, _)| p.origin == "bundled")
 }

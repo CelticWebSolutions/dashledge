@@ -6,8 +6,10 @@
 #[derive(Debug, PartialEq)]
 pub enum Error {
     /// The store has no item under that service and account.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     NotFound,
     /// The user declined access, or the store is locked or unavailable.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Locked,
     /// This system has no credential store Dashledge supports yet.
     #[cfg_attr(target_os = "macos", allow(dead_code))]

@@ -58,3 +58,30 @@ jobs:
       - run: npm test
       # The Marketplace registry builds this checker from main: keep it building.
       - run: cargo build --locked --manifest-path src-tauri/package-core/Cargo.toml --bin dashledge-package
+
+  linux:
+    name: Build and tests (Linux)
+    # Keeps the app building off the Mac: Mac-only native code stays behind
+    # `cfg(target_os = "macos")`, with stand-ins in src-tauri/src/native_stubs.rs.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Tauri's Linux dependencies: WebKitGTK, GTK, the tray, SVG icons and xdo.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev pkg-config
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-
+      - run: cargo build --locked --manifest-path src-tauri/Cargo.toml
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml --workspace
