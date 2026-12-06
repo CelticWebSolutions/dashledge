@@ -4,6 +4,8 @@
 // never runs a command. `{thisMac}` becomes this Mac's private IPv4 addresses, which Rust
 // lists (`this_mac_addresses`), as /32 CIDRs.
 
+import {onMac, thisComputer} from './platform.js';
+
 export const THIS_MAC = '{thisMac}';
 // What a block shows when Rust finds no private address: visible, so the user replaces it.
 export const NO_ADDRESS = 'THIS-MAC-ADDRESS/32';
@@ -14,6 +16,11 @@ export function fillThisMac(text, cidrs) {
   const value = cidrs?.length ? cidrs.join(',') : NO_ADDRESS;
   return String(text).split(THIS_MAC).join(value);
 }
+
+// What a block says when no address was found, and when copying failed: each system's own
+// copy shortcut, and the computer named as Settings names it.
+export const missingText = () => thisComputer + '’s address couldn’t be found. Replace ' + NO_ADDRESS + ' with it.';
+export const copyFailedText = () => 'Couldn’t copy. Select the text and press ' + (onMac ? '⌘C' : 'Ctrl+C') + '.';
 
 export const usesThisMac = commands => (commands || []).some(c => String(c.text).includes(THIS_MAC));
 
@@ -78,7 +85,7 @@ export function commandBlocks(commands, {addresses = Promise.resolve([]), trust,
     const status = node('small', 'setup-command-status');
     status.setAttribute('aria-live', 'polite');
     status.hidden = true;
-    const missing = node('small', 'setup-command-missing', 'This Mac’s address couldn’t be found. Replace ' + NO_ADDRESS + ' with it.');
+    const missing = node('small', 'setup-command-missing', missingText());
     missing.hidden = true;
     let filled = String(command.text), settled = false, timer = null;
     const ready = Promise.resolve(addresses).catch(() => []).then(cidrs => {
@@ -96,7 +103,7 @@ export function commandBlocks(commands, {addresses = Promise.resolve([]), trust,
       const done = await (settled ? copy(filled, block) : ready.then(value => copy(value, block)));
       clearTimeout(timer);
       button.textContent = done ? 'Copied' : 'Copy';
-      status.textContent = done ? '' : 'Couldn’t copy. Select the text and press ⌘C.';
+      status.textContent = done ? '' : copyFailedText();
       status.hidden = done;
       if (done) timer = setTimeout(() => { button.textContent = 'Copy'; }, 2000);
     };

@@ -100,6 +100,10 @@ export function recordCores(store,m,length=30){
 // A heat step 0…6 for a cell, null when unmeasured.
 export const heatStep=v=>finite(v)?Math.round(clamp(v)/100*6):null;
 
+// What the memory tiles call `app`, the rest of what's used, as a word and a letter. Only
+// macOS reports wired and compressed memory; elsewhere the rest is all of it: Used.
+export const appMemory=mac=>mac?{word:'App',letter:'A'}:{word:'Used',letter:'U'};
+
 // Unified memory as wired, app (the rest of what's used), compressed and free.
 export function memoryParts(m){
   const total=finite(m?.capacity)?m.capacity:null,used=finite(m?.memory)?m.memory:null;

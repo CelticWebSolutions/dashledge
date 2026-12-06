@@ -1,6 +1,7 @@
 // Lutron bridges (lutron-leap auth): the connection form asks for the bridge's address
 // and pairs instead of taking a key. Rust (src-tauri/src/leap/) runs the pairing and
 // keeps the certificate the bridge signs; the form only shows where it is.
+import {thisComputerLower} from './platform.js';
 
 // The address as saved: `leap://host[:port]`. The user types a host name or IP address.
 export function leapAddress(text) {
@@ -23,7 +24,7 @@ export const bridgeLabel = bridge => (bridge?.label || 'Lutron bridge') + ' · '
 
 // What Find bridge says after looking.
 export function findText(bridges) {
-  if (!bridges.length) return 'No bridge answered. Check that this Mac and the bridge are on the same network, or type its address.';
+  if (!bridges.length) return 'No bridge answered. Check that ' + thisComputerLower + ' and the bridge are on the same network, or type its address.';
   return bridges.length === 1 ? 'Found your bridge. Choose it to use its address.' : 'Found ' + bridges.length + ' bridges. Choose yours.';
 }
 

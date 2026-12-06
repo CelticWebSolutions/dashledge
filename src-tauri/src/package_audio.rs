@@ -334,6 +334,12 @@ fn segment_kind(head: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// Why a Matroska track won't play, naming the computer as each system's Settings does.
+#[cfg(target_os = "macos")]
+const MATROSKA: &str = "This is a Matroska file (.mka or .mkv), which this Mac’s player can’t play. Convert it to M4B or MP3.";
+#[cfg(not(target_os = "macos"))]
+const MATROSKA: &str = "This is a Matroska file (.mka or .mkv), which this computer’s player can’t play. Convert it to M4B or MP3.";
+
 /// What a track's first bytes say it is, for the player. Matroska (`.mka`, `.mkv`) shares
 /// WebM's EBML header but not its codecs, and WebKit's WebM player fails on it, so its
 /// DocType is read and Matroska refused with a reason, before anything plays.
@@ -341,7 +347,7 @@ fn audio_kind(head: &[u8]) -> Result<&'static str, String> {
     let kind = crate::package_playback::media_kind(head)
         .ok_or("That isn’t an audio file Dashledge plays (MP3, M4A/M4B, AAC, FLAC, Ogg or WAV).")?;
     if kind == "video/webm" && ebml_doctype(head).as_deref() != Some("webm") {
-        return Err("This is a Matroska file (.mka or .mkv), which this Mac’s player can’t play. Convert it to M4B or MP3.".into());
+        return Err(MATROSKA.into());
     }
     Ok(kind)
 }
@@ -780,6 +786,8 @@ mod tests {
         };
         assert_eq!(audio_kind(&header("webm")), Ok("video/webm"));
         assert!(audio_kind(&header("matroska")).unwrap_err().contains("Matroska"));
+        let computer = if cfg!(target_os = "macos") { "this Mac’s player" } else { "this computer’s player" };
+        assert!(audio_kind(&header("matroska")).unwrap_err().contains(computer));
         assert!(audio_kind(&[0x1a, 0x45, 0xdf, 0xa3, 0x80]).is_err(), "no DocType to read: not played as WebM");
         assert_eq!(audio_kind(b"ID3\x03\0\0\0\0\0\0"), Ok("audio/mpeg"));
     }

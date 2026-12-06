@@ -24,6 +24,10 @@ import {openSettingsAt} from './settings-route.js';
 import {applyWallpaper,wallpaperIds} from './page-wallpaper.js';
 import {desktopParams,desktopTarget,MISSING} from './desktop-host.js';
 import {TOUCH_TEST_KEY,TOUCH_RESULT_KEY,readRequest,placeTarget,judge} from './touch-test.js';
+import {onMac,thisComputer} from './platform.js';
+// Where the page selector's Edit button opens Settings. index.html says Mac; other systems
+// say this computer.
+const editWhere=onMac?'Mac':'this computer';
 const $=s=>document.querySelector(s);
 await loadPackages();
 let config=ensure();
@@ -166,7 +170,7 @@ function renderTile(t){
   else if(kind==='clock')nodes=[value(clockText()),sub(new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}))];
   else if(kind==='notes'){const a=el('textarea');a.value=localStorage.getItem('ew.notes')||'';a.placeholder='Write a note';a.oninput=()=>localStorage.setItem('ew.notes',a.value);nodes=[a]}
   else if(kind==='focus')nodes=focus(t);
-  else if(custom?.feed==='mac')nodes=customView(t,custom,metrics,'This Mac');
+  else if(custom?.feed==='mac')nodes=customView(t,custom,metrics,thisComputer);
   else if(kind==='world')nodes=[list([['Local',undefined],['Los Angeles','America/Los_Angeles'],['New York','America/New_York'],['London','Europe/London'],['Tokyo','Asia/Tokyo']].map(([label,timeZone])=>[label,clockText(timeZone)]))];
   else if(kind==='empty'){
     if(box.querySelector('.add-widget'))return;
@@ -294,7 +298,7 @@ function renderPages(){
   $('#page-count').textContent=config.pages.length===1?'1 page':config.pages.length+' pages';
   const here=fixes(page);
   $('#picker-note').textContent=here?page.name+' has '+here+(here===1?' tile that needs':' tiles that need')+' a fix. Tap the tile to fix it.':'';
-  $('#picker-settings').setAttribute('aria-label','Edit '+page.name+' on Mac');
+  $('#picker-settings').setAttribute('aria-label','Edit '+page.name+' on '+editWhere);
   stopFitting=renderPageCards($('#page-list'),{config,currentId:page.id,vertical:prefs.vertical,choose:switchPage,fixes});
 }
 function openPages(){
@@ -309,7 +313,8 @@ $('#picker').addEventListener('close',()=>{stopFitting?.();stopFitting=null});
 cardKeys($('#page-list'));
 $('#add-page').onclick=()=>{const latest=state();const added=appendPage(latest);save(latest);switchPage(added)};
 $('#widget-pages').onclick=openPages;
-// Opens Pages & layouts on the Mac at the page the Edge is showing.
+// Opens Pages & layouts on the computer at the page the Edge is showing.
+$('#picker-settings').textContent='Edit on '+editWhere;
 $('#picker-settings').onclick=()=>{$('#picker').close();openSettingsAt({tab:'Layouts',page:page.id}).catch(()=>{})};
 $('#dismiss').onclick=()=>$('#picker').close();
 window.addEventListener('edgepageswipe',({detail:step})=>{

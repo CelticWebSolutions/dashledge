@@ -4,6 +4,7 @@
 // dashledge-audio:// URLs it streams in byte ranges, and the views' controls; it reports
 // what it's doing back, which Rust passes to the package's views and connector.
 import {chapterAt, chapterStep, cleanRate, clampPosition, locate, total} from './audio-queue.js';
+import {thisComputerLower} from './platform.js';
 
 const tauri = window.__TAURI__;
 const audio = document.getElementById('player');
@@ -164,7 +165,7 @@ audio.addEventListener('error', () => {
     return;
   }
   // Rust replaces this with why a read failed, when one did.
-  book.error = audio.error?.code === 4 ? 'This file’s format didn’t play on this Mac.' : 'Dashledge couldn’t stream this from the server.';
+  book.error = audio.error?.code === 4 ? 'This file’s format didn’t play on ' + thisComputerLower + '.' : 'Dashledge couldn’t stream this from the server.';
   book.loading = false;
   report(true);
 });
