@@ -2386,7 +2386,6 @@ function updatesTab(){
   }
   const grid=el('div','general-grid'),left=el('div','general-column');
   left.append(app,widgets);grid.append(left,about);main.append(grid);
-  restoreUpdate();
 }
 // Studio: for people building widget packages. Start from the example, work on a folder
 // that reloads as you save, install a package file, and publish from the widget's page.

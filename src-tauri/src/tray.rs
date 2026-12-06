@@ -82,7 +82,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
                 ));
             }
             "settings" => {
-                let _ = crate::open_settings(app.clone());
+                let _ = crate::show_settings(app.clone());
             }
             "preview" => {let handle=app.clone(); tauri::async_runtime::spawn(async move {let _=crate::general::open_preview(handle).await;});}
             "desktop-shown" => {
@@ -105,7 +105,7 @@ fn open_desktop_settings(app: &AppHandle) {
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.eval("localStorage.setItem('edge.settings.route',JSON.stringify({tab:'Desktop',at:Date.now()}))");
     }
-    let _ = crate::open_settings(app.clone());
+    let _ = crate::show_settings(app.clone());
 }
 
 /// Turn "Open at login" on the first time the app runs. Set to false if you'd
