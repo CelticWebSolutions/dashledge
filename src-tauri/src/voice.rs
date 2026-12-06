@@ -494,7 +494,7 @@ pub fn voice_settings() -> Value {
     serde_json::json!({
         "settings": current(),
         "voices": voice_list(),
-        "natural": {"status": crate::kokoro::status(), "sizeMb": crate::kokoro::download_mb()},
+        "natural": {"status": crate::kokoro::status(), "sizeMb": crate::kokoro::download_mb(), "available": crate::kokoro::AVAILABLE},
         "sample": SAMPLE,
     })
 }

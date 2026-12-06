@@ -327,7 +327,7 @@ declare namespace DashledgeView {
     };
     /** Requires the `speech` permission. */
     speech: {
-      /** Say `text` (one line, at most 500 characters) in the user's Dashledge voice. Only while the widget is on screen. Not spoken until the user has downloaded the natural voices (`unavailable`), while muted, in quiet hours, or within a second of the last line from any widget. */
+      /** Say `text` (one line, at most 500 characters) in the user's Dashledge voice. Only while the widget is on screen. Not spoken on Windows or Linux, nor until the user has downloaded the natural voices (`unavailable`), while muted, in quiet hours, or within a second of the last line from any widget. */
       say(text: string): Promise<{spoken: true} | {spoken: false; reason: 'unavailable' | 'muted' | 'quiet' | 'busy' | 'empty'}>;
       /** Stop whatever Dashledge is saying. Only while the widget is on screen. */
       stop(): Promise<void>;

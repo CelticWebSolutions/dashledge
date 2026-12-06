@@ -128,8 +128,15 @@ pub fn status() -> Status {
     status_cell().lock().unwrap().clone()
 }
 
+/// Whether this system can speak. The runtime download and the player (`speech.m`) are the
+/// Mac's; other systems have neither yet, so their Settings leave Voice out.
+pub const AVAILABLE: bool = cfg!(target_os = "macos");
+
 /// Downloads, checks and unpacks everything. Runs once at a time.
 pub async fn install() -> Result<(), String> {
+    if !AVAILABLE {
+        return Err("Natural voices work only on the Mac for now.".into());
+    }
     {
         let mut status = status_cell().lock().unwrap();
         if matches!(*status, Status::Downloading { .. }) {
@@ -272,6 +279,16 @@ pub fn synthesize(text: &str, speaker: u32, extra: Option<&Path>, out: &Path) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn natural_voices_install_only_where_they_can_speak() {
+        assert_eq!(AVAILABLE, cfg!(target_os = "macos"));
+        if !AVAILABLE {
+            let refused = tauri::async_runtime::block_on(install()).unwrap_err();
+            assert_eq!(refused, "Natural voices work only on the Mac for now.");
+            assert_ne!(status(), Status::Downloading { progress: 0.0 }, "nothing starts downloading");
+        }
+    }
 
     #[test]
     fn voices_resolve_by_name() {

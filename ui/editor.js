@@ -54,13 +54,14 @@ let tab='Overview',chosen=current(config).id,index=0,undo=[],statusTimer,trayCat
 const main=document.querySelector('#editor');
 // Route keys (settings-route.js) name every screen: keep them stable. The top bar maps them (paintNav).
 // Tabs that were split or merged, so an old route or button still lands somewhere.
-const tabAlias={General:'Display',About:'Updates'};
+// Off the Mac Dashledge can't speak yet, so Voice isn't there and its route opens Display.
+const tabAlias={General:'Display',About:'Updates',...(onMac?{}:{Voice:'Display'})};
 const sourcesStatus=new Map();
 function decorated(label,action,symbol,cls=''){const b=button(label,action,cls);b.prepend(icon(symbol));return b}
 function heading(text,actions){const h=el('header','admin-heading');h.append(el('h1','',text));if(actions)h.append(actions);return h}
-// This Mac (This computer off the Mac): Display & touch, Appearance and Voice, one switch apart.
-// The keys are routes.
-const macTabs=[['Display','Display & touch'],['Appearance','Appearance'],['Voice','Voice']];
+// This Mac (This computer off the Mac): Display & touch, Appearance and Voice, one switch
+// apart; Voice only on the Mac. The keys are routes.
+const macTabs=[['Display','Display & touch'],['Appearance','Appearance'],...(onMac?[['Voice','Voice']]:[])];
 function macHeading(current,actions){
   const h=heading(thisComputer,actions),views=el('div','segments mac-switch');
   views.setAttribute('role','group');views.setAttribute('aria-label',thisComputer);
