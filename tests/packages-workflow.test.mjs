@@ -39,3 +39,20 @@ test('the remove script only reloads udev rules', () => {
   const postrm = readFileSync(new URL('../src-tauri/linux/postrm.sh', import.meta.url), 'utf8');
   assert.doesNotMatch(postrm, /\brm\b|udevadm trigger/);
 });
+
+// Windows on Arm gets its own installer, built natively so it carries the Arm Node: an
+// emulated toolchain would package x64 Node.exe without failing. The update check takes the
+// name the attach job gives it (general::release_asset), and winget gets both installers.
+test('an Arm Windows installer is built natively, checked and attached beside the x64 one', () => {
+  assert.match(packages, /\{name: Package \(Windows\), runner: windows-2025, arch: x64, machine: '8664', rust: x86_64-pc-windows-msvc, node: x64\}/);
+  assert.match(packages, /\{name: Package \(Windows Arm\), runner: windows-11-arm, arch: arm64, machine: AA64, rust: aarch64-pc-windows-msvc, node: arm64\}/);
+  assert.match(packages, /grep -qx 'host: \$\{\{ matrix\.rust \}\}' rustc\.txt/);
+  assert.match(packages, /test "\$\(node -p process\.arch\)" = '\$\{\{ matrix\.node \}\}'/);
+  assert.match(packages, /'src-tauri\\target\\release\\edge-starter\.exe', 'src-tauri\\runtime\\node\.exe'/);
+  assert.match(packages, /Dashledge_\$\{version\}_\$\{\{ matrix\.arch \}\}-setup\.exe/);
+  assert.match(packages, /name: dashledge-windows-\$\{\{ matrix\.arch \}\}-unsigned/);
+  assert.match(packages, /take "Dashledge_\$\{version\}_arm64-setup\.exe" "Dashledge-\$\{TAG\}-windows-arm64-setup\.exe"/);
+  assert.match(packages, /Dashledge-\$\{TAG\}-windows-arm64-setup\.exe" \\\n\s+--release-notes-url/);
+  const general = readFileSync(new URL('../src-tauri/src/general.rs', import.meta.url), 'utf8');
+  assert.match(general, /format!\("Dashledge-\{tag\}-windows-arm64-setup\.exe"\)/);
+});
