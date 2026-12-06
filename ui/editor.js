@@ -2089,7 +2089,7 @@ function displayTab(){
   };
   const line=(label,control,why)=>{const r=el('div','desk-line'),l=el('label','desk-label');l.append(el('strong','',label));if(why)l.append(el('small','sub',why));if(control.id)l.htmlFor=control.id;r.append(l,control);return r};
 
-  // Linux: reading the panel needs access to its input nodes. The .deb's udev rule gives
+  // Linux: reading the panel needs access to its input nodes. The .deb's and .rpm's udev rule gives
   // the Edge's; otherwise show the one command that adds it for the chosen panel.
   let linuxAccess='';
   const drawLinuxAccess=(d,prefs)=>{
@@ -2103,7 +2103,7 @@ function displayTab(){
       getSelection()?.selectAllChildren(code);notice('Select the command and copy it.')}));
     const block=el('div','desk-access');
     block.append(el('strong','','Touch panel access'),
-      el('small','sub','Linux lets only some programs read a touchscreen directly. The .deb package allows it for the Edge. With the AppImage, or another panel, run this once in a terminal. Dashledge picks the panel up within a few seconds:'),
+      el('small','sub','Linux lets only some programs read a touchscreen directly. The .deb and .rpm packages allow it for the Edge. With the AppImage, or another panel, run this once in a terminal. Dashledge picks the panel up within a few seconds:'),
       code,copy);
     permission.replaceChildren(block);
   };

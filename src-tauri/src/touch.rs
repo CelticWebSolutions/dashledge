@@ -15,7 +15,7 @@
 //!
 //! On Linux the same takeover reads the panel's evdev nodes and grabs them
 //! (`EVIOCGRAB`), so the compositor stops turning touches into pointer input
-//! anywhere. Reading needs access to the nodes: the .deb installs a udev rule
+//! anywhere. Reading needs access to the nodes: the .deb and .rpm install a udev rule
 //! that gives it to the signed-in user, and Settings shows the rule otherwise.
 //!
 //! Windows lets no program take a touchscreen over, so there the panel stays the
