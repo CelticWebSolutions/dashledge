@@ -303,7 +303,8 @@ mod tests {
 
     #[test]
     fn a_stream_whose_viewer_goes_while_it_signs_in_never_opens() {
-        let socket = -301;
+        // Its own ID: tests share STREAMS and run in parallel, and -301 is the cap test's.
+        let socket = -501;
         package_connector::begin_open(socket);
         register(socket, "pkg-9", "gone");
         close_for("pkg-9", Some("gone")); // The viewer left before the socket opened.
