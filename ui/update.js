@@ -3,6 +3,23 @@
 // later, or skip this version. Release notes go in as text, never HTML.
 import {parseNotes, downloadSize, releaseDate} from './update-notes.js';
 import {updateView} from './update-status.js';
+import {system} from './platform.js';
+
+// Only the Mac installs an update in place. Windows and Linux open the release's download
+// page instead (updater.rs `install`), so the dialog says that, as Settings does.
+export function installCopy(os) {
+  if (os === 'macos') return {
+    button: 'Install and Relaunch',
+    note: 'Installing quits Dashledge and opens the new version. Your pages, widgets and connections stay as they are.',
+    starting: 'Starting the update…',
+  };
+  return {
+    button: 'Open Download Page',
+    note: 'The release’s download page opens. Download the new version there and install it. Your pages, widgets and connections stay as they are.',
+    starting: 'Opening the download page…',
+  };
+}
+const copy = installCopy(system);
 
 const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
 const $ = id => document.getElementById(id);
@@ -12,7 +29,7 @@ const el = (tag, cls, text) => {
   if (text != null) node.textContent = text;
   return node;
 };
-const buttons = ['update-skip', 'update-later', 'update-install'].map($);
+const buttons = () => ['update-skip', 'update-later', 'update-install'].map($);
 let installing = false;
 
 function release(entry) {
@@ -74,26 +91,33 @@ async function choose(choice) {
     return;
   }
   installing = true;
-  for (const button of buttons) button.disabled = true;
-  progress({state: 'checking', message: 'Starting the update…'});
+  for (const button of buttons()) button.disabled = true;
+  progress({state: 'checking', message: copy.starting});
   poll();
   try {
-    // On success the updater quits Dashledge and opens the new version, so this rarely returns.
+    // On success the Mac's updater quits Dashledge and opens the new version, so this rarely
+    // returns there. Elsewhere the download page opens and the dialog closes.
     await invoke('update_choice', {choice: 'install'});
   } catch (e) {
     installing = false;
     let status = null;
     try { status = await invoke('update_status'); } catch {}
     progress(status?.state === 'failed' ? status : {state: 'failed', message: 'Update failed. ' + e});
-    for (const button of buttons) button.disabled = false;
+    for (const button of buttons()) button.disabled = false;
     $('update-install').textContent = 'Try Again';
   }
 }
 
-$('update-skip').onclick = () => choose('skip');
-$('update-later').onclick = () => choose('later');
-$('update-install').onclick = () => choose('install');
-addEventListener('keydown', event => { if (event.key === 'Escape' && !installing) choose('later'); });
+// Tests import this module for `installCopy` without a page.
+if (globalThis.document) {
+  // Worded before the offer arrives, so the window never shows the Mac's text elsewhere.
+  $('update-install').textContent = copy.button;
+  $('update-warning').textContent = copy.note;
+  $('update-skip').onclick = () => choose('skip');
+  $('update-later').onclick = () => choose('later');
+  $('update-install').onclick = () => choose('install');
+  addEventListener('keydown', event => { if (event.key === 'Escape' && !installing) choose('later'); });
 
-invoke('update_offer').then(show).catch(e => progress({state: 'failed', message: String(e)}))
-  .finally(() => $('update-install').focus());
+  invoke('update_offer').then(show).catch(e => progress({state: 'failed', message: String(e)}))
+    .finally(() => $('update-install').focus());
+}
