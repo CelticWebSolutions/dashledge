@@ -494,9 +494,13 @@ pub(crate) const APP_ORIGIN: &str = "http://tauri.localhost";
 
 /// A view's CSP. Package frames are sandboxed with an opaque origin, where 'self' matches
 /// nothing, so the app origin is named. No network or nested frames.
+///
+/// `media-src` adds `blob:` so a view can play its own `MediaSource` from an object URL
+/// where the engine refuses one as `srcObject` (Chromium, so WebView2 on Windows). The URL
+/// only names bytes the view already holds; `connect-src` stays closed.
 fn view_csp() -> String {
     let o = APP_ORIGIN;
-    format!("default-src {o}; script-src {o}; style-src {o} 'unsafe-inline'; img-src {o} data: blob:; font-src {o}; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
+    format!("default-src {o}; script-src {o}; style-src {o} 'unsafe-inline'; img-src {o} data: blob:; media-src {o} blob:; font-src {o}; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'")
 }
 
 #[cfg(test)]
@@ -507,12 +511,25 @@ mod tests {
     fn a_view_may_load_only_from_the_app_origin() {
         let csp = view_csp();
         assert!(!csp.contains("'self'") && !csp.contains('*'), "{csp}");
-        assert_eq!(csp.matches(APP_ORIGIN).count(), 5);
+        assert_eq!(csp.matches(APP_ORIGIN).count(), 6);
         for closed in ["connect-src 'none'", "frame-src 'none'", "object-src 'none'", "base-uri 'none'", "form-action 'none'"] {
             assert!(csp.contains(closed), "{closed}");
         }
         #[cfg(target_os = "macos")]
-        assert_eq!(csp, "default-src tauri://localhost; script-src tauri://localhost; style-src tauri://localhost 'unsafe-inline'; img-src tauri://localhost data: blob:; font-src tauri://localhost; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'");
+        assert_eq!(csp, "default-src tauri://localhost; script-src tauri://localhost; style-src tauri://localhost 'unsafe-inline'; img-src tauri://localhost data: blob:; media-src tauri://localhost blob:; font-src tauri://localhost; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'");
+    }
+
+    #[test]
+    fn a_view_plays_its_own_blob_media_but_nothing_from_elsewhere() {
+        let csp = view_csp();
+        let sources = |name: &str| -> Vec<String> {
+            let found: Vec<_> = csp.split(';').map(str::trim).filter(|d| d.split_whitespace().next() == Some(name)).collect();
+            assert_eq!(found.len(), 1, "{name} once in {csp}");
+            found[0].split_whitespace().skip(1).map(str::to_owned).collect()
+        };
+        assert_eq!(sources("media-src"), [APP_ORIGIN, "blob:"]);
+        assert_eq!(sources("connect-src"), ["'none'"]);
+        assert_eq!(sources("default-src"), [APP_ORIGIN]);
     }
 
     #[test]
