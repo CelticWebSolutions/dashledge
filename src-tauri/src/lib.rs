@@ -87,21 +87,39 @@ pub(crate) fn ns_window(win: &WebviewWindow) -> Option<*mut std::ffi::c_void> {
     }
 }
 
+/// The log file: `~/Library/Logs/edge-workbench.log` on the Mac. Elsewhere it goes in the
+/// app's `logs` folder in the local (not roaming) data folder, where Tauri's own
+/// `app_log_dir` points: `%LOCALAPPDATA%\dev.edgeworkbench.desktop\logs` on Windows and
+/// `~/.local/share/dev.edgeworkbench.desktop/logs` on Linux (`$XDG_DATA_HOME` when set).
 fn log_path() -> PathBuf {
-    dirs::home_dir()
-        .unwrap_or_default()
-        .join("Library/Logs/edge-workbench.log")
+    #[cfg(target_os = "macos")]
+    let dir = dirs::home_dir().unwrap_or_default().join("Library/Logs");
+    #[cfg(not(target_os = "macos"))]
+    let dir = dirs::data_local_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("dev.edgeworkbench.desktop")
+        .join("logs");
+    dir.join("edge-workbench.log")
 }
 
-/// Append a line to ~/Library/Logs/edge-workbench.log (and stderr). Handy for
-/// checking touch permissions on a built app, where stderr isn't visible.
+/// Append a line to the log file (`log_path`) and stderr. Handy for checking touch
+/// permissions on a built app, where stderr isn't visible. The folder is made on first
+/// use: off the Mac it doesn't exist until Dashledge writes there.
 pub(crate) fn log(msg: &str) {
     use std::io::Write;
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
     eprintln!("edge-workbench: {msg}");
+    let path = PATH.get_or_init(|| {
+        let path = log_path();
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        path
+    });
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(log_path())
+        .open(path)
     {
         let _ = writeln!(
             f,
@@ -364,8 +382,12 @@ fn open_project_link(url: String) -> Result<(), String> {
 }
 fn ensure_main(app:&tauri::AppHandle)->Result<(),String>{
     if app.get_webview_window("main").is_none(){
+        // Out of the taskbar, like the Mac's Dock (the Accessory policy): the Edge window
+        // only ever fills the Edge and comes back from the tray's Show on Edge. Settings
+        // and the preview are separate windows and stay in the taskbar.
         WebviewWindowBuilder::new(app,"main",WebviewUrl::App("edge.html".into()))
             .on_web_resource_request(widget_host::serve).title("Dashledge").decorations(false)
+            .skip_taskbar(cfg!(not(target_os = "macos")))
             .background_color(tauri::window::Color(0,0,0,255)).visible(false).build().map_err(|e|e.to_string())?;
     }
     Ok(())
@@ -619,6 +641,25 @@ mod system_pane_tests {
             for pane in ["displays", "desktopDock", "../"] {
                 assert_eq!(system_pane_url(pane).unwrap_err(), "System Settings is on the Mac.", "{pane}");
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod log_path_tests {
+    /// The Mac keeps its log in ~/Library/Logs; Windows and Linux use the app's own logs
+    /// folder in the local data folder, never the roaming one or a Mac path.
+    #[test]
+    fn the_log_file_is_in_this_systems_place() {
+        let path = super::log_path();
+        assert!(path.ends_with("edge-workbench.log"));
+        #[cfg(target_os = "macos")]
+        assert_eq!(path, dirs::home_dir().unwrap().join("Library/Logs/edge-workbench.log"));
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert!(!path.to_string_lossy().contains("Library/Logs"));
+            let local = dirs::data_local_dir().unwrap();
+            assert_eq!(path, local.join("dev.edgeworkbench.desktop").join("logs").join("edge-workbench.log"));
         }
     }
 }
