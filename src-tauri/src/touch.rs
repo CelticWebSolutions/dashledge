@@ -342,10 +342,15 @@ pub fn displays(screens: &[Screen]) -> Vec<Display> {
 }
 
 /// The display to show on: the one chosen in Settings (none while it's disconnected),
-/// else the largest Edge-shaped one. The same rule as the Mac's.
+/// else the largest Edge-shaped one, as on the Mac. Never the main display, where the
+/// taskbar or panel is, nor a computer's only display: off the Mac the Edge window fills
+/// its display above every other window, with no frame, taskbar or Dock to get back to
+/// the desktop from.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn pick_edge<'a>(list: &'a [Display], selected: &str) -> Option<&'a Display> {
+    let spare = list.len() > 1;
     list.iter()
+        .filter(|d| spare && !d.main)
         .filter(|d| if selected.is_empty() { edge_shaped(d.w, d.h) } else { d.id == selected })
         .max_by(|a, b| (a.w * a.h).total_cmp(&(b.w * b.h)))
 }
@@ -1518,9 +1523,14 @@ mod tests {
             screen(Some(r"\\.\DISPLAY4"), 5120, 0, 600, 2400, 1.),
         ]);
         assert_eq!(pick_edge(&list, "").map(|d| d.name.as_str()), Some("Display 3"));
-        assert_eq!(pick_edge(&list, r"\\.\DISPLAY1").map(|d| d.name.as_str()), Some("Display 1"));
+        assert_eq!(pick_edge(&list, r"\\.\DISPLAY2").map(|d| d.name.as_str()), Some("Display 2"));
+        assert_eq!(pick_edge(&list, r"\\.\DISPLAY1"), None, "the main display, with the taskbar, is never covered");
         assert_eq!(pick_edge(&list, r"\\.\DISPLAY9"), None, "the chosen display is unplugged");
         assert_eq!(pick_edge(&list[..1], ""), None, "no Edge-shaped display");
+        let only = displays(&[screen(Some("Virtual-1"), 10, 0, 2560, 720, 1.)]);
+        assert!(!only[0].main, "Wayland may name no main display");
+        assert_eq!(pick_edge(&only, "Virtual-1"), None, "a computer's only display is never covered");
+        assert_eq!(pick_edge(&only, ""), None, "not even when it's Edge-shaped");
         assert!(edge_shaped(720., 2560.), "an Edge stood on its end");
         assert!(!edge_shaped(0., 2560.));
     }

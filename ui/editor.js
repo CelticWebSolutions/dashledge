@@ -2259,11 +2259,18 @@ function displayTab(){
       :d.connected?'Dashledge fills the Edge'+(d.size?' at '+d.size:'')+'.':'Waiting for the display. Connect it, or choose another below.');
     where.setAttribute('role','status');
     const head=el('div','desk-title');const words=el('div');words.append(el('h2','',title),where);head.append(words,toggle);
-    const options=[['','Automatic · XENEON EDGE'],...d.displays.map(x=>[x.id,x.name+' · '+x.width+' × '+x.height])];
+    // Off the Mac the Edge window fills its display above every window, so Dashledge never
+    // takes the main display, where the taskbar or panel is, or a computer's only one
+    // (touch::pick_edge). They stay in the list, greyed out, so the choice is explained.
+    const covers=x=>!onMac&&(x.main||d.displays.length<2);
+    const options=[['','Automatic · XENEON EDGE'],...d.displays.map(x=>[x.id,x.name+' · '+x.width+' × '+x.height+(covers(x)?' · '+(x.main?'main display':'only display'):'')])];
     const selected=general().display;
     if(selected&&!options.some(([id])=>id===selected))options.push([selected,'Disconnected display']);
     // Choosing another display while Dashledge is on it moves there.
     const target=select(options,selected,v=>choose(v,d));target.id='output-screen';
+    for(const option of target.options){const x=d.displays.find(m=>m.id===option.value);if(x&&covers(x)&&option.value!==selected)option.disabled=true}
+    const chosen=d.displays.find(m=>m.id===selected);
+    if(d.enabled&&chosen&&covers(chosen))where.textContent='Dashledge doesn’t fill '+(chosen.main?'your main display':'your only display')+', so you can always get back to '+systemName+'. Choose the Edge, or Automatic.';
     state.replaceChildren(head,line('Display',target),line('Orientation',orient),el('small','sub','Rotated the Edge? Also set its rotation in '+(onMac?'macOS Displays settings':system==='windows'?'Windows display settings':systemName+'’s display settings')+'.'));
   };
   const refresh=()=>Promise.all([invoke('display_info'),(onMac?invoke('mac_access').catch(()=>signals.access):null),reloadPins().catch(()=>desktopPins)])
