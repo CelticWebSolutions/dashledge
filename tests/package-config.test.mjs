@@ -27,6 +27,9 @@ test('each system builds its own package, with icons that exist', async () => {
     for (const icon of bundle.icon) assert.ok(existsSync(new URL('../src-tauri/' + icon, import.meta.url)), `${name}: ${icon}`);
   }
   assert.ok((await read('tauri.windows.conf.json')).bundle.icon.includes('icons/icon.ico'), 'the Windows installer needs an .ico');
+  // Without it, Tauri names the identifier's second part (edgeworkbench) as the publisher in
+  // Apps & features and in the winget listing.
+  assert.equal((await read('tauri.windows.conf.json')).bundle.publisher, 'Dashledge');
   const linux = await read('tauri.linux.conf.json');
   assert.deepEqual(Object.keys(linux).sort(), ['$schema', 'build', 'bundle'], 'Linux shares the main CSP and everything else');
 });
