@@ -5,6 +5,7 @@
   "description": "Claude and Codex subscription limits, remaining allowance and local reset times.",
   "version": "2.0.1",
   "category": "AI & development",
+  "platforms": ["macos"],
   "icon": "view/icon.svg",
   "view": {
     "entry": "view/index.html",
