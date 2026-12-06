@@ -528,7 +528,12 @@ fn save_frame(label: &str) {
         return;
     }
     let scale = win.scale_factor().unwrap_or(1.0);
-    let (Ok(p), Ok(s)) = (win.outer_position(), win.outer_size()) else { return };
+    // Off the Mac the size saved and settled is the inner size: the one `open_window` and
+    // `set_size` set and the widget's shape is measured on. A Windows window keeps its
+    // invisible resize borders without decorations, so its outer size is larger; snapping
+    // that and setting it as the inner size grew the window on every pass, without end.
+    let size = if cfg!(target_os = "macos") { win.outer_size() } else { win.inner_size() };
+    let (Ok(p), Ok(s)) = (win.outer_position(), size) else { return };
     let (p, s) = (p.to_logical::<f64>(scale), s.to_logical::<f64>(scale));
     let saved = pins().into_iter().find(|pin| pin.id == open.pin).and_then(|pin| pin.frames.get(pin.frame_key(&open.space)).cloned());
     // Off the Mac a resize ends here, so the window snaps to its widget's shape; the

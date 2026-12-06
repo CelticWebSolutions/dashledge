@@ -152,6 +152,7 @@ pub fn lock_aspect(win: &tauri::WebviewWindow, w: f64, h: f64) -> Result<(), Str
 }
 pub fn forget(label: &str) {
     ASPECT.lock().unwrap().remove(label);
+    ASKED.lock().unwrap().remove(label);
 }
 
 /// The size a window resized from `before` to `after` takes to keep `aspect`: the side
@@ -167,14 +168,31 @@ pub fn snap(before: (f64, f64), after: (f64, f64), aspect: f64) -> (f64, f64) {
 
 /// Once a resize settles: the size to snap the window to, when it's off its widget's
 /// shape. `before` is the size last saved. Off the Mac only; the Mac locks it natively.
+///
+/// A snap is answered by one more resize. If that one comes back within `SETTLE_SLACK` of
+/// the size asked for, as a window frame the size doesn't count would make it, it counts
+/// as settled: a snap never leads to another, so a mismatch can't grow a window forever.
 pub fn settle(label: &str, before: Option<(f64, f64)>, now: (f64, f64)) -> Option<(f64, f64)> {
     if cfg!(target_os = "macos") {
         return None;
     }
     let aspect = *ASPECT.lock().unwrap().get(label)?;
+    if let Some((w, h)) = ASKED.lock().unwrap().remove(label) {
+        if (now.0 - w).abs() <= SETTLE_SLACK && (now.1 - h).abs() <= SETTLE_SLACK {
+            return None;
+        }
+    }
     let (w, h) = snap(before.unwrap_or(now), now, aspect);
-    ((w - now.0).abs() > 1. || (h - now.1).abs() > 1.).then_some((w, h))
+    let off = (w - now.0).abs() > 1. || (h - now.1).abs() > 1.;
+    if off {
+        ASKED.lock().unwrap().insert(label.to_string(), (w, h));
+    }
+    off.then_some((w, h))
 }
+/// How far from a snap's size the resize that answers it may land and still count.
+const SETTLE_SLACK: f64 = 48.;
+/// Window label → the size its last snap asked for, until the resize that answers it.
+static ASKED: LazyLock<Mutex<HashMap<String, (f64, f64)>>> = LazyLock::new(Default::default);
 
 #[cfg(test)]
 mod tests {
@@ -220,6 +238,26 @@ mod tests {
         assert_eq!(snap((480., 270.), (600., 280.), wide), (600., 338.));
         // Nothing saved yet: width leads.
         assert_eq!(snap((0., 0.), (500., 100.), 5.), (500., 100.));
+    }
+
+    #[test]
+    fn a_snap_never_leads_to_another() {
+        let label = "desktop-00000000000000a2-test";
+        ASPECT.lock().unwrap().insert(label.into(), 192. / 270.);
+        // The pin is resized by hand to off its shape, and snaps.
+        let first = settle(label, None, (300., 300.));
+        // The window answers 16 x 39 px larger than asked, as a frame would make it: settled.
+        let answer = first.map(|(w, h)| settle(label, None, (w + 16., h + 39.)));
+        // A later resize by hand snaps again.
+        let later = settle(label, None, (500., 500.));
+        forget(label);
+        if cfg!(target_os = "macos") {
+            assert_eq!((first, answer, later), (None, None, None));
+        } else {
+            assert_eq!(first, Some((300., 422.)));
+            assert_eq!(answer, Some(None));
+            assert_eq!(later, Some((500., 703.)));
+        }
     }
 
     #[test]
