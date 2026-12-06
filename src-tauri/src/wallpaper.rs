@@ -92,12 +92,24 @@ fn prune(dir: &Path, keep: &[String], now: SystemTime) -> usize {
     removed
 }
 
+/// The file picker's filter. The image is checked by its bytes, not its name, so this only
+/// decides what the picker lists. GTK matches patterns case-sensitively and cameras name files
+/// `IMG_0001.JPG`, so Linux lists each extension in capitals too.
+fn picker_extensions() -> Vec<String> {
+    let names = ["png", "jpg", "jpeg", "webp"];
+    let mut out: Vec<String> = names.iter().map(|e| e.to_string()).collect();
+    if cfg!(target_os = "linux") {
+        out.extend(names.iter().map(|e| e.to_uppercase()));
+    }
+    out
+}
+
 /// Choose an image for a page. `None` when the user cancels.
 #[tauri::command]
 pub async fn wallpaper_import(app: AppHandle) -> Result<Option<String>, String> {
     let Some(handle) = rfd::AsyncFileDialog::new()
         .set_title("Choose a wallpaper for this page")
-        .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+        .add_filter("Images", &picker_extensions())
         .pick_file()
         .await
     else {
@@ -145,6 +157,15 @@ mod tests {
         for other in [&b"GIF89a"[..], b"<svg xmlns=", b"ftypheic", b"RIFF\0\0\0\0WAVE", b""] {
             assert!(format(other).is_none(), "{other:?}");
         }
+    }
+
+    #[test]
+    fn the_picker_lists_every_image_on_this_platform() {
+        let list = picker_extensions();
+        for ext in ["png", "jpg", "jpeg", "webp"] {
+            assert!(list.iter().any(|e| e == ext), "{ext}");
+        }
+        assert_eq!(list.iter().any(|e| e == "JPG"), cfg!(target_os = "linux"));
     }
 
     #[test]
