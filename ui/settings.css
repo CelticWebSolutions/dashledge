@@ -153,7 +153,7 @@
 /* Who made it is not a status: a neutral badge with a check, apart from the colored states. */
 .market-badge.first-party {border-color:#53524f;background:transparent;color:var(--fg);font-weight:600;gap:4px}
 .market-badge.first-party::before {content:"✓";color:var(--ok);font-weight:700}
-.market-badge.ok,.market-status.ok {color:var(--ok)}.market-badge.accent {border-color:var(--lime);color:var(--lime)}.market-badge.warning,.market-status.warning {color:#ffc94d}.market-badge.danger,.market-status.danger {color:#ff9f8f}
+.market-badge.ok,.market-status.ok {color:var(--ok)}.market-badge.accent {border-color:var(--lime);color:var(--lime)}.market-status.accent {color:var(--lime)}.market-badge.warning,.market-status.warning {color:#ffc94d}.market-badge.danger,.market-status.danger {color:#ff9f8f}
 .market-empty,.market-note {color:var(--sub)}.market-note {padding:10px 12px;border:1px solid #5a4a1d;border-radius:8px}
 .market-detail {display:grid;gap:12px;max-width:820px}.market-detail h2 {margin:0}
 .market-shots {display:flex;gap:10px;overflow-x:auto;padding-bottom:6px}.market-shot {height:180px;border-radius:8px;border:1px solid var(--border)}

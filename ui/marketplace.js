@@ -16,15 +16,16 @@ export const isFirstParty = (id, origin = 'marketplace') => origin === 'marketpl
 export const pluginPublisher = plugin => isFirstParty(plugin.id) ? 'Dashledge' : plugin.publisher;
 
 // Group the catalog's plugins by category, filtered by a search query, with the
-// plugins that need attention (updates, pulled versions) listed first.
-export function marketplaceGroups(view, query = '') {
+// plugins that need attention (updates, pulled versions, a bundled widget's replacement
+// that `waiting` names) listed first.
+export function marketplaceGroups(view, query = '', waiting = () => false) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = plugin => {
     const text = [plugin.title, plugin.summary, plugin.publisher, plugin.category, plugin.id].filter(Boolean).join(' ').toLowerCase();
     return words.every(word => text.includes(word));
   };
   const plugins = (view?.plugins || []).filter(matches);
-  const attention = plugins.filter(p => p.update || p.pulled);
+  const attention = plugins.filter(p => p.update || p.pulled || (!p.installed && waiting(p.id)));
   const groups = new Map();
   for (const plugin of plugins) {
     const category = plugin.category || 'Other';
@@ -213,6 +214,9 @@ export function renderMarketplace(ui, state) {
     const status = pluginStatus(plugin), action = pluginAction(plugin);
     // A pulled version or an update that asks for more says why on the card itself.
     if (status && (status.tone === 'danger' || status.tone === 'warning')) article.append(el('p', 'market-status ' + status.tone, status.text));
+    // A bundled widget that became this plugin: its sections wait for the install.
+    const moved = !plugin.installed && ui.handoff?.(plugin.id);
+    if (moved) article.append(el('p', 'market-status accent', 'Replaces Dashledge’s built-in ' + moved.title + '. Your sections and connection move over when you install it.'));
     const byline = el('div', 'card-byline');
     // The Dashledge badge already says who made it; anyone else is named.
     const first = isFirstParty(plugin.id), version = plugin.available ? 'v' + plugin.available : '';
@@ -237,7 +241,7 @@ export function renderMarketplace(ui, state) {
   }
 
   function draw() {
-    const {attention, groups} = marketplaceGroups(view, state.query);
+    const {attention, groups} = marketplaceGroups(view, state.query, id => !!ui.handoff?.(id));
     results.replaceChildren();
     if (!groups.length) {
       results.append(el('p', 'market-empty', view.plugins.length ? 'No plugins match “' + state.query + '”.' : 'No plugins are published yet.'));

@@ -6,6 +6,7 @@ import {placements} from './widget-catalog.js';
 import {tilesNeedingFix} from './page-actions.js';
 import {MAC_ACCESS, accessValue} from './connections-view.js';
 import {system} from './platform.js';
+import {waitingHandoff} from './upgrade-handoff.js';
 
 const spot = ({page, index}) => page.name + ' · Section ' + (index + 1);
 const series = (names, max = 2) => names.length <= max ? names.join(' and ') : names.slice(0, max).join(', ') + ' and ' + (names.length - max) + ' more';
@@ -37,9 +38,21 @@ export function needsYou(config, {stateOf, titleOf = kind => kind, bundledNeedsS
       default: return null;
     }
   };
+  // A bundled widget that became a plugin, waiting to be installed (upgrade-handoff.js).
+  for (const kind of Object.keys(config.handoffs || {})) {
+    const handoff = waitingHandoff(config, kind);
+    if (!handoff) continue;
+    const where = placed(kind);
+    items.push({id: 'handoff:' + kind, kind, why: 'Widget', title: handoff.title + ' moved to the Plugin Directory',
+      detail: (where.length ? series(where.map(spot)) + (where.length === 1 ? ' waits' : ' wait') + ' for it. ' : '')
+        + 'Install it to keep its connection.',
+      action: {label: 'Install…', route: {tab: 'Marketplace', widget: kind}}});
+    listed.add(kind);
+  }
   const kinds = new Set([...config.plugins.map(p => p.id),
     ...config.pages.flatMap(page => page.slots.map(slot => slot.kind)).filter(kind => kind !== 'empty')]);
   for (const kind of kinds) {
+    if (listed.has(kind)) continue;
     const row = widget(kind, stateOf(kind));
     if (!row) continue;
     const state = stateOf(kind).key;

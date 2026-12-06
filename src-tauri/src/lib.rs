@@ -46,6 +46,7 @@ mod package_manifest {
 mod package_store;
 mod this_mac;
 mod marketplace;
+mod handoff;
 mod connector_engine;
 mod package_connector;
 mod package_media;
@@ -634,6 +635,7 @@ pub fn run() {
             spotify_queue::spotify_playlists,
             connections::set_secret, connections::set_certificate, connections::certificate_info, connections::set_snmp_usm, connections::snmp_usm_info,
             connections::source_read,
+            handoff::handoff_credential,
             leap::pairing::leap_pair, leap::pairing::leap_pair_cancel, leap::pairing::leap_paired, leap::discover::leap_discover, bonjour::discovered_devices,
             connections::widget_source_read,
             open_settings,
