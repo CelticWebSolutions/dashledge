@@ -3,23 +3,29 @@
 // later, or skip this version. Release notes go in as text, never HTML.
 import {parseNotes, downloadSize, releaseDate} from './update-notes.js';
 import {updateView} from './update-status.js';
-import {system} from './platform.js';
 
-// Only the Mac installs an update in place. Windows and Linux open the release's download
-// page instead (updater.rs `install`), so the dialog says that, as Settings does.
-export function installCopy(os) {
-  if (os === 'macos') return {
+// How the update installs (updater.rs `update_method`): `replace` puts the new version in
+// place and reopens it (the Mac, Windows and the AppImage); `package` installs a .deb or
+// .rpm through the system's package manager, which asks for the user's password; `page`
+// opens the release's download page, for a copy that can't update itself.
+export function installCopy(method) {
+  if (method === 'package') return {
     button: 'Install and Relaunch',
-    note: 'Installing quits Dashledge and opens the new version. Your pages, widgets and connections stay as they are.',
+    note: 'Your system asks for your password to install the new version, then Dashledge reopens. Your pages, widgets and connections stay as they are.',
     starting: 'Starting the update…',
   };
-  return {
+  if (method === 'page') return {
     button: 'Open Download Page',
     note: 'The release’s download page opens. Download the new version there and install it. Your pages, widgets and connections stay as they are.',
     starting: 'Opening the download page…',
   };
+  return {
+    button: 'Install and Relaunch',
+    note: 'Installing quits Dashledge and opens the new version. Your pages, widgets and connections stay as they are.',
+    starting: 'Starting the update…',
+  };
 }
-const copy = installCopy(system);
+let copy = installCopy('replace');
 
 const invoke = (cmd, args) => window.__TAURI__.core.invoke(cmd, args);
 const $ = id => document.getElementById(id);
@@ -95,8 +101,8 @@ async function choose(choice) {
   progress({state: 'checking', message: copy.starting});
   poll();
   try {
-    // On success the Mac's updater quits Dashledge and opens the new version, so this rarely
-    // returns there. Elsewhere the download page opens and the dialog closes.
+    // On success Dashledge quits and the new version opens, so this rarely returns. Where
+    // the download page opens instead, the dialog closes.
     await invoke('update_choice', {choice: 'install'});
   } catch (e) {
     installing = false;
@@ -110,14 +116,18 @@ async function choose(choice) {
 
 // Tests import this module for `installCopy` without a page.
 if (globalThis.document) {
-  // Worded before the offer arrives, so the window never shows the Mac's text elsewhere.
-  $('update-install').textContent = copy.button;
-  $('update-warning').textContent = copy.note;
+  // Worded before the offer arrives, so the window never promises what this copy can't do.
+  const word = method => {
+    copy = installCopy(method);
+    $('update-install').textContent = copy.button;
+    $('update-warning').textContent = copy.note;
+  };
   $('update-skip').onclick = () => choose('skip');
   $('update-later').onclick = () => choose('later');
   $('update-install').onclick = () => choose('install');
   addEventListener('keydown', event => { if (event.key === 'Escape' && !installing) choose('later'); });
 
-  invoke('update_offer').then(show).catch(e => progress({state: 'failed', message: String(e)}))
+  invoke('update_method').then(word).catch(() => word('page'))
+    .then(() => invoke('update_offer')).then(show).catch(e => progress({state: 'failed', message: String(e)}))
     .finally(() => $('update-install').focus());
 }
