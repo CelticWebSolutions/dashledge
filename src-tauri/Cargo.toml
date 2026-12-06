@@ -69,8 +69,9 @@ secret-service = { version = "6", features = ["crypto-rust"] }
 mdns-sd = { version = "0.22", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-# ShellExecuteW, which opens a link in its app without a shell.
-windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# ShellExecuteW, which opens a link in its app without a shell, and Credential Manager,
+# which keeps the vault key.
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Security", "Win32_Security_Credentials"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # getifaddrs: this Mac's own addresses for a connection form's `{thisMac}`.
