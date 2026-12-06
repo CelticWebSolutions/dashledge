@@ -244,23 +244,20 @@ pub fn set_secret(
     crate::sessions::forget(&kind, &base);
     Ok(())
 }
-/// Subject and expiry of the first certificate in a PEM bundle, read with the
-/// system's OpenSSL. Returns null fields when they can't be read.
+/// Subject and expiry of the first certificate in a PEM bundle. Returns null fields when
+/// they can't be read. Parsed here rather than by an `openssl` tool, which Windows lacks.
 fn describe_certificate(pem: &str) -> Value {
-    use std::io::Write;
-    let child = std::process::Command::new("/usr/bin/openssl")
-        .args(["x509", "-noout", "-subject", "-enddate", "-nameopt", "oneline"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn();
-    let output = child.ok().and_then(|mut child| {
-        child.stdin.take()?.write_all(pem.as_bytes()).ok()?;
-        child.wait_with_output().ok()
-    });
-    let text = output.filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    let field = |prefix: &str| text.lines().find_map(|l| l.strip_prefix(prefix)).map(|v| v.trim().to_string());
-    json!({"subject": field("subject="), "expires": field("notAfter="), "count": validate_ca(pem.as_bytes()).map(|c| c.len()).unwrap_or(0)})
+    let (subject, expires) = certificate_fields(pem.as_bytes()).unzip();
+    json!({"subject": subject, "expires": expires, "count": validate_ca(pem.as_bytes()).map(|c| c.len()).unwrap_or(0)})
+}
+
+/// The first certificate's subject, as RFC 4514 text, and its expiry, as RFC 3339.
+fn certificate_fields(pem: &[u8]) -> Option<(String, String)> {
+    let (_, block) = x509_parser::pem::parse_x509_pem(pem).ok()?;
+    let cert = block.parse_x509().ok()?;
+    let subject = cert.subject().to_string();
+    let expires = chrono::DateTime::from_timestamp(cert.validity().not_after.timestamp(), 0)?.to_rfc3339();
+    Some((subject, expires))
 }
 
 /// Save (or, with no PEM, remove) the CA certificate a connection trusts. The token is
@@ -521,5 +518,25 @@ mod tests {
         assert_eq!(auth_for("proxmox", None), Auth::PveToken);
         assert_eq!(auth_for("unraid", None), Auth::Bearer);
         assert_eq!(auth_for("json", None), Auth::Bearer);
+    }
+
+    #[test]
+    fn a_saved_certificate_shows_its_subject_and_expiry_without_openssl() {
+        let mut params = rcgen::CertificateParams::new(vec!["goliath.local".into()]).unwrap();
+        params.distinguished_name.push(rcgen::DnType::CommonName, "Goliath CA");
+        params.distinguished_name.push(rcgen::DnType::OrganizationName, "Homelab");
+        params.not_after = rcgen::date_time_ymd(2030, 1, 2);
+        let key = rcgen::KeyPair::generate().unwrap();
+        let pem = params.self_signed(&key).unwrap().pem();
+        let info = describe_certificate(&pem);
+        let subject = info["subject"].as_str().unwrap();
+        assert!(subject.contains("CN=Goliath CA") && subject.contains("O=Homelab"), "{subject}");
+        assert_eq!(info["expires"], "2030-01-02T00:00:00+00:00");
+        assert_eq!(info["count"], 1);
+        // A bundle describes its first certificate and counts them all.
+        assert_eq!(describe_certificate(&format!("{pem}{pem}"))["count"], 2);
+        let junk = describe_certificate("not a certificate");
+        assert!(junk["subject"].is_null() && junk["expires"].is_null());
+        assert_eq!(junk["count"], 0);
     }
 }

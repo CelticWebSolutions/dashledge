@@ -53,6 +53,8 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring",
 rcgen = { version = "0.13", default-features = false, features = ["pem", "ring"] }
 # Makes the RSA key a Lutron bridge signs at pairing; ring and rcgen sign with it.
 rsa = { version = "0.10", default-features = false, features = ["std", "encoding"] }
+# Reads a saved CA certificate's subject and expiry for Settings.
+x509-parser = { version = "0.16", default-features = false }
 [dev-dependencies]
 # Tests sign pairing requests and rebuild CAs from PEM.
 rcgen = { version = "0.13", default-features = false, features = ["pem", "ring", "x509-parser"] }
