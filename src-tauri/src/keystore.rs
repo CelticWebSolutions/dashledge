@@ -1,18 +1,19 @@
 //! The system's credential store, where the vault key lives: the login Keychain on
-//! the Mac, and the Secret Service (GNOME Keyring, KWallet) on Linux. Everything else
-//! in the vault is portable; this file is the only part that differs by platform.
+//! the Mac, the Secret Service (GNOME Keyring, KWallet) on Linux, and Credential Manager
+//! on Windows. Everything else in the vault is portable; this file is the only part that
+//! differs by platform.
 
 /// Why the store didn't hand back a secret.
 #[derive(Debug, PartialEq)]
 pub enum Error {
     /// The store has no item under that service and account.
-    #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "macos", target_os = "linux", windows)), allow(dead_code))]
     NotFound,
     /// The user declined access, or the store is locked or unavailable.
-    #[cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "macos", target_os = "linux", windows)), allow(dead_code))]
     Locked,
     /// This system has no credential store Dashledge supports yet.
-    #[cfg_attr(any(target_os = "macos", target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(any(target_os = "macos", target_os = "linux", windows), allow(dead_code))]
     Unsupported,
 }
 
@@ -102,11 +103,91 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
+mod platform {
+    //! Credential Manager's generic credentials, the store Windows keeps per user and
+    //! encrypts with the user's sign-in. `CRED_PERSIST_LOCAL_MACHINE` keeps the key on
+    //! this computer, like the Keychain and the Secret Service, rather than roaming.
+    use super::Error;
+    use std::ptr::null_mut;
+    use windows_sys::Win32::{
+        Foundation::{GetLastError, ERROR_NOT_FOUND},
+        Security::Credentials::{CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC},
+    };
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(Some(0)).collect()
+    }
+
+    /// The name an item is found by. The application prefix keeps Dashledge's items
+    /// apart from another app's that use the same service and account names.
+    pub(super) fn target(service: &str, account: &str) -> String {
+        format!("dev.edgeworkbench.desktop/{service}/{account}")
+    }
+
+    /// Only `ERROR_NOT_FOUND` reads as missing. Anything else, such as a store that
+    /// can't be reached, is `Locked`, so it never looks like a lost key.
+    pub(super) fn classify(code: u32) -> Error {
+        if code == ERROR_NOT_FOUND {
+            Error::NotFound
+        } else {
+            Error::Locked
+        }
+    }
+
+    pub fn read(service: &str, account: &str) -> Result<Vec<u8>, Error> {
+        let name = wide(&target(service, account));
+        let mut found: *mut CREDENTIALW = null_mut();
+        // SAFETY: `name` is NUL-terminated and outlives the call, which fills `found`.
+        if unsafe { CredReadW(name.as_ptr(), CRED_TYPE_GENERIC, 0, &mut found) } == 0 {
+            return Err(classify(unsafe { GetLastError() }));
+        }
+        // SAFETY: on success `found` is a credential Windows allocated, with a blob of
+        // `CredentialBlobSize` bytes (or none), freed once with `CredFree`.
+        unsafe {
+            let credential = &*found;
+            let secret = if credential.CredentialBlob.is_null() {
+                Vec::new()
+            } else {
+                std::slice::from_raw_parts(credential.CredentialBlob, credential.CredentialBlobSize as usize).to_vec()
+            };
+            CredFree(found.cast());
+            Ok(secret)
+        }
+    }
+
+    pub fn write(service: &str, account: &str, secret: &[u8]) -> Result<(), Error> {
+        let (name, user) = (wide(&target(service, account)), wide(account));
+        // SAFETY: an all-zero CREDENTIALW is a valid empty one; every pointer set below
+        // outlives the call, and Windows only reads them. Writing the same target and
+        // type replaces the item instead of adding a second.
+        let mut credential: CREDENTIALW = unsafe { std::mem::zeroed() };
+        credential.Type = CRED_TYPE_GENERIC;
+        credential.TargetName = name.as_ptr().cast_mut();
+        credential.UserName = user.as_ptr().cast_mut();
+        credential.CredentialBlobSize = u32::try_from(secret.len()).map_err(|_| Error::Locked)?;
+        credential.CredentialBlob = secret.as_ptr().cast_mut();
+        credential.Persist = CRED_PERSIST_LOCAL_MACHINE;
+        if unsafe { CredWriteW(&credential, 0) } == 0 {
+            return Err(classify(unsafe { GetLastError() }));
+        }
+        Ok(())
+    }
+
+    /// Remove an item, for tests that leave Credential Manager as they found it.
+    #[cfg(test)]
+    pub fn delete(service: &str, account: &str) {
+        let name = wide(&target(service, account));
+        // SAFETY: `name` is NUL-terminated and outlives the call.
+        unsafe { windows_sys::Win32::Security::Credentials::CredDeleteW(name.as_ptr(), CRED_TYPE_GENERIC, 0) };
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 mod platform {
     use super::Error;
-    // Windows gets its store with the build that uses it. Until then,
-    // refuse rather than keep the key somewhere that doesn't last.
+    // A system with no store Dashledge supports: refuse rather than keep the key
+    // somewhere that doesn't last.
     pub fn read(_service: &str, _account: &str) -> Result<Vec<u8>, Error> {
         Err(Error::Unsupported)
     }
@@ -133,6 +214,41 @@ mod linux_tests {
     /// Needs a running Secret Service: CI's Linux job starts GNOME Keyring for it.
     #[test]
     #[ignore = "needs a Secret Service on the session bus"]
+    fn a_key_is_written_read_back_and_replaced() {
+        let service = format!("Dashledge test {}", std::process::id());
+        let account = "Local vault";
+        platform::delete(&service, account);
+        assert_eq!(read(&service, account), Err(Error::NotFound), "nothing there yet");
+        write(&service, account, &[1, 2, 3]).unwrap();
+        assert_eq!(read(&service, account).unwrap(), [1, 2, 3]);
+        write(&service, account, &[9; 32]).unwrap();
+        assert_eq!(read(&service, account).unwrap(), [9; 32], "a second write replaces the first");
+        assert_eq!(read(&service, "Another account"), Err(Error::NotFound), "items are found by account too");
+        platform::delete(&service, account);
+        assert_eq!(read(&service, account), Err(Error::NotFound));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_missing_item_reads_as_not_found() {
+        assert_eq!(platform::classify(1168), Error::NotFound, "ERROR_NOT_FOUND");
+        // Access denied, no such logon session, invalid parameter, not enough memory.
+        for code in [5, 1312, 87, 8] {
+            assert_eq!(platform::classify(code), Error::Locked, "error {code}");
+        }
+    }
+
+    #[test]
+    fn items_are_named_for_dashledge_service_and_account() {
+        assert_eq!(platform::target("Dashledge", "Local vault"), "dev.edgeworkbench.desktop/Dashledge/Local vault");
+    }
+
+    /// Credential Manager is there for any signed-in user, CI's runner included.
+    #[test]
     fn a_key_is_written_read_back_and_replaced() {
         let service = format!("Dashledge test {}", std::process::id());
         let account = "Local vault";
