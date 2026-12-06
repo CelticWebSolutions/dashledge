@@ -4,6 +4,7 @@ import {el} from './common.js';
 import {icon} from './admin-icons.js';
 import {systemKinds} from './system-data.js';
 import {systemView} from './system-widgets.js';
+import {onMac} from './platform.js';
 
 const fixed=new Intl.NumberFormat(undefined,{minimumFractionDigits:1,maximumFractionDigits:1});
 function bytes(n){
@@ -50,7 +51,7 @@ export function renderInstrument(kind,m,tile){
   if(systemKinds.includes(kind))return [systemView(kind,m,tile)];
   const head=tile.heading??=heading(kind),e=m.extra||{};
   switch(kind){
-    case 'machine':return [head,hero('Host',m.host||'—'),rows([['Processor',m.model||'—'],['Logical cores',m.cores??'—'],['Memory',ram(m.capacity)],['macOS',m.os||'—'],['Uptime',m.uptime==null?'—':Math.floor(m.uptime/3600)+'h '+Math.floor(m.uptime/60%60)+'m']])];
+    case 'machine':return [head,hero('Host',m.host||'—'),rows([['Processor',m.model||'—'],['Logical cores',m.cores??'—'],['Memory',ram(m.capacity)],[onMac?'macOS':'System',m.os||'—'],['Uptime',m.uptime==null?'—':Math.floor(m.uptime/3600)+'h '+Math.floor(m.uptime/60%60)+'m']])];
     case 'power':return [head,e.battery==null?hero('Thermal state',e.thermal||'—'):numeric(tile,'Battery charge',e.battery,'percent'),rows([['Thermal state',e.thermal||'—'],['Power source',e.power||'—'],['Charging',e.charging==null?'—':e.charging?'Yes':'No']])];
     case 'interfaces':return [head,...(m.interfaces||[]).map(i=>{const section=el('section','instrument-section');section.append(el('h3','',i.name),rows([['↓ Receive',activity(i.rx)],['↑ Transmit',activity(i.tx)]]));return section})];
     case 'volumes':return [head,...(m.disks||[]).map(d=>{const section=el('section','instrument-section');section.append(el('h3','',d.name),rows([['Available',bytes(d.free)],['Capacity',bytes(d.total)]]));return section})];
