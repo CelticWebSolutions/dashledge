@@ -65,6 +65,8 @@ rfd = { version = "0.15.4", default-features = false, features = ["gtk3"] }
 # The vault key in the Secret Service (GNOME Keyring, KWallet), with the secret encrypted
 # on the bus in pure Rust.
 secret-service = { version = "6", features = ["crypto-rust"] }
+# Full screen on a named monitor, for the Edge window; Tauri's own picks the current one.
+gtk = "0.18"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 # Bonjour where macOS's DNS-SD isn't: multicast DNS spoken directly, with no system daemon.

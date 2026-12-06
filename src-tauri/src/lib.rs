@@ -67,7 +67,7 @@ mod test_links;
 
 use std::{path::PathBuf, sync::OnceLock, time::Duration};
 use tauri::{
-    LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
 /// The Edge is 2560x720 (32:9). Any display at least this wide-to-tall counts.
@@ -110,6 +110,20 @@ pub(crate) fn log(msg: &str) {
     }
 }
 
+/// Runs `f` on the main thread and waits for what it returns: at once when this is the
+/// main thread, else for up to two seconds. GTK must be called from the main thread.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn on_main_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let app = APP.get()?;
+    // One reply, so one slot: the send never waits.
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    app.run_on_main_thread(move || {
+        let _ = tx.send(f());
+    })
+    .ok()?;
+    rx.recv_timeout(Duration::from_secs(2)).ok()
+}
+
 /// Put the window over the Edge, edge to edge. Without the Edge, hide it: the
 /// app waits in the menu bar until the Edge is plugged in.
 ///
@@ -120,13 +134,14 @@ pub(crate) fn log(msg: &str) {
 ///
 /// Positions use macOS point coordinates (`touch::edge_rect`). Physical
 /// pixels go wrong with a 2x main display and the 1x Edge.
+#[cfg(target_os = "macos")]
 fn place(win: &WebviewWindow, edge: Option<touch::Rect>) {
     let _ = win.set_fullscreen(false);
     match edge {
         Some(r) => {
             pin_above_menu_bar(win);
-            let _ = win.set_position(LogicalPosition::new(r.x, r.y));
-            let _ = win.set_size(LogicalSize::new(r.w, r.h));
+            let _ = win.set_position(tauri::LogicalPosition::new(r.x, r.y));
+            let _ = win.set_size(tauri::LogicalSize::new(r.w, r.h));
             let _ = win.show();
             log(&format!(
                 "window: pinned over the Edge at {},{} {}x{}",
@@ -139,7 +154,90 @@ fn place(win: &WebviewWindow, edge: Option<touch::Rect>) {
     }
 }
 
+/// Off the Mac, the window goes full screen on the Edge's display, above the taskbar
+/// or panel there. Windows and Linux have no window level above the taskbar to pin
+/// a window at, and Wayland lets no window place itself, but each of them lets a
+/// window fill a display it names.
+#[cfg(not(target_os = "macos"))]
+fn place(win: &WebviewWindow, edge: Option<touch::Rect>) {
+    // The display itself, found by its ID: two can share a scaled position.
+    let Some(d) = edge.and_then(|_| touch::other::edge()) else {
+        let _ = win.hide();
+        return;
+    };
+    let _ = win.unminimize();
+    let _ = win.set_always_on_top(true);
+    full_screen_on(win, &d);
+    log(&format!("window: full screen on {} at {},{} {}x{}", d.name, d.x, d.y, d.w, d.h));
+}
+/// Windows fills the display the window is on, so it moves there first.
+#[cfg(windows)]
+fn full_screen_on(win: &WebviewWindow, d: &touch::Display) {
+    let _ = win.set_fullscreen(false);
+    let _ = win.set_position(tauri::PhysicalPosition::new(d.px, d.py));
+    // Full screen takes the display the window overlaps most, so it fits this one first.
+    let _ = win.set_size(tauri::PhysicalSize::new(d.pw, d.ph));
+    let _ = win.show();
+    let _ = win.set_fullscreen(true);
+}
+/// GTK's own call names the monitor, which Wayland honours too; it can't move a window.
+/// Tauri's full screen is left alone: it queues GTK's plain `fullscreen`, which would
+/// land after this and pick the monitor again.
+#[cfg(target_os = "linux")]
+fn full_screen_on(win: &WebviewWindow, d: &touch::Display) {
+    use gtk::prelude::*;
+    let _ = win.show();
+    match win.gtk_window() {
+        Ok(gtk_win) => {
+            let screen = gtk::prelude::GtkWindowExt::screen(&gtk_win);
+            match screen {
+                Some(screen) => gtk_win.fullscreen_on_monitor(&screen, d.index as i32),
+                None => gtk_win.fullscreen(),
+            }
+        }
+        Err(_) => {
+            let _ = win.set_fullscreen(true);
+        }
+    }
+}
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
+fn full_screen_on(win: &WebviewWindow, _d: &touch::Display) {
+    let _ = win.show();
+    let _ = win.set_fullscreen(true);
+}
+
+/// Whether the window fills the Edge, off the Mac: shown and not minimized (Windows'
+/// Show desktop minimizes it), full screen, on its display.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn covers(shown: bool, full_screen: bool, monitor: Option<(i32, i32)>, edge: (i32, i32)) -> bool {
+    shown && full_screen && monitor == Some(edge)
+}
+#[cfg(not(target_os = "macos"))]
+fn on_edge(win: &WebviewWindow, _r: touch::Rect) -> bool {
+    let Some(d) = touch::other::edge() else {
+        return false;
+    };
+    let shown = win.is_visible().unwrap_or(false) && !win.is_minimized().unwrap_or(false);
+    let monitor = win.current_monitor().ok().flatten().map(|m| (m.position().x, m.position().y));
+    covers(shown, full_screen(win), monitor, (d.px, d.py))
+}
+/// GTK's own state: Tauri's reports what it last asked for, not what GTK did.
+#[cfg(target_os = "linux")]
+fn full_screen(win: &WebviewWindow) -> bool {
+    use gtk::prelude::*;
+    let win = win.clone();
+    on_main_thread(move || {
+        win.gtk_window().ok().and_then(|w| w.window()).is_some_and(|w| w.state().contains(gtk::gdk::WindowState::FULLSCREEN))
+    })
+    .unwrap_or(false)
+}
+#[cfg(all(not(target_os = "macos"), not(target_os = "linux")))]
+fn full_screen(win: &WebviewWindow) -> bool {
+    win.is_fullscreen().unwrap_or(false)
+}
+
 /// Is the window visible and covering exactly the Edge's bounds?
+#[cfg(target_os = "macos")]
 fn on_edge(win: &WebviewWindow, r: touch::Rect) -> bool {
     let sf = win.scale_factor().unwrap_or(1.0);
     let (Ok(p), Ok(sz)) = (win.outer_position(), win.outer_size()) else {
@@ -155,10 +253,8 @@ fn on_edge(win: &WebviewWindow, r: touch::Rect) -> bool {
 
 /// Window level above the menu bar (so it covers the Edge's own menu bar),
 /// shown on every Space, left alone by Mission Control.
+#[cfg(target_os = "macos")]
 fn pin_above_menu_bar(win: &WebviewWindow) {
-    #[cfg(not(target_os = "macos"))]
-    let _ = win;
-    #[cfg(target_os = "macos")]
     if let Ok(ptr) = win.ns_window() {
         use objc2::msg_send;
         use objc2::runtime::AnyObject;
@@ -502,7 +598,16 @@ pub fn run() {
 
 #[cfg(test)]
 mod system_pane_tests {
-    use super::system_pane_url;
+    use super::{covers, system_pane_url};
+
+    #[test]
+    fn the_window_is_on_the_edge_only_when_shown_full_screen_there() {
+        assert!(covers(true, true, Some((2560, 0)), (2560, 0)));
+        assert!(!covers(true, true, Some((0, 0)), (2560, 0)), "full screen on another display");
+        assert!(!covers(true, false, Some((2560, 0)), (2560, 0)), "knocked out of full screen");
+        assert!(!covers(false, true, Some((2560, 0)), (2560, 0)), "hidden or minimized");
+        assert!(!covers(true, true, None, (2560, 0)), "no display reported");
+    }
 
     #[test]
     fn system_settings_panes_open_only_on_the_mac() {
