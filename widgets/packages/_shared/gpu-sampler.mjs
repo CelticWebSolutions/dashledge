@@ -1,10 +1,10 @@
-// GPU load from wherever a GPU actually is: this Mac, or another machine over SSH.
+// GPU load from wherever a GPU actually is: this computer, or another machine over SSH.
 // Shared by the ComfyUI and Proxmox collectors. Nothing here imports the collector
 // context, so the parsers and probe order can be tested directly.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 
 const run = promisify(execFile);
 
@@ -78,7 +78,8 @@ export function parseIoreg(output) {
 }
 
 // Windows GPU Engine counters summed per adapter, printed as one number per line.
-export const windowsQuery = "powershell -NoProfile -Command \"(Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage').CounterSamples | Measure-Object CookedValue -Sum | ForEach-Object { [math]::Round([math]::Min(100, $_.Sum), 1) }\"";
+export const windowsCounters = "(Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage').CounterSamples | Measure-Object CookedValue -Sum | ForEach-Object { [math]::Round([math]::Min(100, $_.Sum), 1) }";
+export const windowsQuery = "powershell -NoProfile -Command \"" + windowsCounters + "\"";
 export function parseWindows(output) {
   const load = percent(output.trim().split(/\r?\n/).at(-1));
   if (load == null) throw Error("No Windows GPU readings");
@@ -95,18 +96,24 @@ export const probes = [
   {tool: "Windows counters", command: windowsQuery, parse: parseWindows},
 ];
 
-export function sshArgs(socketDir, target, identityFile, command) {
+// Windows' own OpenSSH client can't share connections, so it opens one per reading.
+export function sshArgs(socketDir, target, identityFile, command, platform = process.platform) {
+  const shared = platform === "win32" ? [] : ["-o", "ControlMaster=auto", "-o", "ControlPersist=30", "-o", "ControlPath=" + join(socketDir, "%C")];
   return ["-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ClearAllForwardings=yes",
-    "-o", "ForwardAgent=no", "-o", "ConnectTimeout=3", "-o", "ControlMaster=auto", "-o", "ControlPersist=30",
-    "-o", "ControlPath=" + join(socketDir, "%C"),
+    "-o", "ForwardAgent=no", "-o", "ConnectTimeout=3", ...shared,
     ...(identityFile ? ["-o", "IdentitiesOnly=yes", "-i", identityFile] : []), target, command];
 }
 
-// Run a command on `target` over SSH. `exec` is injectable for tests.
-export function remote(socketDir, exec = run) {
+// The system's own ssh, never one found on PATH.
+export function sshProgram(platform = process.platform, env = process.env) {
+  return platform === "win32" ? win32.join(env.SystemRoot || "C:\\Windows", "System32", "OpenSSH", "ssh.exe") : "/usr/bin/ssh";
+}
+
+// Run a command on `target` over SSH. `exec` and `platform` are injectable for tests.
+export function remote(socketDir, exec = run, platform = process.platform) {
   return (target, identityFile, command) => {
     if (!validTarget(target)) return Promise.reject(Error("Invalid SSH destination"));
-    return exec("/usr/bin/ssh", sshArgs(socketDir, target, identityFile, command), {timeout: 4500, maxBuffer: 262144})
+    return exec(sshProgram(platform), sshArgs(socketDir, target, identityFile, command, platform), {timeout: 4500, maxBuffer: 262144})
       .then(r => r.stdout);
   };
 }
@@ -133,14 +140,51 @@ export function remoteSampler(execRemote) {
   };
 }
 
-// This Mac's GPU load, read the way the Mac instruments read it.
-export async function sampleThisMac(exec = run) {
-  const {stdout} = await exec("/usr/sbin/ioreg", ["-r", "-c", "IOAccelerator", "-d", "1"], {timeout: 3000, maxBuffer: 1 << 20});
-  return {tool: "ioreg", devices: parseIoreg(stdout)};
+// GPU tools on this computer, each started from an argument list, in the order they're tried.
+// Windows starts each from its full path: a bare name is looked for in the current folder first.
+export function localProbes(platform = process.platform, env = process.env) {
+  const nvidia = file => ({tool: "nvidia-smi", file, args: nvidiaQuery.split(" ").slice(1), parse: parseNvidia});
+  if (platform === "darwin") // Read the way the Mac's own instruments read it.
+    return [{tool: "ioreg", file: "/usr/sbin/ioreg", args: ["-r", "-c", "IOAccelerator", "-d", "1"], parse: parseIoreg}];
+  if (platform === "linux") return [nvidia("nvidia-smi"),
+    {tool: "amd-smi", file: "amd-smi", args: ["metric", "--usage", "--json"], parse: parseAmdSmi},
+    {tool: "rocm-smi", file: "rocm-smi", args: ["--showuse", "--json"], parse: parseRocm},
+    {tool: "xpu-smi", file: "xpu-smi", args: ["stats", "-d", "0", "-j"], parse: parseXpu}];
+  if (platform === "win32") {
+    const system32 = win32.join(env.SystemRoot || "C:\\Windows", "System32");
+    return [nvidia(win32.join(system32, "nvidia-smi.exe")),
+      nvidia(win32.join(env.ProgramFiles || "C:\\Program Files", "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe")),
+      {tool: "Windows counters", file: win32.join(system32, "WindowsPowerShell", "v1.0", "powershell.exe"),
+        args: ["-NoProfile", "-NonInteractive", "-Command", windowsCounters], parse: parseWindows}];
+  }
+  return [];
 }
 
-// Is this address served by this Mac?
-export function isThisMac(host, machine = hostname()) {
+// Sample this computer's GPU, detecting which tool it has. Returns {tool, devices}.
+export function localSampler(platform = process.platform, exec = run, env = process.env) {
+  const tools = localProbes(platform, env);
+  let known = null; // index of the tool that answered
+  return async function sample() {
+    const order = known == null ? tools.map((_, i) => i) : [known, ...tools.map((_, i) => i).filter(i => i !== known)];
+    let lastError = Error("No GPU tool on this computer");
+    for (const index of order) {
+      const probe = tools[index];
+      try {
+        const {stdout} = await exec(probe.file, probe.args, {timeout: 4500, maxBuffer: 1 << 20, windowsHide: true});
+        const devices = probe.parse(stdout);
+        known = index;
+        return {tool: probe.tool, devices};
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    known = null;
+    throw lastError;
+  };
+}
+
+// Is this address served by this computer?
+export function isThisComputer(host, machine = hostname()) {
   const name = String(host || "").toLowerCase().replace(/^\[|\]$/g, "");
   const local = machine.toLowerCase().replace(/\.local$/, "");
   return ["localhost", "::1", "0.0.0.0"].includes(name) || /^127\./.test(name) || name === local || name === local + ".local";
