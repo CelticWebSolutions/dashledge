@@ -451,6 +451,9 @@ fn focus_window(window: WebviewWindow) {
     let _ = window.set_focus();
 }
 
+/// The Edge window is hidden on purpose, for Windows' touch setup, so nothing puts it back.
+static STEPPED_ASIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Windows' own touchscreen setup, from Settings › Display & touch. The Edge window stays
 /// above everything on its display, so it steps aside until the tool closes, or the tool's
 /// "tap this screen" would be hidden behind it.
@@ -461,11 +464,17 @@ fn open_touch_setup(window: WebviewWindow, app: tauri::AppHandle) -> Result<(), 
     }
     #[cfg(windows)]
     {
+        // The watcher below would put a hidden Edge window straight back.
+        STEPPED_ASIDE.store(true, std::sync::atomic::Ordering::Relaxed);
         if let Some(main) = app.get_webview_window("main") {
             let _ = main.hide();
         }
-        let back = app.clone();
-        return touch::win::open_setup(move || show_on_edge(&back)).inspect_err(|_| show_on_edge(&app));
+        let back = move |app: &tauri::AppHandle| {
+            STEPPED_ASIDE.store(false, std::sync::atomic::Ordering::Relaxed);
+            show_on_edge(app);
+        };
+        let done = app.clone();
+        return touch::win::open_setup(move || back(&done)).inspect_err(|_| back(&app));
     }
     #[cfg(not(windows))]
     {
@@ -654,7 +663,9 @@ pub fn run() {
                         last=None; continue;
                     };
                     let now = touch::edge_rect();
-                    let knocked_out = now.is_some_and(|r| !on_edge(&win, r));
+                    // Hidden on purpose while Windows' touch setup is open.
+                    let aside = STEPPED_ASIDE.load(std::sync::atomic::Ordering::Relaxed);
+                    let knocked_out = !aside && now.is_some_and(|r| !on_edge(&win, r));
                     if now != last || knocked_out {
                         if now != last {
                             log(if now.is_some() {

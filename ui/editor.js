@@ -2116,10 +2116,11 @@ function displayTab(){
     windowsMapping=next;
     if(state!=='needsMapping'&&state!=='failed'){permission.replaceChildren();return}
     const block=el('div','desk-access');
-    if(state==='failed'){block.append(el('strong','','No touchscreen'),el('small','sub',d.touch.detail||'Windows doesn’t see the Edge’s touchscreen.'));permission.replaceChildren(block);return}
+    // The badge already says No touchscreen; the block says why.
+    if(state==='failed'){block.append(el('small','sub',d.touch.detail||'Windows doesn’t see the Edge’s touchscreen.'));permission.replaceChildren(block);return}
     const setup=button('Set up touch',async()=>{try{await invoke('open_touch_setup')}catch(e){notice(String(e))}});
     block.append(el('strong','','Taps go to '+(d.touch.detail==='no display'?'no display':d.touch.detail)),
-      el('small','sub','Windows sends the Edge’s taps to another display. Set up touch opens Windows’ own setup, which asks for an administrator. When a screen turns white, press Enter until the Edge shows it, then tap the Edge.'),
+      el('small','sub','Windows sends the Edge’s taps to another display. Set up touch opens Windows’ own setup, which may ask for an administrator. When a screen turns white, press Enter until the Edge shows it, then tap the Edge.'),
       setup);
     permission.replaceChildren(block);
   };

@@ -1127,7 +1127,8 @@ pub(crate) mod win {
     use super::{hid_ids, windows_status, PointerScreen, TouchStatus};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::OnceLock;
-    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, WPARAM};
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, POINT, WPARAM};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
     use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, ScreenToClient, MONITORINFO, MONITORINFOEXW};
     use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId, WaitForSingleObject, INFINITE};
     use windows_sys::Win32::UI::Controls::{POINTER_DEVICE_INFO, POINTER_DEVICE_TYPE_TOUCH};
@@ -1296,9 +1297,39 @@ pub(crate) mod win {
                     CloseHandle(process as _);
                 }
             }
+            // The tool runs once: a second start hands over to the open one and exits, so
+            // wait for every copy to close, for at most an hour.
+            for _ in 0..7200 {
+                if !setup_running() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
             done();
         });
         Ok(())
+    }
+
+    /// Whether a Digitizer Calibration Tool is open, by its program's name.
+    fn setup_running() -> bool {
+        // SAFETY: a process snapshot read into a local entry, then closed.
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot == INVALID_HANDLE_VALUE {
+                return false;
+            }
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut found = false;
+            let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+            while more && !found {
+                let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+                found = String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case("MultiDigiMon.exe");
+                more = Process32NextW(snapshot, &mut entry) != 0;
+            }
+            CloseHandle(snapshot);
+            found
+        }
     }
 }
 
