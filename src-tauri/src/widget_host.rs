@@ -97,16 +97,18 @@ pub fn restart_markets() {
 pub fn shutdown() {
     FEEDS.lock().unwrap().clear();
 }
+/// The Node runtime bundled with the app, which prepare-widget-runtime puts there.
+const NODE: &str = if cfg!(windows) { "runtime/node.exe" } else { "runtime/node" };
 fn assets(app: &tauri::AppHandle) -> Result<(PathBuf, PathBuf), String> {
     let root = app.path().resource_dir().map_err(|e| e.to_string())?;
-    let node = root.join("runtime/node");
+    let node = root.join(NODE);
     if node.is_file() {
         return Ok((root.join("widgets"), node));
     }
     #[cfg(debug_assertions)]
     {
         let project = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let node = project.join("runtime/node");
+        let node = project.join(NODE);
         return Ok((
             project.join("../widgets"),
             if node.is_file() { node } else { "node".into() },

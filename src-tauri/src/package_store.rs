@@ -763,10 +763,10 @@ mod tests {
             assert!(package.icon_data.is_some(), "{} icon", package.manifest.id);
         }
         assert!(is_bundled("emby") && !is_bundled("plugin.emby") && !is_bundled("markets"));
-        assert!(is_bundled("plans"));
         assert!(is_bundled("weather"));
         // Widgets that need the Mac itself list only macOS, so other systems leave them out.
-        for id in ["reminders", "parallels"] {
+        // AI Plan Monitor's SDKs are prepared only by the Mac's build so far.
+        for id in ["reminders", "parallels", "plans"] {
             assert_eq!(is_bundled(id), cfg!(target_os = "macos"), "{id}");
         }
     }

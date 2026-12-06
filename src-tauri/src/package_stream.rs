@@ -345,14 +345,18 @@ mod tests {
             let (mut stream, _) = listener.accept().unwrap();
             let mut buffer = [0u8; 4096];
             let n = stream.read(&mut buffer).unwrap();
-            stream.write_all(head.as_bytes()).unwrap();
-            for piece in body {
-                stream.write_all(format!("{:x}\r\n", piece.len()).as_bytes()).unwrap();
-                stream.write_all(&piece).unwrap();
-                stream.write_all(b"\r\n").unwrap();
-                stream.flush().unwrap();
-            }
-            let _ = stream.write_all(b"0\r\n\r\n");
+            // The relay may hang up as soon as it has read the head, such as on a reply that
+            // isn't media, so a write to a closed connection ends the reply instead of failing.
+            let _ = (|| -> std::io::Result<()> {
+                stream.write_all(head.as_bytes())?;
+                for piece in body {
+                    stream.write_all(format!("{:x}\r\n", piece.len()).as_bytes())?;
+                    stream.write_all(&piece)?;
+                    stream.write_all(b"\r\n")?;
+                    stream.flush()?;
+                }
+                stream.write_all(b"0\r\n\r\n")
+            })();
             String::from_utf8_lossy(&buffer[..n]).into_owned()
         });
         (url, server)
