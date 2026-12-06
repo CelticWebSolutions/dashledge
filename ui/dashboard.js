@@ -209,6 +209,7 @@ function pxScale(){
   document.documentElement.style.setProperty('--px-scale',native?String(Math.min(innerWidth/1920,innerHeight/540)):'1');
 }
 addEventListener('resize',pxScale);
+let fitted=false;
 function mount(){
   config=state();
   const target=desktop&&desktopTarget(desktop,config,prefs.vertical);
@@ -221,8 +222,9 @@ function mount(){
   document.body.classList.toggle('full-widget',['spotify','applemusic','googledesk','shortcuts','photos','markets'].includes(soloKind)||!!slackWidgets[soloKind]||soloKind==='rundmd'||originalKinds.includes(soloKind)||config.plugins.some(p=>p.id===soloKind&&p.apiVersion===2));
   const frame=window.frameElement;
   if(frame&&target){
+    // The desktop window locks its shape only once told, so the first draw always says so.
     const canvas=target.single?target.canvas.join('x'):'';
-    if((frame.dataset.canvas||'')!==canvas){if(canvas)frame.dataset.canvas=canvas;else delete frame.dataset.canvas;frame.dispatchEvent(new Event('dashboardfit'))}
+    if((frame.dataset.canvas||'')!==canvas||!fitted){fitted=true;if(canvas)frame.dataset.canvas=canvas;else delete frame.dataset.canvas;frame.dispatchEvent(new Event('dashboardfit'))}
   }
   if(frame){
     const music=['spotify','applemusic'].includes(soloKind),native=['applemusic','googledesk','shortcuts','photos','markets','clock','world','rundmd'].includes(soloKind)||instrumentKinds.includes(soloKind)||!!slackWidgets[soloKind]||nativeViewport(soloKind)||config.plugins.some(p=>p.id===soloKind&&p.viewport==='native');
