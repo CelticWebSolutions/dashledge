@@ -67,6 +67,9 @@ rfd = { version = "0.15.4", default-features = false, features = ["gtk3"] }
 secret-service = { version = "6", features = ["crypto-rust"] }
 # Full screen on a named monitor, for the Edge window; Tauri's own picks the current one.
 gtk = "0.18"
+# gtk-layer-shell, loaded at run time when it's installed: pinned widgets as layer
+# surfaces on Wayland (desktop_layer.rs).
+libloading = "0.8"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 # Bonjour where macOS's DNS-SD isn't: multicast DNS spoken directly, with no system daemon.

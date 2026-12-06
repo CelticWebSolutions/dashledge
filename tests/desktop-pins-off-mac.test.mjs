@@ -46,6 +46,7 @@ test('Settings leaves out what the system can’t do with a pin', () => {
   assert.match(desktopTab, /if\(pinAbilities\(\)\.layers\)fields\.push\(group\('Layer',layer\)\);/);
   assert.match(desktopTab, /if\(!monitor\|\|column\.key===''\|\|!pinAbilities\(\)\.position\)return wrap;/);
   assert.match(desktopTab, /Wayland, which places every window itself/);
+  assert.match(desktopTab, /install gtk-layer-shell and reopen Dashledge/);
 });
 
 test('the pinned page has a move grip off the Mac, above its dashboard', async () => {
@@ -55,6 +56,22 @@ test('the pinned page has a move grip off the Mac, above its dashboard', async (
   assert.match(page, /invoke\('desktop_window_drag'\)/);
   assert.match(css, /\.desktop-output \.pin-grip\{position:fixed;[^}]*z-index:2/);
   assert.match(css, /prefers-reduced-motion/);
+});
+
+test('on a Wayland layer surface the page moves and resizes its own window', async () => {
+  const page = await readFile(new URL('../ui/desktop.js', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../ui/preview.css', import.meta.url), 'utf8');
+  assert.match(page, /invoke\('desktop_window_abilities'\)\.then\(a=>\{own=!!a\?\.ownMoves;if\(own\)document\.body\.append\(corner\)\}\)/);
+  // Without a layer surface the grip still hands off to the system's move loop.
+  assert.match(page, /if\(!own\)\{if\(el===grip\)invoke\('desktop_window_drag'\)/);
+  assert.match(page, /stale\?\{dx:0,dy:0,done\}:\{dx:e\.clientX-from\.x,dy:e\.clientY-from\.y,done\}/);
+  // One move at a time, two frames apart, so each distance is measured after the last landed.
+  assert.match(page, /\.then\(frames\)\.finally\(\(\)=>\{busy=false;pump\(\)\}\)/);
+  // A release at the last move's position only saves: KDE sends no new position when the
+  // window moves under a still pointer, so it would count that move twice.
+  assert.match(page, /const repeat=sent&&ev\.clientX===sent\.clientX&&ev\.clientY===sent\.clientY;\s*invoke\(\.\.\.step\(from,ev,true,busy\|\|repeat\)\)/);
+  assert.match(page, /'desktop_window_resize',/);
+  assert.match(css, /\.desktop-output \.pin-corner\{position:fixed;right:0;bottom:0;width:28px;height:28px;z-index:2/);
 });
 
 // On Windows a pin stays out of the taskbar and Alt+Tab through an owner window. A style

@@ -1795,7 +1795,7 @@ window.addEventListener('storage',e=>{
 let desktopPins={pins:[],spaces:null};
 // What this system lets a pin's window do (desktop_layer.rs). Off the Mac there are no
 // Spaces: every pin is on the desktop, and Wayland can't keep one behind windows or in a spot.
-const MAC_ABILITIES={layers:true,position:true,everyDesktop:true,grip:false};
+const MAC_ABILITIES={layers:true,position:true,everyDesktop:true,grip:false,ownMoves:false};
 const pinAbilities=()=>desktopPins.abilities||MAC_ABILITIES;
 const everyWhere=onMac?'every Space':'the desktop';
 // The Desktop tab's chosen column, tray category and search, kept across redraws.
@@ -1980,7 +1980,7 @@ function desktopCard(){
     paintAbout();
     badge.textContent=badgeText(pins,list);badge.className='market-badge'+(pins.length?' ok':'');
     unreadable.textContent=onMac?(desktopPins.spaces?'':'This Mac doesn’t let Dashledge read its Spaces, so pins show on every Space.')
-      :pinAbilities().position?'':'Your desktop runs on Wayland, which places every window itself: pins sit among your other windows, and each opens where Wayland puts it.';
+      :pinAbilities().position?'':'Your desktop runs on Wayland, which places every window itself: pins sit among your other windows, and each opens where Wayland puts it. On KDE Plasma, Sway, Hyprland and other desktops with layer shell, install gtk-layer-shell and reopen Dashledge to keep pins on the desktop.';
     const cols=columns(pins,list).filter(c=>(desktopPins.spaces||c.key==='every'||c.pins.length)&&(c.key!==''||c.pins.length));
     // The Desktop the tray adds to: the one chosen, else the one in front.
     if(!cols.some(c=>c.key===deskTarget&&c.key!==''))deskTarget=(cols.find(c=>c.current)||cols.find(c=>c.key!==''))?.key||'every';
@@ -2470,7 +2470,7 @@ function paintNav(){
   const end=document.querySelector('#topbar-end');end.replaceChildren();
   const needs=needsList().length;
   const pill=button('',()=>go('Overview'),'needs-pill'+(tab==='Overview'?' active':'')+(needs?' has-needs':''));
-  if(needs)pill.append(el('span','needs-count',String(needs)),el('span','',needs===1?'needs you':'need you'));
+  if(needs)pill.append(el('span','needs-count',String(needs)),el('span','needs-label',needs===1?'needs you':'need you'));
   else pill.append(el('span','needs-dot'),el('span','','Overview'));
   pill.setAttribute('aria-label',needs?'Overview, '+needs+(needs===1?' item needs':' items need')+' you':'Overview');
   if(tab==='Overview')pill.setAttribute('aria-current','page');
