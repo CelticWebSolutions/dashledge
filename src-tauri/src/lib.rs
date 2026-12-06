@@ -15,6 +15,7 @@
 
 mod access;
 mod connections;
+mod desktop_layer;
 mod desktop_pins;
 mod dock_lock;
 mod rundmd;
@@ -405,7 +406,7 @@ pub fn run() {
             display_info,
             set_edge_output,
             open_system_pane,
-            desktop_pins::desktop_pins, desktop_pins::desktop_pin_save, desktop_pins::desktop_pin_remove, desktop_pins::desktop_pin_reset, desktop_pins::desktop_pin_move, desktop_pins::desktop_pin_orphaned, desktop_pins::desktop_window_aspect,
+            desktop_pins::desktop_pins, desktop_pins::desktop_pin_save, desktop_pins::desktop_pin_remove, desktop_pins::desktop_pin_reset, desktop_pins::desktop_pin_move, desktop_pins::desktop_pin_orphaned, desktop_pins::desktop_window_aspect, desktop_pins::desktop_window_drag,
         ])
         .setup(|app| {
             let _ = APP.set(app.handle().clone());
