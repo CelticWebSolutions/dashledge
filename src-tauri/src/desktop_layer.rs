@@ -71,10 +71,12 @@ const QUNS_RUNNING_D3D_FULL_SCREEN: i32 = 3;
 const QUNS_PRESENTATION_MODE: i32 = 4;
 
 /// Whether the user's state hides Above windows pins: a full-screen app (borderless or
-/// exclusive) or presentation mode in front.
+/// exclusive) or presentation mode in front. Windows reports BUSY for any window in front
+/// that fills its display, Dashledge's own Edge window too, so `ours` (the window in front
+/// is Dashledge's) never hides them.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn hides_above(state: i32) -> bool {
-    matches!(state, QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE)
+pub fn hides_above(state: i32, ours: bool) -> bool {
+    !ours && matches!(state, QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE)
 }
 
 static FULL_SCREEN: AtomicBool = AtomicBool::new(false);
@@ -90,9 +92,16 @@ pub fn refresh_full_screen() -> bool {
 #[cfg(windows)]
 fn read_full_screen() -> bool {
     use windows_sys::Win32::UI::Shell::SHQueryUserNotificationState;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
     let mut state = 0;
     // An error reads as no full-screen app, so pins never hide for good by mistake.
-    unsafe { SHQueryUserNotificationState(&mut state) == 0 && hides_above(state) }
+    if unsafe { SHQueryUserNotificationState(&mut state) } != 0 {
+        return false;
+    }
+    let mut process = 0u32;
+    let front = unsafe { GetForegroundWindow() };
+    let ours = !front.is_null() && unsafe { GetWindowThreadProcessId(front, &mut process) } != 0 && process == std::process::id();
+    hides_above(state, ours)
 }
 #[cfg(not(windows))]
 fn read_full_screen() -> bool {
@@ -184,12 +193,19 @@ mod tests {
 
     #[test]
     fn full_screen_apps_and_presentations_hide_above_pins() {
-        assert!(hides_above(QUNS_BUSY));
-        assert!(hides_above(QUNS_RUNNING_D3D_FULL_SCREEN));
-        assert!(hides_above(QUNS_PRESENTATION_MODE));
+        assert!(hides_above(QUNS_BUSY, false));
+        assert!(hides_above(QUNS_RUNNING_D3D_FULL_SCREEN, false));
+        assert!(hides_above(QUNS_PRESENTATION_MODE, false));
         // Not present (locked), accepts notifications, quiet time, a Store app.
         for state in [1, 5, 6, 7, 0, -1] {
-            assert!(!hides_above(state), "{state}");
+            assert!(!hides_above(state, false), "{state}");
+        }
+    }
+
+    #[test]
+    fn dashledges_own_full_screen_edge_hides_nothing() {
+        for state in [QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE] {
+            assert!(!hides_above(state, true), "{state}");
         }
     }
 

@@ -1880,9 +1880,11 @@ function desktopCard(){
   section.append(unreadable,grid);
   // A slim strip on top: what this is, and the move gesture, large.
   const hero=el('section','pins-strip'),about=el('div','pins-about'),move=el('div','pins-move');
-  const layers=pinAbilities().layers;
-  about.append(el('strong','',onMac?'Your Edge widgets, on your Mac’s desktop.':'Your Edge widgets, on your desktop.'),
-    el('span','',' Live and clickable '+(layers?'behind your windows, ':'')+'even with the Edge off.'+(onMac?' Each Desktop keeps its own set.':'')));
+  // The abilities arrive with the pins, after the tab is built, so draw() repaints this.
+  const aboutText=el('span');
+  const paintAbout=()=>aboutText.textContent=' Live and clickable '+(pinAbilities().layers?'behind your windows, ':'')+'even with the Edge off.'+(onMac?' Each Desktop keeps its own set.':'');
+  about.append(el('strong','',onMac?'Your Edge widgets, on your Mac’s desktop.':'Your Edge widgets, on your desktop.'),aboutText);
+  paintAbout();
   if(onMac){
     const keys=el('div','pins-keys');keys.setAttribute('aria-label','Hold Option and drag to move');
     keys.append(el('kbd','pins-key','⌥ Option'),el('span','pins-plus','+'),el('span','pins-drag','drag'));
@@ -1973,6 +1975,7 @@ function desktopCard(){
     const next=JSON.stringify([pins,list,monitors.map(m=>[m.id,m.x,m.y,m.width,m.height]),config.pages.map(p=>[p.id,p.name,p.slots.map(s=>s.kind)])]);
     if(next===signature&&!force)return;
     signature=next;
+    paintAbout();
     badge.textContent=badgeText(pins,list);badge.className='market-badge'+(pins.length?' ok':'');
     unreadable.textContent=onMac?(desktopPins.spaces?'':'This Mac doesn’t let Dashledge read its Spaces, so pins show on every Space.')
       :pinAbilities().position?'':'Your desktop runs on Wayland, which places every window itself: pins sit among your other windows, and each opens where Wayland puts it.';

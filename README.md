@@ -191,7 +191,7 @@ On Windows and Linux there are no Spaces to choose. **Settings → Desktop** has
 
 - **Move a pin** by dragging the bar at its top. The bar shows while the pointer is over the pin. Drag an edge to resize it. The pin keeps its widget's shape.
 - **Behind or above windows** works as on the Mac. On Windows, a pin shown above windows steps aside while a full-screen app, game or presentation is in front.
-- **Every desktop:** pins stay out of the taskbar and Alt+Tab, and show on every virtual desktop or workspace.
+- **Out of the way:** pins stay out of the taskbar and Alt+Tab. On Linux with X11 they show on every workspace; on Windows they're expected to show on every virtual desktop.
 - **Wayland** doesn't let apps place their own windows or keep them behind others. There, pins sit among your other windows, and each one opens where Wayland puts it.
 
 The page selector marks pages with tiles that need a fix. In Settings, the **Overview** button at the top right shows how many things need you and lists them, such as a widget without a connection, a permission that’s off in macOS or an update waiting for approval. Each item has the button that fixes it.
