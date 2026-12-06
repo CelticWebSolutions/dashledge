@@ -1763,8 +1763,7 @@ pub fn package_open_link(id: String, viewer: String, url: String) -> Result<(), 
         }
         last.insert(kind, now);
     }
-    // `link_allowed` parsed it as an http(s) URL, so `open` can't take it for a flag or a file.
-    std::process::Command::new("/usr/bin/open").arg(&url).spawn().map(|_| ()).map_err(|_| "Dashledge couldn’t open the browser.".to_string())
+    crate::open_link::open(&url)
 }
 
 /// The manifest of an installed package, never a bundled one.

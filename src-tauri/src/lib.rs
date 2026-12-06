@@ -60,6 +60,7 @@ mod smapi;
 mod spaces;
 mod leap;
 mod bonjour;
+mod open_link;
 #[cfg(test)]
 mod test_links;
 
@@ -254,8 +255,7 @@ fn open_project_link(url: String) -> Result<(), String> {
     match url.as_str() {
         "https://github.com/dgruhin-hrizn/dashledge" |
         "https://github.com/joshsorenson/edge-starter" => {
-            std::process::Command::new("/usr/bin/open").arg(url).spawn()
-                .map(|_| ()).map_err(|error| error.to_string())
+            open_link::open(&url)
         }
         _ => Err("Unknown project link".into()),
     }

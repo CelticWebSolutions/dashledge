@@ -363,7 +363,7 @@ pub fn open_setup_link(window: tauri::WebviewWindow, id: String, source_type: Op
     if !url.starts_with("https://") {
         return Err("Setup links are https.".into());
     }
-    std::process::Command::new("/usr/bin/open").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    crate::open_link::open(url)
 }
 
 pub(crate) fn settings_only(window: &tauri::WebviewWindow) -> Result<(), String> {

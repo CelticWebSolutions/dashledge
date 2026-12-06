@@ -468,9 +468,8 @@ fn open_page(page: &str) -> Result<(), String> {
         TEST_OPENED.lock().unwrap().push(page.to_string());
         return Ok(());
     }
-    // `sign_in_page` reserialized it as an https URL, so `open` can't take it for a flag or file.
     #[allow(unreachable_code)]
-    std::process::Command::new("/usr/bin/open").arg(page).spawn().map(|_| ()).map_err(|_| "Dashledge couldn’t open the browser.".to_string())
+    crate::open_link::open(page)
 }
 
 /// Whether the user is signed in to a music service for a household.

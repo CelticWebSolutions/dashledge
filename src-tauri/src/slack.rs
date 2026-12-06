@@ -200,14 +200,5 @@ pub fn slack_open(link: String) -> Result<(), String> {
     {
         return Err("Unsupported Slack link.".into());
     }
-    if std::process::Command::new("/usr/bin/open")
-        .arg(url.as_str())
-        .status()
-        .map_err(|e| e.to_string())?
-        .success()
-    {
-        Ok(())
-    } else {
-        Err("Could not open link.".into())
-    }
+    crate::open_link::open(url.as_str())
 }
