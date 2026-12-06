@@ -105,6 +105,16 @@ test('Mac access is listed only when a placed widget, or direct touch, needs it'
   assert.deepEqual(rows, [], 'direct touch off');
 });
 
+// Linux has no Privacy & Security: the fix is the udev rule on Display & touch.
+test('on Linux, touch without access points at Display & touch, not System Settings', () => {
+  const config = quiet();
+  const rows = needsYou(config, options(config, {access: {}, os: 'linux',
+    display: {enabled: true, connected: true, touch: {state: 'needsPermission'}}, directTouch: true}));
+  assert.deepEqual(rows.map(row => row.id), ['touch']);
+  assert.deepEqual(rows[0].action, {label: 'Display & touch', route: {tab: 'Display'}});
+  assert.doesNotMatch(rows[0].title + rows[0].detail, /macOS|System Settings|Input Monitoring/);
+});
+
 test('the Dock lock’s permission is listed only while the lock is on', () => {
   const config = quiet();
   const access = {dockControl: 'denied', inputMonitoring: 'denied'};

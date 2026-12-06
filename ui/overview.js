@@ -67,7 +67,10 @@ export function needsYou(config, {stateOf, titleOf = kind => kind, bundledNeedsS
   // The display and touch. Turning the Edge off is a choice, not a problem.
   if (display?.enabled && !display.connected) items.push({id: 'display', why: 'Display', title: 'The Edge isn’t connected',
     detail: 'Dashledge is set to show on the Edge, but ' + systemName(os) + ' doesn’t see the display.', action: {label: 'Display & touch', route: {tab: 'Display'}}});
-  if (touching && display.touch?.state === 'needsPermission' && !items.some(item => item.id === 'access:inputMonitoring'))
+  if (touching && display.touch?.state === 'needsPermission' && os === 'linux')
+    items.push({id: 'touch', why: 'Display', title: 'Dashledge can’t read the Edge’s touch panel',
+      detail: 'Linux needs a rule that lets Dashledge read it. Display & touch shows the command.', action: {label: 'Display & touch', route: {tab: 'Display'}}});
+  else if (touching && display.touch?.state === 'needsPermission' && !items.some(item => item.id === 'access:inputMonitoring'))
     items.push({id: 'touch', why: 'Mac access', title: 'Input Monitoring is off in macOS',
       detail: 'Direct touch on the Edge can’t work until you allow it in Privacy & Security.', action: {label: 'Open System Settings', privacy: 'inputMonitoring'}});
   else if (touching && display.touch?.state === 'failed') items.push({id: 'touch', why: 'Display', title: 'Direct touch isn’t working',

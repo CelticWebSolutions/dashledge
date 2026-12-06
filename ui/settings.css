@@ -693,6 +693,9 @@
 .desk-line>.desk-label {flex:1 1 200px}
 .desk-line>:last-child:not(.desk-label) {margin-left:auto}
 .desk-permission .desk-end {flex-wrap:wrap;justify-content:flex-end}
+/* Linux: the udev rule that lets Dashledge read the touch panel, ready to copy. */
+.desk-access {display:grid;gap:8px;justify-items:start}
+.desk-access .touch-rule {display:block;justify-self:stretch;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#0a0b0a;user-select:all}
 /* Connections → Mac access: what macOS refused first, in a cream block with its fix;
    then what's allowed in one line of chips; then what macOS hasn't answered for yet. */
 .access-head {display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}

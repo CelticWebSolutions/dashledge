@@ -1,0 +1,4 @@
+# Dashledge direct touch: lets the signed-in user read the XENEON Edge's touch panel,
+# so Dashledge can take it over and send taps to its own window (see src-tauri/src/touch.rs).
+# 70- runs before systemd's 73-seat-late.rules, which applies the uaccess tag.
+SUBSYSTEM=="input", ATTRS{id/vendor}=="27c0", ATTRS{id/product}=="0859", TAG+="uaccess"
