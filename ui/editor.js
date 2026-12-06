@@ -2196,6 +2196,10 @@ function displayTab(){
   // The map: every display where the system places it. The one Dashledge shows on is dark;
   // clicking another moves Dashledge there.
   const output=async on=>{try{await invoke('set_edge_output',{enabled:on});refresh()}catch(e){notice(String(e))}};
+  // Off the Mac the Edge window fills its display above every window, so Dashledge never
+  // takes the main display, where the taskbar or panel is, or a computer's only one
+  // (touch::pick_edge). The map and the picker still show them, greyed out.
+  const covers=(x,d)=>!onMac&&(x.main||d.displays.length<2);
   const choose=async(id,d)=>{try{await updateGeneral({display:id});if(d.enabled)await invoke('move_to_display')}catch(e){notice(String(e))}refresh()};
   const drawMap=d=>{
     const shown=(d.displays||[]).filter(x=>Number.isFinite(x.x)&&Number.isFinite(x.y)&&x.width>0&&x.height>0);
@@ -2208,18 +2212,19 @@ function displayTab(){
     const at=d.edgeAt||null,isEdge=x=>at?x.x===at[0]&&x.y===at[1]:false;
     const v=dockView;
     for(const x of shown){
-      const edge=isEdge(x),b=button('',()=>{if(!edge)choose(x.id,d)},'desk-display'+(edge?' edge':'')+(x.main?' main':''));
+      const edge=isEdge(x),off=covers(x,d),b=button('',()=>{if(!edge&&!off)choose(x.id,d)},'desk-display'+(edge?' edge':'')+(x.main?' main':''));
+      if(off)b.disabled=true;
       Object.assign(b.style,{left:pct(x.x-minX,w),top:pct(x.y-minY,h),width:pct(x.width,w),height:pct(x.height,h)});
       const name=el('span','desk-display-name',edge&&d.enabled?'Dashledge':x.name),meta=el('small','',x.width+' × '+x.height+(x.main?' · main':''));
       b.append(name,meta);b.dataset.display=x.id;
-      b.setAttribute('aria-label',x.name+(x.main?', main display':'')+(edge?', Dashledge shows here':', show Dashledge here'));
+      b.setAttribute('aria-label',x.name+(x.main?', main display':'')+(edge?', Dashledge shows here':off?', Dashledge doesn’t fill it':', show Dashledge here'));
       if(edge)b.setAttribute('aria-current','true');
       // The Dock on the main display, and the line Dashledge holds the pointer back from.
       if(x.main&&v)b.append(el('i','desk-dock '+v.side));
       if(edge&&v?.state==='active')b.classList.add('held');
       box.append(b);
     }
-    const caption=el('p','sub desk-map-caption','Your displays, as '+systemName+' arranges them. Click one to show Dashledge there.');
+    const caption=el('p','sub desk-map-caption','Your displays, as '+systemName+' arranges them. '+(shown.some(x=>!covers(x,d))?'Click one to show Dashledge there.':'Connect the Edge to show Dashledge on it.'));
     const held=v?.state==='active'&&shown.some(isEdge),mainName=shown.find(x=>x.main)?.name||'your main display';
     const legend=el('p','sub desk-map-legend',held?'The dashed line is where Dashledge holds the pointer back, so the Dock stays on '+mainName+'.':'');
     map.replaceChildren(caption,box,legend);
@@ -2259,11 +2264,14 @@ function displayTab(){
       :d.connected?'Dashledge fills the Edge'+(d.size?' at '+d.size:'')+'.':'Waiting for the display. Connect it, or choose another below.');
     where.setAttribute('role','status');
     const head=el('div','desk-title');const words=el('div');words.append(el('h2','',title),where);head.append(words,toggle);
-    const options=[['','Automatic · XENEON EDGE'],...d.displays.map(x=>[x.id,x.name+' · '+x.width+' × '+x.height])];
+    const options=[['','Automatic · XENEON EDGE'],...d.displays.map(x=>[x.id,x.name+' · '+x.width+' × '+x.height+(covers(x,d)?' · '+(x.main?'main display':'only display'):'')])];
     const selected=general().display;
     if(selected&&!options.some(([id])=>id===selected))options.push([selected,'Disconnected display']);
     // Choosing another display while Dashledge is on it moves there.
     const target=select(options,selected,v=>choose(v,d));target.id='output-screen';
+    for(const option of target.options){const x=d.displays.find(m=>m.id===option.value);if(x&&covers(x,d)&&option.value!==selected)option.disabled=true}
+    const chosen=d.displays.find(m=>m.id===selected);
+    if(d.enabled&&chosen&&covers(chosen,d))where.textContent='Dashledge doesn’t fill '+(chosen.main?'your main display':'your only display')+', so you can always get back to '+systemName+'. Choose the Edge, or Automatic.';
     state.replaceChildren(head,line('Display',target),line('Orientation',orient),el('small','sub','Rotated the Edge? Also set its rotation in '+(onMac?'macOS Displays settings':system==='windows'?'Windows display settings':systemName+'’s display settings')+'.'));
   };
   const refresh=()=>Promise.all([invoke('display_info'),(onMac?invoke('mac_access').catch(()=>signals.access):null),reloadPins().catch(()=>desktopPins)])

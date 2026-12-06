@@ -305,6 +305,8 @@ fn display_info(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({
         "enabled": output_file(&app)?.exists(),
         "connected": rect.is_some(),
+        // Off the Mac: "main" or "only" when Settings names a display Dashledge won't fill.
+        "refused": touch::refused(),
         "size": rect.map(|r| format!("{} × {}", r.w, r.h)),
         // The display Dashledge shows on, by where macOS places it (matches a display's x, y).
         "edgeAt": rect.map(|r| [r.x, r.y]),
@@ -374,7 +376,12 @@ fn retry_touch(app:tauri::AppHandle){sync_touch(&app);touch::retry();}
 // Async for the same reason as `set_edge_output`.
 #[tauri::command]
 async fn move_to_display(app:tauri::AppHandle,window:WebviewWindow)->Result<(),String>{
-    if touch::edge_rect().is_none(){return Err("The selected display is disconnected.".into());}
+    if touch::edge_rect().is_none(){
+        return Err(match touch::refused(){
+            Some(why)=>format!("Dashledge doesn’t fill your {why} display, so you can always get back to the desktop. Choose the Edge, or Automatic."),
+            None=>"The selected display is disconnected.".into(),
+        });
+    }
     edge_output(window,app,true)
 }
 #[tauri::command]

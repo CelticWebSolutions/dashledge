@@ -160,6 +160,15 @@ test('the Edge row names the system that doesn’t see the display', () => {
   assert.match(detail('linux'), /but your computer doesn’t/);
 });
 
+test('a saved main or only display says Dashledge won’t fill it, not that it’s missing', () => {
+  const config = initial();
+  const row = (refused, os) => needsYou(config, options(config, {display: {enabled: true, connected: false, refused}, os}))[0];
+  assert.equal(row('main', 'windows').title, 'Choose the Edge’s display');
+  assert.match(row('main', 'windows').detail, /doesn’t fill your main display, so you can always get back to Windows/);
+  assert.match(row('only', 'linux').detail, /doesn’t fill your only display, so you can always get back to your computer/);
+  assert.deepEqual(row('only', 'linux').action.route, {tab: 'Display'});
+});
+
 test('the Pages card counts pages, widgets and tiles that need a fix', () => {
   const config = quiet();
   config.pages.push(makePage('Media', 'Two', ['emby']));
