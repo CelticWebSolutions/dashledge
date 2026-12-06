@@ -473,38 +473,6 @@ mod linux {
     use std::sync::atomic::Ordering::SeqCst;
     use std::time::{Duration, Instant};
 
-    /// The grab hides the panel from the desktop, so a touch on it doesn't count as the
-    /// user being there: the displays sleep while the Edge is in use, and a tap can't wake
-    /// them. A finger down tells the session's screensaver the user is active, at most once
-    /// every 20 seconds.
-    const ACTIVITY_EVERY: Duration = Duration::from_secs(20);
-
-    fn activity_due(last: &mut Option<Instant>, now: Instant) -> bool {
-        if last.is_some_and(|at| now.duration_since(at) < ACTIVITY_EVERY) {
-            return false;
-        }
-        *last = Some(now);
-        true
-    }
-
-    /// On its own thread, with a one-second limit, so a slow bus never holds up touch.
-    /// KDE and most desktops answer at org.freedesktop.ScreenSaver; GNOME Shell's own name
-    /// is the fallback where it offers the method.
-    fn declare_activity() {
-        std::thread::spawn(|| {
-            use gtk::gio;
-            let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE) else {
-                return;
-            };
-            for (name, path) in [("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver"), ("org.gnome.ScreenSaver", "/org/gnome/ScreenSaver")] {
-                let reply = bus.call_sync(Some(name), path, name, "SimulateUserActivity", None, None, gio::DBusCallFlags::NONE, 1000, gio::Cancellable::NONE);
-                if reply.is_ok() {
-                    return;
-                }
-            }
-        });
-    }
-
     /// One /dev/input/event* node, as sysfs describes it.
     struct Node {
         path: PathBuf,
@@ -665,7 +633,6 @@ mod linux {
         std::thread::spawn(move || {
             let mut said: Option<String> = None;
             let mut logged_first = false;
-            let mut last_activity: Option<Instant> = None;
             let mut say = |line: String| {
                 if said.as_deref() != Some(line.as_str()) {
                     crate::log(&line);
@@ -753,9 +720,6 @@ mod linux {
                                         crate::log(&format!("touch: first touch received {touch:?}"));
                                         logged_first = true;
                                     }
-                                    if matches!(touch, TouchEvent::Down(..)) && activity_due(&mut last_activity, Instant::now()) {
-                                        declare_activity();
-                                    }
                                     on_event(touch);
                                     if matches!(touch, TouchEvent::Move(..)) {
                                         break;
@@ -773,18 +737,6 @@ mod linux {
 
     #[cfg(test)]
     mod tests {
-        #[test]
-        fn a_touch_counts_as_activity_at_most_every_twenty_seconds() {
-            use std::time::{Duration, Instant};
-            let start = Instant::now();
-            let mut last = None;
-            assert!(super::activity_due(&mut last, start), "the first touch");
-            assert!(!super::activity_due(&mut last, start + Duration::from_secs(5)));
-            assert!(!super::activity_due(&mut last, start + Duration::from_secs(19)));
-            assert!(super::activity_due(&mut last, start + Duration::from_secs(20)));
-            assert!(!super::activity_due(&mut last, start + Duration::from_secs(21)), "counted from the last one sent");
-        }
-
         #[test]
         fn ioctl_numbers_match_the_kernel_headers() {
             assert_eq!(super::EVIOCGRAB, 0x4004_4590);
