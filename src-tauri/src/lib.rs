@@ -525,6 +525,9 @@ pub fn run() {
             set_edge_output,
             open_system_pane,
             desktop_pins::desktop_pins, desktop_pins::desktop_pin_save, desktop_pins::desktop_pin_remove, desktop_pins::desktop_pin_reset, desktop_pins::desktop_pin_move, desktop_pins::desktop_pin_orphaned, desktop_pins::desktop_window_aspect, desktop_pins::desktop_window_drag,
+            desktop_pins::desktop_window_abilities,
+            desktop_pins::desktop_window_nudge,
+            desktop_pins::desktop_window_resize,
         ])
         .setup(|app| {
             let _ = APP.set(app.handle().clone());

@@ -15,4 +15,8 @@
 .desktop-output .pin-grip.awake::after{opacity:.6}
 .desktop-output .pin-grip:hover::after{opacity:1}
 .desktop-output .pin-grip:active{cursor:grabbing}
-@media (prefers-reduced-motion:reduce){.desktop-output .pin-grip::after{transition:none}}
+.desktop-output .pin-corner{position:fixed;right:0;bottom:0;width:28px;height:28px;z-index:2;cursor:nwse-resize;touch-action:none}
+.desktop-output .pin-corner::after{content:'';position:absolute;right:6px;bottom:6px;width:10px;height:10px;border-right:3px solid rgba(255,255,255,.7);border-bottom:3px solid rgba(255,255,255,.7);border-bottom-right-radius:3px;filter:drop-shadow(0 0 1px rgba(0,0,0,.6));opacity:0;transition:opacity .2s}
+.desktop-output .pin-corner.awake::after{opacity:.6}
+.desktop-output .pin-corner:hover::after{opacity:1}
+@media (prefers-reduced-motion:reduce){.desktop-output .pin-grip::after,.desktop-output .pin-corner::after{transition:none}}
