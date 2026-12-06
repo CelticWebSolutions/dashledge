@@ -261,7 +261,7 @@ static STORE: LazyLock<Mutex<Store>> = LazyLock::new(Default::default);
 static FILE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 pub fn init(app: &tauri::AppHandle) {
-    let Ok(dir) = app.path().app_data_dir() else { return };
+    let Ok(dir) = app.path().app_local_data_dir() else { return };
     let file = dir.join("desktop-pins.json");
     *STORE.lock().unwrap() = load_from(&file);
     let _ = FILE.set(file);

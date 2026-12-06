@@ -5,6 +5,9 @@
 import {el} from './common.js';
 import {icon} from './admin-icons.js';
 import * as D from './system-data.js';
+import {onMac} from './platform.js';
+
+const app=D.appMemory(onMac);
 
 const NS='http://www.w3.org/2000/svg';
 function svg(tag,attrs={},parent){
@@ -146,7 +149,7 @@ const family={
     h.left.append(big.root);h.side.append(of);
     const bar=el('div','sx-comp'),parts=['wired','app','compressed'].map(k=>{const i=el('i',k);bar.append(i);return i});bar.append(el('i','free'));
     const legend=el('div','sx-legend sx-more'),rows={};
-    for(const [k,l] of [['wired','Wired'],['app','App'],['compressed','Compressed'],['free','Free']]){
+    for(const [k,l] of [['wired','Wired'],['app',app.word],['compressed','Compressed'],['free','Free']]){
       const row=el('div',k),v=el('b');row.append(el('i'),el('span','',l),v);legend.append(row);rows[k]={row,v};
     }
     const swapNote=el('em'),swap=segments(30,'sx-seg quiet'),tail=el('div','sx-foot sx-more'),cap=caption('Swap');cap.lastChild.replaceWith(swapNote);
@@ -258,7 +261,7 @@ const orbit={
     const f=orbFrame('memory','outer ring = swap'),big=gibNum(tile,'memory','sx-big'),sub=el('small');f.center.append(big.root,sub);
     const keys=['wired','app','compressed','free'],paths=keys.map(k=>svg('path',{class:'seg '+k},f.face));
     svg('circle',{cx:C,cy:C,r:136,class:'hair'},f.face);const swap=svg('path',{class:'swap'},f.face);
-    f.stats.classList.add('list');const rows=Object.fromEntries([['wired','Wired'],['app','App'],['compressed','Compressed'],['swap','Swap']].map(([k,l])=>{const r=legendRow(l,k);f.stats.append(r.root);return [k,r]}));
+    f.stats.classList.add('list');const rows=Object.fromEntries([['wired','Wired'],['app',app.word],['compressed','Compressed'],['swap','Swap']].map(([k,l])=>{const r=legendRow(l,k);f.stats.append(r.root);return [k,r]}));
     return {nodes:[f.top,f.orb,f.stats],update(m){
       const p=D.memoryParts(m);big.update(p.used);set(sub,'of '+D.text(D.gib(p.total)));
       let a=0;keys.forEach((k,i)=>{const share=p.total&&D.finite(p[k])?p[k]/p.total*2*Math.PI:0;attr(paths[i],'d',share>.08?D.arc(C,C,112,a+.035,a+share-.035):'');a+=share});
@@ -330,14 +333,14 @@ const consoleView={
   memory(tile){
     const b=bar('mem'),big=gibNum(tile,'memory','sx-big'),line=el('div','sx-line');line.append(big.root,el('span','sx-word','used'));
     const note=el('div','sx-note sx-more'),map=el('div','sx-map'),cells=Array.from({length:128},()=>{const c=el('span');map.append(c);return c});
-    const rows=Object.fromEntries([['wired','W wired'],['app','A app'],['compressed','C compressed'],['swap','swap']].map(([k,l])=>{const r=kv(l);r.root.classList.add(k);return [k,r]}));
+    const rows=Object.fromEntries([['wired','W wired'],['app',app.letter+' '+app.word.toLowerCase()],['compressed','C compressed'],['swap','swap']].map(([k,l])=>{const r=kv(l);r.root.classList.add(k);return [k,r]}));
     const facts=el('div','sx-facts sx-more');facts.append(...Object.values(rows).map(r=>r.root));
     map.classList.add('sx-more');const mini=segments(40,'sx-hbar wide sx-mini');
     return {nodes:[b.root,line,note,map,mini.root,facts],update(m){
       const p=D.memoryParts(m);set(b.right,D.text(D.gib(p.total)));big.update(p.used);mini.update(p.total?100*p.used/p.total:null);
       set(note,p.total?'1 cell = '+D.text(D.gib(p.total/128)):'');
       const per=p.total?p.total/128:0,marks=[];
-      if(per){for(const [k,ch] of [['wired','W'],['app','A'],['compressed','C']])for(let i=0;i<Math.round((p[k]||0)/per);i++)marks.push([ch,k])}
+      if(per){for(const [k,ch] of [['wired','W'],['app',app.letter],['compressed','C']])for(let i=0;i<Math.round((p[k]||0)/per);i++)marks.push([ch,k])}
       cells.forEach((c,i)=>{const [ch,k]=marks[i]||['·','free'];set(c,ch);if(c.className!==k)c.className=k});
       for(const k of Object.keys(rows)){rows[k].root.hidden=!D.finite(p[k]);set(rows[k].v,D.text(D.gib(p[k])))}
     }};

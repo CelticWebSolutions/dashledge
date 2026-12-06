@@ -1,6 +1,8 @@
 // Helpers for normalized API version 2 manifests. Rust validates every manifest
 // (src-tauri/package-core/src/manifest.rs); the UI only reads the result.
 
+import {onMac, thisComputerLower} from './platform.js';
+
 export const isV2 = manifest => manifest?.apiVersion === 2;
 
 const PLATFORM_NAMES = {macos: 'macOS', windows: 'Windows', linux: 'Linux'};
@@ -41,13 +43,14 @@ const capabilityLines = {
   settings: 'Has settings you choose for each placement.',
   'settings.choices': 'Lists what it finds, such as accounts, as choices in its settings.',
   keyboard: 'Can open the on-screen keyboard to ask you for text.',
-  'mac.metrics': 'Reads this Mac’s CPU, GPU, memory and network activity.',
+  'mac.metrics': onMac ? 'Reads this Mac’s CPU, GPU, memory and network activity.' : 'Reads this computer’s CPU, GPU, memory and network activity.',
   reminders: 'Reads, checks off and adds your Apple Reminders, and can say them aloud when they’re due. Bundled widgets only.',
   images: 'Shows images from that connection, such as posters and camera snapshots.',
-  media: 'Plays video and audio clips from that connection, such as game highlights, and keeps them on this Mac for a while.',
+  media: 'Plays video and audio clips from that connection, such as game highlights, and keeps them on ' + thisComputerLower + ' for a while.',
   stream: 'Plays live streams from that connection, such as camera video or TV channels.',
-  audio: 'Plays audiobooks and podcasts from that connection through this Mac, streaming as it goes, and keeps playing when you change pages until you pause or stop it.',
-  speech: 'Speak aloud: can say things in your Dashledge voice while it’s on screen.',
+  audio: 'Plays audiobooks and podcasts from that connection through ' + thisComputerLower + ', streaming as it goes, and keeps playing when you change pages until you pause or stop it.',
+  // Dashledge speaks only on the Mac for now (src-tauri/src/kokoro.rs AVAILABLE).
+  speech: 'Speak aloud: can say things in your Dashledge voice while it’s on screen.' + (onMac ? '' : ' Voice isn’t available on this system yet.'),
 };
 
 // Common SNMP subtrees by the names network admins know them by.
@@ -107,7 +110,7 @@ export function permissionSummary(manifest, previous = null) {
     push(`Finds ${what} devices on your network by itself and reaches them on port ${manifest.discover.port}, with no connection to add. It can’t reach any other device, and Dashledge never sends it a credential.`, addedOf('discover').length);
   }
   if (addedOf('command').length) push('Adds commands its view can run: ' + addedOf('command').join(', ') + '.', true);
-  if (manifest.collector) lines.push('Runs a collector with full access to this Mac. Bundled widgets only.');
+  if (manifest.collector) lines.push('Runs a collector with full access to ' + thisComputerLower + '. Bundled widgets only.');
   const permissions = manifest.permissions || [];
   for (const permission of permissions) {
     if (permission === 'music.services') {

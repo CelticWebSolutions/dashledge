@@ -5,6 +5,7 @@
 import {placements} from './widget-catalog.js';
 import {tilesNeedingFix} from './page-actions.js';
 import {MAC_ACCESS, accessValue} from './connections-view.js';
+import {system} from './platform.js';
 
 const spot = ({page, index}) => page.name + ' · Section ' + (index + 1);
 const series = (names, max = 2) => names.length <= max ? names.join(' and ') : names.slice(0, max).join(', ') + ' and ' + (names.length - max) + ' more';
@@ -16,7 +17,7 @@ const series = (names, max = 2) => names.length <= max ? names.join(' and ') : n
 // until known. A widget that needs a connection is listed only once it's on a page, so
 // a fresh install with nothing placed needs nothing.
 export function needsYou(config, {stateOf, titleOf = kind => kind, bundledNeedsSource = () => false,
-  access = null, display = null, directTouch = true, dockLock = false} = {}) {
+  access = null, display = null, directTouch = true, dockLock = false, os = system} = {}) {
   const items = [], listed = new Set();
   const placed = kind => placements(config, kind);
   const widget = (kind, state) => {
@@ -65,7 +66,7 @@ export function needsYou(config, {stateOf, titleOf = kind => kind, bundledNeedsS
   }
   // The display and touch. Turning the Edge off is a choice, not a problem.
   if (display?.enabled && !display.connected) items.push({id: 'display', why: 'Display', title: 'The Edge isn’t connected',
-    detail: 'Dashledge is set to show on the Edge, but macOS doesn’t see the display.', action: {label: 'Display & touch', route: {tab: 'Display'}}});
+    detail: 'Dashledge is set to show on the Edge, but ' + systemName(os) + ' doesn’t see the display.', action: {label: 'Display & touch', route: {tab: 'Display'}}});
   if (touching && display.touch?.state === 'needsPermission' && !items.some(item => item.id === 'access:inputMonitoring'))
     items.push({id: 'touch', why: 'Mac access', title: 'Input Monitoring is off in macOS',
       detail: 'Direct touch on the Edge can’t work until you allow it in Privacy & Security.', action: {label: 'Open System Settings', privacy: 'inputMonitoring'}});
@@ -73,6 +74,8 @@ export function needsYou(config, {stateOf, titleOf = kind => kind, bundledNeedsS
     detail: display.touch.detail || 'Dashledge couldn’t start direct touch.', action: {label: 'Display & touch', route: {tab: 'Display'}}});
   return items.sort((a, b) => rank(a) - rank(b));
 }
+// What sees the displays, by `platform.js`'s system name.
+const systemName = os => os === 'macos' ? 'macOS' : os === 'windows' ? 'Windows' : 'your computer';
 // Most urgent first: what's broken, then what's waiting.
 const RANKS = ['widget:pulled', 'display', 'access', 'touch', 'widget:connect', 'tile', 'widget:approve', 'widget:update'];
 const rank = item => {

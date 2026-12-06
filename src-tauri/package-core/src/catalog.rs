@@ -359,6 +359,12 @@ pub fn sign(bytes: &[u8], pkcs8: &[u8]) -> Result<String, String> {
     Ok(STANDARD.encode(pair.sign(bytes).as_ref()))
 }
 
+/// Why an older catalog is refused, naming the computer as each system's Settings does.
+#[cfg(target_os = "macos")]
+const STALE: &str = "The Marketplace catalog is older than one this Mac has already seen.";
+#[cfg(not(target_os = "macos"))]
+const STALE: &str = "The Marketplace catalog is older than one this computer has already seen.";
+
 /// Accept `bytes` as a catalog only if one of `keys` (base64 public keys) signed them and
 /// its sequence is at least `min_sequence`.
 pub fn verify(bytes: &[u8], signature_b64: &str, keys: &[&str], min_sequence: u64) -> Result<Catalog, String> {
@@ -374,7 +380,7 @@ pub fn verify(bytes: &[u8], signature_b64: &str, keys: &[&str], min_sequence: u6
         return Err("This Marketplace catalog needs a newer Dashledge.".into());
     }
     if catalog.sequence < min_sequence {
-        return Err("The Marketplace catalog is older than one this Mac has already seen.".into());
+        return Err(STALE.into());
     }
     Ok(catalog)
 }
@@ -508,6 +514,8 @@ mod tests {
         *tampered.last_mut().unwrap() = b' ';
         assert!(verify(&tampered, &sig, &[&public], 0).is_err(), "a changed byte breaks the signature");
         assert!(verify(&bytes, &sig, &[&public], 2).unwrap_err().contains("older"));
+        let computer = if cfg!(target_os = "macos") { "this Mac" } else { "this computer" };
+        assert!(verify(&bytes, &sig, &[&public], 2).unwrap_err().contains(computer));
         assert!(verify(&bytes, "not base64!", &[&public], 0).is_err());
         assert!(catalog.expired(1_100) && !catalog.expired(1_099));
     }

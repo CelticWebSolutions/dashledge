@@ -146,7 +146,7 @@ mod kept {
 
 /// Where kept images live for every package: `<app data>/image-cache`.
 pub fn kept_root(app: &tauri::AppHandle) -> Option<PathBuf> {
-    app.path().app_data_dir().ok().map(|d| d.join("image-cache"))
+    app.path().app_local_data_dir().ok().map(|d| d.join("image-cache"))
 }
 
 /// Forget a package's kept images, when it's removed.

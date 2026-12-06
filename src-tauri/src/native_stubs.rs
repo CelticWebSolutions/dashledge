@@ -72,8 +72,6 @@ pub extern "C" fn ew_watch_spaces(_changed: extern "C" fn()) {}
 pub extern "C" fn ew_desktop_window(_window: *mut c_void, _every_space: bool, _above: bool) {}
 #[no_mangle]
 pub extern "C" fn ew_window_aspect(_window: *mut c_void, _w: f64, _h: f64) {}
-#[no_mangle]
-pub extern "C" fn ew_preview_size(_window: *mut c_void, _vertical: bool) {}
 /// A clip of no length: it has already finished.
 #[no_mangle]
 pub extern "C" fn speech_play_file(_path: *const c_char, _volume: f32) -> f64 {

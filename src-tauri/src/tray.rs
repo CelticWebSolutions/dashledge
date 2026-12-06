@@ -1,14 +1,24 @@
 //! Menu bar icon. Dashledge lives here instead of the Dock: it waits for the
 //! Edge, shows itself on it, and hides when the Edge is unplugged.
 //!
-//! The icon is `icons/tray.png`, a black-on-transparent "template" image that
-//! macOS tints for light and dark menu bars. Add your own menu items below.
+//! On the Mac the icon is `icons/tray.png`, a black-on-transparent "template" image that
+//! macOS tints for light and dark menu bars. Windows and Linux don't tint tray icons, so a
+//! black glyph would vanish on a dark taskbar or panel; there the icon is the app's own
+//! coloured icon, `icons/64x64.png`. Add your own menu items below.
 
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_autostart::ManagerExt;
+
+/// The menu bar's template glyph on the Mac; the coloured app icon elsewhere, where
+/// `icon_as_template` does nothing and the tray shows the image as it is.
+#[cfg(target_os = "macos")]
+const TRAY_ICON: &[u8] = include_bytes!("../icons/tray.png");
+#[cfg(not(target_os = "macos"))]
+const TRAY_ICON: &[u8] = include_bytes!("../icons/64x64.png");
+const TRAY_ICON_IS_TEMPLATE: bool = cfg!(target_os = "macos");
 
 /// The status line at the top of the menu ("Waiting for the Edge", …).
 static STATUS: std::sync::OnceLock<MenuItem<Wry>> = std::sync::OnceLock::new();
@@ -54,8 +64,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let login_item = login.clone();
     let desktop_item = desktop_shown.clone();
     TrayIconBuilder::with_id("edge-starter")
-        .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
-        .icon_as_template(true)
+        .icon(Image::from_bytes(TRAY_ICON)?)
+        .icon_as_template(TRAY_ICON_IS_TEMPLATE)
         .tooltip("Dashledge")
         .menu(&menu)
         .show_menu_on_left_click(true)
@@ -105,7 +115,7 @@ pub const OPEN_AT_LOGIN_BY_DEFAULT: bool = false;
 /// Turn on "Open at login" the first time Dashledge runs, so it's always
 /// waiting for the Edge. After that, the menu checkbox is the user's call.
 pub fn default_open_at_login(app: &AppHandle) {
-    let Ok(dir) = app.path().app_data_dir() else {
+    let Ok(dir) = app.path().app_local_data_dir() else {
         return;
     };
     let flag = dir.join("open-at-login-set");
@@ -117,4 +127,24 @@ pub fn default_open_at_login(app: &AppHandle) {
         crate::log("tray: turned on open at login (first run)");
     }
     let _ = std::fs::write(flag, b"1");
+}
+
+#[cfg(test)]
+mod tests {
+    use tauri::image::Image;
+
+    /// Opaque, light pixels: what stays visible on a dark taskbar or panel.
+    fn light_pixels(png: &[u8]) -> usize {
+        let image = Image::from_bytes(png).unwrap();
+        image.rgba().chunks(4).filter(|p| p[3] > 128 && u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]) > 600).count()
+    }
+
+    /// Windows and Linux show the tray icon as it is, so off the Mac it can't be the black
+    /// template glyph, which a dark taskbar hides.
+    #[test]
+    fn the_tray_icon_off_the_mac_shows_on_a_dark_taskbar() {
+        assert_eq!(light_pixels(include_bytes!("../icons/tray.png")), 0, "the Mac's template is a black glyph");
+        assert!(light_pixels(include_bytes!("../icons/64x64.png")) > 64 * 64 / 4);
+        assert!(!super::TRAY_ICON.is_empty());
+    }
 }

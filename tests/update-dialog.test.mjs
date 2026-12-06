@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {parseNotes, downloadSize, releaseDate} from '../ui/update-notes.js';
+import {installCopy} from '../ui/update.js';
 
 // Dashledge 0.26.0's notes, as GitHub generated them.
 const generated = `## What's Changed
@@ -64,4 +65,28 @@ test('the automatic check offers the update in the dialog instead of installing 
   assert.match(check, /open_dialog\(\)/);
   const caps = JSON.parse(readFileSync(new URL('../src-tauri/capabilities/default.json', import.meta.url), 'utf8'));
   assert.ok(caps.windows.includes('update'), 'the dialog can call its commands');
+});
+
+test('only the Mac’s dialog says it installs and relaunches; elsewhere it opens the download page', () => {
+  const mac = installCopy('macos');
+  assert.equal(mac.button, 'Install and Relaunch');
+  assert.match(mac.note, /quits Dashledge and opens the new version/);
+  for (const os of ['windows', 'linux']) {
+    const copy = installCopy(os);
+    assert.equal(copy.button, 'Open Download Page', os);
+    assert.match(copy.note, /download page opens/, os);
+    assert.doesNotMatch(copy.note + copy.starting + copy.button, /quit|relaunch|reopen/i, os);
+    assert.match(copy.starting, /download page/, os);
+  }
+  // updater.rs opens the release page off the Mac, which is what the dialog promises.
+  const rust = readFileSync(new URL('../src-tauri/src/updater.rs', import.meta.url), 'utf8');
+  assert.match(rust, /#\[cfg\(not\(target_os = "macos"\)\)\]\s*fn install\([^)]*\)[^{]*\{[^}]*open_link::open\(/);
+});
+
+test('the dialog words its button and note for this system before the offer arrives', () => {
+  const page = readFileSync(new URL('../ui/update.js', import.meta.url), 'utf8');
+  const start = page.slice(page.indexOf('if (globalThis.document)'));
+  assert.ok(start.indexOf("$('update-install').textContent = copy.button") < start.indexOf("invoke('update_offer')"));
+  assert.ok(start.indexOf("$('update-warning').textContent = copy.note") < start.indexOf("invoke('update_offer')"));
+  assert.match(page, /import \{system\} from '\.\/platform\.js'/);
 });

@@ -1,6 +1,7 @@
-//! This Mac's own private IPv4 addresses, for the `{thisMac}` placeholder in a
+//! This computer's own private IPv4 addresses, for the `{thisMac}` placeholder in a
 //! connection form's setup commands (`setup.commands` in package-core's `setup.rs`).
-//! A socket proxy on a server, for example, lets only these addresses in.
+//! A socket proxy on a server, for example, lets only these addresses in. The Mac and
+//! Linux list them with getifaddrs, Windows with GetAdaptersAddresses.
 
 use std::net::Ipv4Addr;
 
@@ -20,8 +21,14 @@ pub fn cidrs(addresses: impl IntoIterator<Item = Ipv4Addr>) -> Vec<String> {
     list.into_iter().map(|ip| format!("{ip}/32")).collect()
 }
 
-/// Every IPv4 address on an interface that is up.
-#[cfg(target_os = "macos")]
+/// An IPv4 address as a `sockaddr_in` holds it: four bytes in network order, read as a
+/// native `u32`.
+fn from_network_order(s_addr: u32) -> Ipv4Addr {
+    Ipv4Addr::from(u32::from_be(s_addr))
+}
+
+/// Every IPv4 address on an interface that is up: getifaddrs, on the Mac and Linux.
+#[cfg(unix)]
 fn interface_addresses() -> Vec<Ipv4Addr> {
     let mut found = Vec::new();
     let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
@@ -40,7 +47,7 @@ fn interface_addresses() -> Vec<Ipv4Addr> {
             if i32::from(family) == libc::AF_INET {
                 // SAFETY: an AF_INET address is a sockaddr_in.
                 let addr = unsafe { &*(entry.ifa_addr as *const libc::sockaddr_in) };
-                found.push(Ipv4Addr::from(u32::from_be(addr.sin_addr.s_addr)));
+                found.push(from_network_order(addr.sin_addr.s_addr));
             }
         }
         node = entry.ifa_next;
@@ -50,7 +57,62 @@ fn interface_addresses() -> Vec<Ipv4Addr> {
     found
 }
 
-#[cfg(not(target_os = "macos"))]
+/// Every IPv4 address on an adapter that is up, on Windows: GetAdaptersAddresses.
+#[cfg(windows)]
+fn interface_addresses() -> Vec<Ipv4Addr> {
+    use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, NO_ERROR};
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_FRIENDLY_NAME,
+        GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
+    };
+    use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+    use windows_sys::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+
+    let mut found = Vec::new();
+    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER | GAA_FLAG_SKIP_FRIENDLY_NAME;
+    // 15 KB is Microsoft's suggested first size; a buffer too small is told the size it needs.
+    // The list is built of u64s so it is aligned for the adapter structs.
+    let mut size: u32 = 15 * 1024;
+    let mut buffer: Vec<u64>;
+    let mut tries = 0;
+    loop {
+        buffer = vec![0u64; (size as usize).div_ceil(8)];
+        let head = buffer.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+        // SAFETY: `head` points at `size` writable bytes, aligned for the struct; the call
+        // writes at most that and updates `size`.
+        let result = unsafe { GetAdaptersAddresses(u32::from(AF_INET), flags, std::ptr::null(), head, &mut size) };
+        match result {
+            NO_ERROR => break,
+            ERROR_BUFFER_OVERFLOW if tries < 3 => tries += 1,
+            _ => return found,
+        }
+    }
+    let mut adapter = buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+    while !adapter.is_null() {
+        // SAFETY: `adapter` is the list's head or a `Next` link inside `buffer`, which lives
+        // until the end of this function.
+        let entry = unsafe { &*adapter };
+        if entry.OperStatus == IfOperStatusUp {
+            let mut unicast = entry.FirstUnicastAddress;
+            while !unicast.is_null() {
+                // SAFETY: a unicast entry in the same buffer.
+                let address = unsafe { &*unicast };
+                let sockaddr = address.Address.lpSockaddr;
+                // SAFETY: lpSockaddr is non-null; sa_family says whether it is a SOCKADDR_IN.
+                if !sockaddr.is_null() && unsafe { (*sockaddr).sa_family } == AF_INET {
+                    // SAFETY: an AF_INET address is a SOCKADDR_IN; S_addr is its plain u32 view.
+                    let s_addr = unsafe { (*sockaddr.cast::<SOCKADDR_IN>()).sin_addr.S_un.S_addr };
+                    found.push(from_network_order(s_addr));
+                }
+                unicast = address.Next;
+            }
+        }
+        adapter = entry.Next;
+    }
+    found
+}
+
+#[cfg(not(any(unix, windows)))]
 fn interface_addresses() -> Vec<Ipv4Addr> {
     Vec::new()
 }
@@ -92,9 +154,16 @@ mod tests {
         assert!(cidrs([ip("127.0.0.1")]).is_empty());
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
-    fn this_mac_has_a_loopback_interface() {
-        assert!(interface_addresses().contains(&Ipv4Addr::LOCALHOST), "getifaddrs lists lo0");
+    fn a_sockaddr_address_reads_in_network_order() {
+        assert_eq!(from_network_order(u32::from_ne_bytes([192, 168, 1, 96])), ip("192.168.1.96"));
+        assert_eq!(from_network_order(u32::from_ne_bytes([100, 101, 2, 3])), ip("100.101.2.3"));
+    }
+
+    /// The Mac's lo0, Linux's lo and Windows' Loopback Pseudo-Interface.
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn this_computer_has_a_loopback_interface() {
+        assert!(interface_addresses().contains(&Ipv4Addr::LOCALHOST), "the interface list has loopback");
     }
 }

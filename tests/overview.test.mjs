@@ -125,6 +125,14 @@ test('an Edge that isn’t connected is listed; every route leads somewhere', ()
   for (const row of rows) if (row.action.route) assert.ok(settingsTarget(config, row.action.route), row.id + ' leads somewhere');
 });
 
+test('the Edge row names the system that doesn’t see the display', () => {
+  const config = initial();
+  const detail = os => needsYou(config, options(config, {display: {enabled: true, connected: false}, os}))[0].detail;
+  assert.match(detail('macos'), /but macOS doesn’t/);
+  assert.match(detail('windows'), /but Windows doesn’t/);
+  assert.match(detail('linux'), /but your computer doesn’t/);
+});
+
 test('the Pages card counts pages, widgets and tiles that need a fix', () => {
   const config = quiet();
   config.pages.push(makePage('Media', 'Two', ['emby']));

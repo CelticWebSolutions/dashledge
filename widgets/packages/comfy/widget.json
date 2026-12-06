@@ -69,7 +69,7 @@
     "setup": {
       "intro": "Follows ComfyUI’s render queue and worker activity, with previews of new images. Add a second worker as another connection.",
       "steps": [
-        "Enter the address you open ComfyUI at, usually on port 8188. If ComfyUI runs on another machine, start it with --listen so this Mac can reach it.",
+        "Enter the address you open ComfyUI at, usually on port 8188. If ComfyUI runs on another machine, start it with --listen so Dashledge can reach it.",
         "For live previews while an image generates, start ComfyUI with --preview-method auto.",
         "To also see jobs queued from ComfyUI’s web page, and an Apple silicon chip by name, download the Dashledge observer with the link below.",
         "Unzip it into ComfyUI’s custom_nodes folder, so you have custom_nodes/dashledge_observer.",

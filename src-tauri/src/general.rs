@@ -65,7 +65,7 @@ static PREFS: LazyLock<Mutex<General>> = LazyLock::new(Default::default);
 pub fn init(app: &tauri::AppHandle) -> Result<(), String> {
     let file = app
         .path()
-        .app_data_dir()
+        .app_local_data_dir()
         .map_err(|e| e.to_string())?
         .join("general.json");
     let settings = match fs::read(&file) {
@@ -111,7 +111,7 @@ pub fn save_general(
     let mut p = PREFS.lock().unwrap();
     let file = app
         .path()
-        .app_data_dir()
+        .app_local_data_dir()
         .map_err(|e| e.to_string())?
         .join("general.json");
     persist(&file, &settings)?;
@@ -135,9 +135,12 @@ pub fn save_general(
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
 extern "C" {
     fn ew_preview_size(window: *mut std::ffi::c_void, vertical: bool);
 }
+/// Turns the floating preview 9:32 for a vertical Edge, or back to 32:9.
+#[cfg(target_os = "macos")]
 fn size_preview(win: &WebviewWindow, vertical: bool) -> Result<(), String> {
     let native = win.clone();
     win.run_on_main_thread(move || {
@@ -146,6 +149,109 @@ fn size_preview(win: &WebviewWindow, vertical: bool) -> Result<(), String> {
         }
     })
     .map_err(|e| e.to_string())
+}
+/// Off the Mac there's no NSWindow: Tauri sizes the window, by the Mac's rules
+/// (`preview_frame`). The minimum size keeps it from being dragged to nothing; nothing
+/// locks the aspect ratio, which Windows and Linux windows have no setting for. Wayland
+/// ignores the move, so there the window keeps its place and only changes shape.
+#[cfg(not(target_os = "macos"))]
+fn size_preview(win: &WebviewWindow, vertical: bool) -> Result<(), String> {
+    let err = |e: tauri::Error| e.to_string();
+    let monitor = match win.current_monitor().map_err(err)? {
+        Some(monitor) => Some(monitor),
+        None => win.primary_monitor().map_err(err)?,
+    };
+    let area = monitor.map(|m| {
+        let a = m.work_area();
+        [a.position.x as f64, a.position.y as f64, a.size.width as f64, a.size.height as f64]
+    });
+    let at = win.outer_position().map_err(err)?;
+    let outer = win.outer_size().map_err(err)?;
+    let inner = win.inner_size().map_err(err)?;
+    let [x, y, w, h] = preview_frame(
+        vertical,
+        [at.x as f64, at.y as f64, outer.width as f64, outer.height as f64],
+        [inner.width as f64, inner.height as f64],
+        area,
+    );
+    let (min_w, min_h) = if vertical { (90., 320.) } else { (320., 90.) };
+    win.set_min_size(None::<tauri::Size>).map_err(err)?;
+    win.set_size(tauri::PhysicalSize::new(w.round() as u32, h.round() as u32)).map_err(err)?;
+    win.set_position(tauri::PhysicalPosition::new(x.round() as i32, y.round() as i32)).map_err(err)?;
+    win.set_min_size(Some(tauri::LogicalSize::new(min_w, min_h))).map_err(err)
+}
+/// Where the preview goes when it turns 9:32 (`vertical`) or 32:9, as `ew_preview_size`
+/// in native.m works it out on the Mac: its long side stays, the shape fits the work area
+/// with the window's frame, and it stays centred where it was, inside the work area.
+/// `frame` is the window's outer `[x, y, w, h]`, `content` its inner `[w, h]` and `area`
+/// the display's work area `[x, y, w, h]`, all in the same pixels, y down. Gives the new
+/// outer position and inner size, `[x, y, w, h]`. Without a work area nothing is clamped.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn preview_frame(vertical: bool, frame: [f64; 4], content: [f64; 2], area: Option<[f64; 4]>) -> [f64; 4] {
+    let ratio = if vertical { 9.0 / 32.0 } else { 32.0 / 9.0 };
+    let chrome = [frame[2] - content[0], frame[3] - content[1]];
+    let span = content[0].max(content[1]);
+    let mut w = if vertical { span * ratio } else { span };
+    if let Some([_, _, area_w, area_h]) = area {
+        w = w.min((area_h - chrome[1]) * ratio).min(area_w - chrome[0]);
+    }
+    let w = w.max(1.0);
+    let h = w / ratio;
+    let (outer_w, outer_h) = (w + chrome[0], h + chrome[1]);
+    let mut x = frame[0] + frame[2] / 2.0 - outer_w / 2.0;
+    let mut y = frame[1] + frame[3] / 2.0 - outer_h / 2.0;
+    if let Some([ax, ay, aw, ah]) = area {
+        x = x.min(ax + aw - outer_w).max(ax);
+        y = y.min(ay + ah - outer_h).max(ay);
+    }
+    [x, y, w, h]
+}
+#[cfg(test)]
+mod preview_frame_tests {
+    use super::preview_frame;
+
+    const AREA: Option<[f64; 4]> = Some([0.0, 0.0, 1920.0, 1040.0]);
+
+    #[test]
+    fn turning_vertical_keeps_the_long_side_and_the_centre() {
+        // 960x270 in the middle of the screen becomes 270x960 around the same centre.
+        let [x, y, w, h] = preview_frame(true, [480.0, 385.0, 960.0, 270.0], [960.0, 270.0], AREA);
+        assert_eq!([w, h], [270.0, 960.0]);
+        assert_eq!([x + w / 2.0, y + h / 2.0], [960.0, 520.0]);
+        // And back again.
+        let [_, _, w, h] = preview_frame(false, [x, y, w, h], [w, h], AREA);
+        assert_eq!([w, h], [960.0, 270.0]);
+    }
+
+    #[test]
+    fn a_tall_preview_fits_the_work_area_with_its_frame() {
+        // 1600 wide would be 5689 tall: it shrinks to the work area's height, less the frame.
+        let [x, y, w, h] = preview_frame(true, [100.0, 100.0, 1602.0, 482.0], [1600.0, 450.0], AREA);
+        assert!((h - (1040.0 - 32.0)).abs() < 1e-9, "{h}");
+        assert!((w / h - 9.0 / 32.0).abs() < 1e-9);
+        assert!(y >= 0.0 && y + h + 32.0 <= 1040.0 + 1e-9);
+        assert!(x >= 0.0);
+    }
+
+    #[test]
+    fn a_wide_preview_fits_the_work_area_and_stays_on_it() {
+        // Near the right edge and wider than the screen: it narrows and moves back on.
+        let [x, y, w, h] = preview_frame(false, [1800.0, 900.0, 3000.0, 400.0], [3000.0, 400.0], AREA);
+        assert_eq!(w, 1920.0);
+        assert!((h - 540.0).abs() < 1e-9);
+        assert_eq!(x, 0.0);
+        assert!(y + h <= 1040.0);
+        // A work area that doesn't start at 0,0, as on a second display.
+        let [x, y, ..] = preview_frame(false, [-50.0, -50.0, 640.0, 180.0], [640.0, 180.0], Some([1920.0, 0.0, 2560.0, 1400.0]));
+        assert_eq!([x, y], [1920.0, 0.0]);
+    }
+
+    #[test]
+    fn without_a_work_area_only_the_shape_changes() {
+        let [x, y, w, h] = preview_frame(true, [0.0, 0.0, 960.0, 270.0], [960.0, 270.0], None);
+        assert_eq!([w, h], [270.0, 960.0]);
+        assert_eq!([x, y], [345.0, -345.0]);
+    }
 }
 #[tauri::command]
 pub async fn open_preview(app: tauri::AppHandle) -> Result<(), String> {
@@ -197,20 +303,26 @@ pub(crate) fn current_version() -> semver::Version {
     }
     semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap()
 }
-/// The release asset that carries Dashledge for `os` and `arch` (`std::env::consts` names).
-/// The Mac's is the ZIP the updater installs; Windows and Linux download theirs from the
-/// release page. A system with no asset of its own is never offered an update.
-pub(crate) fn release_asset(os: &str, arch: &str, tag: &str) -> Option<String> {
+/// The release assets that carry Dashledge for `os` and `arch` (`std::env::consts` names),
+/// best first. The Mac's is the ZIP the updater installs; Windows and Linux download theirs
+/// from the release page. Windows on Arm runs x64 apps by emulation, so it falls back to the
+/// x64 installer; an x64 AppImage can't run on Arm Linux, so Linux has no fallback. A system
+/// with none of its assets in the release is never offered an update.
+pub(crate) fn release_asset(os: &str, arch: &str, tag: &str) -> Vec<String> {
     let arch = match arch {
         "aarch64" => "arm64",
         "x86_64" => "x64",
-        _ => return None,
+        _ => return Vec::new(),
     };
     match os {
-        "macos" if arch == "arm64" => Some(format!("Dashledge-{tag}-macOS-arm64.zip")),
-        "windows" => Some(format!("Dashledge-{tag}-windows-{arch}-setup.exe")),
-        "linux" => Some(format!("Dashledge-{tag}-linux-{arch}.AppImage")),
-        _ => None,
+        "macos" if arch == "arm64" => vec![format!("Dashledge-{tag}-macOS-arm64.zip")],
+        "windows" if arch == "arm64" => vec![
+            format!("Dashledge-{tag}-windows-arm64-setup.exe"),
+            format!("Dashledge-{tag}-windows-x64-setup.exe"),
+        ],
+        "windows" => vec![format!("Dashledge-{tag}-windows-{arch}-setup.exe")],
+        "linux" => vec![format!("Dashledge-{tag}-linux-{arch}.AppImage")],
+        _ => Vec::new(),
     }
 }
 
@@ -225,9 +337,10 @@ pub(crate) fn release_answer(release: &Value, current: &semver::Version, os: &st
         return Ok(serde_json::json!({"message":format!("You’re up to date. Dashledge {current} is the latest version."),"current":true}));
     }
     // The asset's size lets the updater show how much of the download is done.
-    let asset = release_asset(os, arch, tag).and_then(|name| {
-        release["assets"].as_array()?.iter().find(|a| a["name"] == name.as_str()).cloned()
-    });
+    let assets = release["assets"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let asset = release_asset(os, arch, tag)
+        .into_iter()
+        .find_map(|name| assets.iter().find(|a| a["name"] == name.as_str()).cloned());
     if asset.is_none() && os != "macos" {
         return Ok(serde_json::json!({"message":format!("Dashledge {latest} isn’t available for this system yet.")}));
     }
@@ -279,13 +392,35 @@ mod tests {
 
     #[test]
     fn each_system_looks_for_its_own_asset() {
-        assert_eq!(release_asset("macos", "aarch64", "v1.2.0").as_deref(), Some("Dashledge-v1.2.0-macOS-arm64.zip"));
-        assert_eq!(release_asset("windows", "x86_64", "v1.2.0").as_deref(), Some("Dashledge-v1.2.0-windows-x64-setup.exe"));
-        assert_eq!(release_asset("windows", "aarch64", "v1.2.0").as_deref(), Some("Dashledge-v1.2.0-windows-arm64-setup.exe"));
-        assert_eq!(release_asset("linux", "x86_64", "v1.2.0").as_deref(), Some("Dashledge-v1.2.0-linux-x64.AppImage"));
-        assert_eq!(release_asset("macos", "x86_64", "v1.2.0"), None, "no Intel Mac build");
-        assert_eq!(release_asset("freebsd", "x86_64", "v1.2.0"), None);
-        assert_eq!(release_asset("linux", "riscv64", "v1.2.0"), None);
+        assert_eq!(release_asset("macos", "aarch64", "v1.2.0"), ["Dashledge-v1.2.0-macOS-arm64.zip"]);
+        assert_eq!(release_asset("windows", "x86_64", "v1.2.0"), ["Dashledge-v1.2.0-windows-x64-setup.exe"]);
+        assert_eq!(
+            release_asset("windows", "aarch64", "v1.2.0"),
+            ["Dashledge-v1.2.0-windows-arm64-setup.exe", "Dashledge-v1.2.0-windows-x64-setup.exe"],
+            "Windows on Arm runs the x64 installer when there is no Arm one"
+        );
+        assert_eq!(release_asset("linux", "x86_64", "v1.2.0"), ["Dashledge-v1.2.0-linux-x64.AppImage"]);
+        assert_eq!(release_asset("linux", "aarch64", "v1.2.0"), ["Dashledge-v1.2.0-linux-arm64.AppImage"], "an x64 AppImage can't run on Arm");
+        assert!(release_asset("macos", "x86_64", "v1.2.0").is_empty(), "no Intel Mac build");
+        assert!(release_asset("freebsd", "x86_64", "v1.2.0").is_empty());
+        assert!(release_asset("linux", "riscv64", "v1.2.0").is_empty());
+    }
+
+    #[test]
+    fn windows_on_arm_falls_back_to_the_x64_installer() {
+        let current = semver::Version::new(1, 1, 0);
+        let x64_only = release("v1.2.0", &[("Dashledge-v1.2.0-macOS-arm64.zip", 42), ("Dashledge-v1.2.0-windows-x64-setup.exe", 7), ("Dashledge-v1.2.0-linux-x64.AppImage", 9)]);
+        let arm = release_answer(&x64_only, &current, "windows", "aarch64").unwrap();
+        assert_eq!((arm["available"].as_bool(), arm["size"].as_u64()), (Some(true), Some(7)));
+        let both = release("v1.2.0", &[("Dashledge-v1.2.0-windows-x64-setup.exe", 7), ("Dashledge-v1.2.0-windows-arm64-setup.exe", 5)]);
+        let arm = release_answer(&both, &current, "windows", "aarch64").unwrap();
+        assert_eq!((arm["available"].as_bool(), arm["size"].as_u64()), (Some(true), Some(5)), "its own build first");
+        let linux = release_answer(&x64_only, &current, "linux", "aarch64").unwrap();
+        assert_eq!(linux["available"], Value::Null);
+        assert_eq!(linux["message"], "Dashledge 1.2.0 isn’t available for this system yet.");
+        let mac_only = release("v1.2.0", &[("Dashledge-v1.2.0-macOS-arm64.zip", 42)]);
+        let arm = release_answer(&mac_only, &current, "windows", "aarch64").unwrap();
+        assert_eq!(arm["available"], Value::Null);
     }
 
     #[test]

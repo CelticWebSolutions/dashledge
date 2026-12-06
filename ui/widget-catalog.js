@@ -18,7 +18,11 @@ export const categories = {
 export const macOnly=new Set(['applemusic','spotify','photos','googledesk','shortcuts','gpu','power']);
 // Installed packages without a category in their manifest, and legacy JSON packages.
 export const UNCATEGORIZED='Installed packages';
-const categoryOf=plugin=>typeof plugin.category==='string'&&plugin.category.trim()?plugin.category.trim():UNCATEGORIZED;
+// Off the Mac, a package that files itself under "Mac system" joins the built-in System group.
+const categoryOf=plugin=>{
+  const name=typeof plugin.category==='string'&&plugin.category.trim()?plugin.category.trim():UNCATEGORIZED;
+  return !onMac&&name==='Mac system'?'System':name;
+};
 // The catalog's groups: bundled categories in their order, then categories only
 // installed packages use, then packages that name none. An installed package sits in
 // the category its manifest declares, beside the bundled widgets that share it.

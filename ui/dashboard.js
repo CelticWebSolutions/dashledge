@@ -24,6 +24,10 @@ import {openSettingsAt} from './settings-route.js';
 import {applyWallpaper,wallpaperIds} from './page-wallpaper.js';
 import {desktopParams,desktopTarget,MISSING} from './desktop-host.js';
 import {TOUCH_TEST_KEY,TOUCH_RESULT_KEY,readRequest,placeTarget,judge} from './touch-test.js';
+import {onMac,thisComputer} from './platform.js';
+// Where the page selector's Edit button opens Settings. index.html says Mac; other systems
+// say this computer.
+const editWhere=onMac?'Mac':'this computer';
 const $=s=>document.querySelector(s);
 await loadPackages();
 let config=ensure();
@@ -166,7 +170,7 @@ function renderTile(t){
   else if(kind==='clock')nodes=[value(clockText()),sub(new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}))];
   else if(kind==='notes'){const a=el('textarea');a.value=localStorage.getItem('ew.notes')||'';a.placeholder='Write a note';a.oninput=()=>localStorage.setItem('ew.notes',a.value);nodes=[a]}
   else if(kind==='focus')nodes=focus(t);
-  else if(custom?.feed==='mac')nodes=customView(t,custom,metrics,'This Mac');
+  else if(custom?.feed==='mac')nodes=customView(t,custom,metrics,thisComputer);
   else if(kind==='world')nodes=[list([['Local',undefined],['Los Angeles','America/Los_Angeles'],['New York','America/New_York'],['London','Europe/London'],['Tokyo','Asia/Tokyo']].map(([label,timeZone])=>[label,clockText(timeZone)]))];
   else if(kind==='empty'){
     if(box.querySelector('.add-widget'))return;
@@ -209,6 +213,7 @@ function pxScale(){
   document.documentElement.style.setProperty('--px-scale',native?String(Math.min(innerWidth/1920,innerHeight/540)):'1');
 }
 addEventListener('resize',pxScale);
+let fitted=false;
 function mount(){
   config=state();
   const target=desktop&&desktopTarget(desktop,config,prefs.vertical);
@@ -221,8 +226,9 @@ function mount(){
   document.body.classList.toggle('full-widget',['spotify','applemusic','googledesk','shortcuts','photos','markets'].includes(soloKind)||!!slackWidgets[soloKind]||soloKind==='rundmd'||originalKinds.includes(soloKind)||config.plugins.some(p=>p.id===soloKind&&p.apiVersion===2));
   const frame=window.frameElement;
   if(frame&&target){
+    // The desktop window locks its shape only once told, so the first draw always says so.
     const canvas=target.single?target.canvas.join('x'):'';
-    if((frame.dataset.canvas||'')!==canvas){if(canvas)frame.dataset.canvas=canvas;else delete frame.dataset.canvas;frame.dispatchEvent(new Event('dashboardfit'))}
+    if((frame.dataset.canvas||'')!==canvas||!fitted){fitted=true;if(canvas)frame.dataset.canvas=canvas;else delete frame.dataset.canvas;frame.dispatchEvent(new Event('dashboardfit'))}
   }
   if(frame){
     const music=['spotify','applemusic'].includes(soloKind),native=['applemusic','googledesk','shortcuts','photos','markets','clock','world','rundmd'].includes(soloKind)||instrumentKinds.includes(soloKind)||!!slackWidgets[soloKind]||nativeViewport(soloKind)||config.plugins.some(p=>p.id===soloKind&&p.viewport==='native');
@@ -292,7 +298,7 @@ function renderPages(){
   $('#page-count').textContent=config.pages.length===1?'1 page':config.pages.length+' pages';
   const here=fixes(page);
   $('#picker-note').textContent=here?page.name+' has '+here+(here===1?' tile that needs':' tiles that need')+' a fix. Tap the tile to fix it.':'';
-  $('#picker-settings').setAttribute('aria-label','Edit '+page.name+' on Mac');
+  $('#picker-settings').setAttribute('aria-label','Edit '+page.name+' on '+editWhere);
   stopFitting=renderPageCards($('#page-list'),{config,currentId:page.id,vertical:prefs.vertical,choose:switchPage,fixes});
 }
 function openPages(){
@@ -307,7 +313,8 @@ $('#picker').addEventListener('close',()=>{stopFitting?.();stopFitting=null});
 cardKeys($('#page-list'));
 $('#add-page').onclick=()=>{const latest=state();const added=appendPage(latest);save(latest);switchPage(added)};
 $('#widget-pages').onclick=openPages;
-// Opens Pages & layouts on the Mac at the page the Edge is showing.
+// Opens Pages & layouts on the computer at the page the Edge is showing.
+$('#picker-settings').textContent='Edit on '+editWhere;
 $('#picker-settings').onclick=()=>{$('#picker').close();openSettingsAt({tab:'Layouts',page:page.id}).catch(()=>{})};
 $('#dismiss').onclick=()=>$('#picker').close();
 window.addEventListener('edgepageswipe',({detail:step})=>{

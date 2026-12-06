@@ -127,7 +127,7 @@ pub fn read_root(root: &Path, origin: Origin) -> Vec<PackageInfo> {
 }
 
 pub fn installed_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("packages"))
+    Ok(app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("packages"))
 }
 
 pub fn bundled_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -152,7 +152,7 @@ static REVISIONS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
 /// Remember where packages live. Called once at startup.
 pub fn init(app: &tauri::AppHandle) -> Result<(), String> {
     let _ = ROOTS.set((bundled_root(app)?, installed_root(app)?));
-    let file = app.path().app_data_dir().map_err(|e| e.to_string())?.join("packages-unpacked.json");
+    let file = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("packages-unpacked.json");
     let saved: Vec<PathBuf> = fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     *UNPACKED.lock().unwrap() = saved;
     let _ = UNPACKED_FILE.set(file);
@@ -421,7 +421,7 @@ pub fn install_widget_package(
     settings_only(&window)?;
     let info = install_bytes(&installed_root(&app)?, raw_body(&request)?)?;
     // A package installed from a file is no longer the Marketplace's version.
-    crate::marketplace::forget(&app.path().app_data_dir().map_err(|e| e.to_string())?, &info.manifest.id)?;
+    crate::marketplace::forget(&app.path().app_local_data_dir().map_err(|e| e.to_string())?, &info.manifest.id)?;
     Ok(info)
 }
 
@@ -606,7 +606,7 @@ pub fn remove_widget_package(window: tauri::WebviewWindow, app: tauri::AppHandle
     let _ = crate::vault::music_forget_all(&id);
     crate::package_playback::forget(&app, &id);
     crate::package_audio::forget(&app, &id);
-    crate::marketplace::forget(&app.path().app_data_dir().map_err(|e| e.to_string())?, &id)?;
+    crate::marketplace::forget(&app.path().app_local_data_dir().map_err(|e| e.to_string())?, &id)?;
     result
 }
 

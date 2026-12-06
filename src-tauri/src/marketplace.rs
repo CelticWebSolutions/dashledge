@@ -149,9 +149,15 @@ fn client(timeout: u64) -> Result<Client, String> {
         .map_err(|e| e.to_string())
 }
 
+/// What a failed download says, naming the computer as each system's Settings does.
+#[cfg(target_os = "macos")]
+const UNREACHABLE: &str = "Could not reach the Plugin Directory. Check this Mac’s connection and try again.";
+#[cfg(not(target_os = "macos"))]
+const UNREACHABLE: &str = "Could not reach the Plugin Directory. Check this computer’s connection and try again.";
+
 /// GET a registry file, refusing redirects and anything larger than `max`.
 async fn get(url: Url, max: usize, timeout: u64) -> Result<Vec<u8>, String> {
-    let unreachable = |_| "Could not reach the Plugin Directory. Check this Mac’s connection and try again.".to_string();
+    let unreachable = |_| UNREACHABLE.to_string();
     let mut res = client(timeout)?.get(url).send().await.map_err(unreachable)?;
     if !res.status().is_success() {
         return Err(format!("The Plugin Directory answered {}.", res.status()));
@@ -436,7 +442,7 @@ pub fn start_checks(app: tauri::AppHandle) {
 }
 
 fn data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    app.path().app_data_dir().map_err(|e| e.to_string())
+    app.path().app_local_data_dir().map_err(|e| e.to_string())
 }
 
 /// What a listed package looks like on this Mac, pulled or not.
@@ -684,6 +690,14 @@ pub mod tests {
 
     fn block<T>(f: impl std::future::Future<Output = T>) -> T {
         tauri::async_runtime::block_on(f)
+    }
+
+    #[test]
+    fn an_unreachable_directory_names_this_computer_as_settings_does() {
+        let err = block(get(Url::parse("http://127.0.0.1:9/catalog.json").unwrap(), 1024, 2)).unwrap_err();
+        assert_eq!(err, UNREACHABLE);
+        let computer = if cfg!(target_os = "macos") { "this Mac’s connection" } else { "this computer’s connection" };
+        assert!(err.contains(computer), "{err}");
     }
 
     #[test]
