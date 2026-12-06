@@ -369,8 +369,9 @@ fn audio_mime(kind: &str) -> &str {
 
 /// Control what plays: play, pause, seek (seconds into the book), skip (seconds, ±),
 /// rate, sleep (minutes, or none) and stop. Only the package that started it may.
+// Async because it can build the player's window; see `package_audio_open`.
 #[tauri::command]
-pub fn package_audio_control(app: tauri::AppHandle, id: String, viewer: String, op: String, value: Option<Value>) -> Result<Value, String> {
+pub async fn package_audio_control(app: tauri::AppHandle, id: String, viewer: String, op: String, value: Option<Value>) -> Result<Value, String> {
     let (kind, _) = feed_kind(&id, &viewer)?;
     let session = {
         let slot = SESSION.lock().unwrap();

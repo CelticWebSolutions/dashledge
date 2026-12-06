@@ -314,8 +314,13 @@ fn display_info(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
     }))
 }
 
+// Async because it can build a window: a sync command runs on the main thread inside
+// WebView2's message handler, where building one deadlocks on Windows.
 #[tauri::command]
-fn set_edge_output(
+async fn set_edge_output(window: WebviewWindow, app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    edge_output(window, app, enabled)
+}
+fn edge_output(
     window: WebviewWindow,
     app: tauri::AppHandle,
     enabled: bool,
@@ -365,10 +370,11 @@ pub fn sync_touch(app:&tauri::AppHandle){
 }
 #[tauri::command]
 fn retry_touch(app:tauri::AppHandle){sync_touch(&app);touch::retry();}
+// Async for the same reason as `set_edge_output`.
 #[tauri::command]
-fn move_to_display(app:tauri::AppHandle,window:WebviewWindow)->Result<(),String>{
+async fn move_to_display(app:tauri::AppHandle,window:WebviewWindow)->Result<(),String>{
     if touch::edge_rect().is_none(){return Err("The selected display is disconnected.".into());}
-    set_edge_output(window,app,true)
+    edge_output(window,app,true)
 }
 #[tauri::command]
 fn open_project_link(url: String) -> Result<(), String> {
@@ -396,7 +402,7 @@ fn ensure_main(app:&tauri::AppHandle)->Result<(),String>{
 /// "Show on Edge" in the menu bar: put the window back on the Edge.
 pub(crate) fn show_on_edge(app: &tauri::AppHandle) {
     if !output_file(app).is_ok_and(|file| file.exists()) {
-        let _ = open_settings(app.clone());
+        let _ = show_settings(app.clone());
         return;
     }
     if let Some(win) = app.get_webview_window("main") {
@@ -418,8 +424,13 @@ fn touch_status() -> touch::TouchStatus {
     touch::status()
 }
 
+// Async because it can build a window: a sync command runs on the main thread inside
+// WebView2's message handler, where building one deadlocks on Windows.
 #[tauri::command]
-fn open_settings(app: tauri::AppHandle) -> Result<(), String> {
+async fn open_settings(app: tauri::AppHandle) -> Result<(), String> {
+    show_settings(app)
+}
+pub(crate) fn show_settings(app: tauri::AppHandle) -> Result<(), String> {
     let win = match app.get_webview_window("settings") {
         Some(win) => win,
         None => WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
@@ -577,7 +588,7 @@ pub fn run() {
                 ensure_main(app.handle())?;
                 show_on_edge(app.handle());
             }
-            if !enabled || edge.is_none(){open_settings(app.handle().clone())?;}
+            if !enabled || edge.is_none(){show_settings(app.handle().clone())?;}
             tray::set_status(if !enabled {"Edge off"} else if edge.is_some() {"On the Edge"}else{"Waiting for the Edge"});
 
             // Follow the Edge when it's plugged in, unplugged or rearranged, and
