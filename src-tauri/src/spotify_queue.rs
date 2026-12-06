@@ -57,10 +57,7 @@ fn authorize(id: &str, library: bool, history: bool) -> Result<(String, String),
             &URL_SAFE_NO_PAD.encode(digest::digest(&digest::SHA256, verifier.as_bytes())),
         ),
     ]);
-    std::process::Command::new("open")
-        .arg(url.as_str())
-        .status()
-        .map_err(|e| e.to_string())?;
+    crate::open_link::open(url.as_str())?;
     crate::oauth_callback::receive(listener, REDIRECT, &state).map(|code|(code,verifier))
 }
 
@@ -245,15 +242,7 @@ pub fn spotify_catalog_link(uri: String) -> Result<(), String> {
         return Err("Unknown Spotify item.".into());
     }
     let id = resource_id(&uri, &format!("spotify:{kind}:"))?;
-    let status = std::process::Command::new("/usr/bin/open")
-        .arg(format!("https://open.spotify.com/{kind}/{id}"))
-        .status()
-        .map_err(|e| e.to_string())?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("Could not open the Spotify link.".into())
-    }
+    crate::open_link::open(&format!("https://open.spotify.com/{kind}/{id}"))
 }
 
 // All widget windows share the Web API cooldown, including on-demand metadata calls.

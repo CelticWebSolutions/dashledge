@@ -68,6 +68,10 @@ secret-service = { version = "6", features = ["crypto-rust"] }
 # Bonjour where macOS's DNS-SD isn't: multicast DNS spoken directly, with no system daemon.
 mdns-sd = { version = "0.22", default-features = false }
 
+[target.'cfg(windows)'.dependencies]
+# ShellExecuteW, which opens a link in its app without a shell.
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 # getifaddrs: this Mac's own addresses for a connection form's `{thisMac}`.
 libc = "0.2"

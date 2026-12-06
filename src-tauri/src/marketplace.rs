@@ -547,7 +547,7 @@ pub fn open_registry_page(window: tauri::WebviewWindow, url: String) -> Result<(
     if !ok || !url.starts_with(REGISTRY_REPO) {
         return Err("Only the Plugin Directory registry opens from here.".into());
     }
-    std::process::Command::new("/usr/bin/open").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+    crate::open_link::open(&url)
 }
 
 /// IDs installed from the Marketplace, so Widgets can label the rest Unverified.
