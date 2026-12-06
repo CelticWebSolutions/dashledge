@@ -258,9 +258,11 @@
       if(step){suppressClick=true;turn(step)}
       else if(lifted(g,x,y)){suppressClick=true;openSelector()}
       else if(e.pointerType==='touch'&&!g.axis&&e.target?.closest?.('input,textarea,[contenteditable=true]')){
-        // A tapped text field brings the window forward, so a keyboard types into it.
+        // A tapped text field brings the window forward, so a keyboard types into it. The tap
+        // didn't focus it, because the window doesn't activate on touch, so focus it here.
         const bridge=window.__TAURI__||window.parent?.__TAURI__;
         bridge?.core?.invoke('focus_window').catch(()=>{});
+        e.target.closest('input,textarea,[contenteditable=true]').focus({preventScroll:true});
       }
     },true);
     doc.addEventListener('pointercancel',e=>{if(e.isTrusted)browserGesture=null},true);

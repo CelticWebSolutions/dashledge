@@ -434,11 +434,17 @@ pub(crate) fn show_on_edge(app: &tauri::AppHandle) {
 #[tauri::command]
 fn focus_window(window: WebviewWindow) {
     // The Edge window on Windows never activates by itself: let it take the keyboard now.
+    // Then WebView2 gets the keyboard too, which bringing the window forward doesn't give it.
+    // Both run on the main thread, after the queued change to focusable.
     #[cfg(windows)]
     if window.label() == "main" {
         let _ = window.set_focusable(true);
         if let Ok(hwnd) = window.hwnd() {
-            touch::win::bring_forward(hwnd.0 as isize);
+            let (hwnd, webview) = (hwnd.0 as isize, AsRef::<tauri::Webview>::as_ref(&window).clone());
+            let _ = window.run_on_main_thread(move || {
+                touch::win::bring_forward(hwnd);
+                let _ = webview.set_focus();
+            });
             return;
         }
     }

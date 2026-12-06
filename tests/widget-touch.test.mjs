@@ -144,7 +144,7 @@ test('system touch: no browser pan, the finger scrolls, a tapped field asks for 
   const listeners={},appended=[],invoked=[];
   const list={tagName:'DIV',scrollTop:0,scrollHeight:900,clientHeight:300,scrollWidth:100,clientWidth:100,parentElement:null,
     closest:()=>null,scrollBy(o){assert.equal(o.behavior,'instant');this.scrollTop+=o.top??0}};
-  const field={tagName:'INPUT',parentElement:list,closest:q=>q.includes('input')?field:null};
+  const field={tagName:'INPUT',parentElement:list,closest:q=>q.includes('input')?field:null,focused:0,focus(){this.focused++}};
   const packageFrame={tagName:'IFRAME',dataset:{packageFrame:'weather'}};
   let under=list;
   const doc={addEventListener:(type,cb)=>{listeners[type]=cb},createElement:()=>({dataset:{},textContent:''}),
@@ -162,7 +162,7 @@ test('system touch: no browser pan, the finger scrolls, a tapped field asks for 
   assert.equal(list.scrollTop,100,'the list follows the finger');
   // A mouse drag leaves scrolling to the wheel, as before.
   drag(list,[[500,400],[500,300]],'mouse');assert.equal(list.scrollTop,100);
-  drag(field,[[300,200]]);assert.deepEqual(invoked,['focus_window']);
+  drag(field,[[300,200]]);assert.deepEqual(invoked,['focus_window']);assert.equal(field.focused,1);
   drag(field,[[300,200]],'mouse');assert.deepEqual(invoked,['focus_window'],'a mouse click needs no help: it brings the window forward itself');
   // A tap Windows reports over a package frame marks that frame, and only a frame.
   win.__edgeTouched(400,300);assert.equal(packageFrame.__lastTouch,undefined);
@@ -177,7 +177,7 @@ test('in a package view, system touch scrolls with the finger and a tapped field
   const host={postMessage:message=>sent.push(message)};
   const list={tagName:'DIV',scrollTop:0,scrollHeight:4000,clientHeight:600,scrollWidth:800,clientWidth:800,parentElement:null,
     closest:()=>null,scrollBy(o){assert.equal(o.behavior,'instant');this.scrollTop+=o.top??0}};
-  const field={tagName:'INPUT',parentElement:list,closest:q=>q.includes('input')?field:null};
+  const field={tagName:'INPUT',parentElement:list,closest:q=>q.includes('input')?field:null,focused:0,focus(){this.focused++}};
   const window={parent:host,innerWidth:1200,innerHeight:600,addEventListener(){},dispatchEvent(){}};
   const document={documentElement:{dataset:{},style:{setProperty(){}}},head:{append:node=>appended.push(node)},
     createElement:()=>({textContent:''}),addEventListener:(name,cb,capture)=>{if(capture)listeners.set(name,cb)},querySelector:()=>null,elementFromPoint:()=>list};
@@ -191,4 +191,5 @@ test('in a package view, system touch scrolls with the finger and a tapped field
   assert.equal(list.scrollTop,120,'the list follows the finger');
   listeners.get('pointerdown')(at(field,300,100));listeners.get('pointerup')(at(field,300,100));
   assert.ok(sent.some(message=>message.type==='focus-window'));
+  assert.equal(field.focused,1,'the tap itself left the field unfocused');
 });

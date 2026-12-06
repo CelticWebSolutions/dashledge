@@ -443,8 +443,10 @@
       // An upward drag may start on the display's home strip; the host knows where this frame sits.
       send({type: 'lift', from: [g.x, g.y], to: [e.clientX, e.clientY]});
     } else if (e.pointerType === 'touch' && !g.axis && e.target?.closest?.('input,textarea,[contenteditable=true]')) {
-      // A tapped text field asks for the window, so a keyboard types into it.
+      // A tapped text field asks for the window, so a keyboard types into it. The tap didn't
+      // focus it, because the window doesn't activate on touch, so focus it here.
       send({type: 'focus-window'});
+      e.target.closest('input,textarea,[contenteditable=true]').focus({preventScroll: true});
     }
   }, true);
   document.addEventListener('pointercancel', e => { if (e.isTrusted) browser = null; }, true);
