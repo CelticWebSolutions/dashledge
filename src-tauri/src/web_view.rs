@@ -1,0 +1,707 @@
+//! Web pages on the Edge: the `webview` capability.
+//!
+//! Most pages people want on the Edge (Grafana, Home Assistant, a router's or NAS's admin
+//! page) refuse to load in a frame, and a sign-in can't live in a package view's opaque
+//! origin. So a package that declares `webview` gets a native web view Dashledge lays over
+//! its frame on the Edge window, showing the address the user typed in the setting the
+//! manifest's `webview.address` names (`page_address` checks it).
+//!
+//! The view is built with wry directly, not as a Tauri webview: a Tauri webview carries
+//! Tauri's IPC and the app's own URL schemes, and a page there could ask for channel data
+//! meant for the dashboard. This one has no IPC, no custom schemes, no downloads and its own
+//! website data store, kept apart from the app's: macOS 14 and later give it a store of its
+//! own (`STORE`), Windows a WebView2 profile folder under the app data. Navigation is limited
+//! to web pages (`page_navigation_allowed`), and a page that opens a window loads it here.
+//!
+//! The dashboard owns placement: `web_views_sync` gets the rectangles of every web page tile
+//! on screen and shows those views, hiding the rest. It sends an empty list whenever anything
+//! should be on top, such as a sheet or the page selector, since a native view covers the
+//! dashboard's own content. On the Mac and Linux the Edge's touches go to the dashboard, which
+//! routes those over a web page here (`web_view_input`); `web_view.js` replays them in the
+//! page. On Windows the touchscreen stays the system's, so a tap reaches the page natively.
+//!
+//! Text goes in through the shared touch keyboard: after a tap the page reports the focused
+//! field (`Field`), and `web_view_type` types the text back only while the page still has
+//! the origin the keyboard showed.
+//!
+//! Linux isn't supported yet: Tauri's window there holds its webview in a GTK box, and wry
+//! can lay a child over it only on X11.
+use serde::{Deserialize, Serialize};
+
+/// The most web views kept at once. Hidden ones beyond it close, oldest first.
+pub const MAX_VIEWS: usize = 6;
+/// A view hidden this long closes; showing it again loads the page afresh.
+pub const IDLE_CLOSE_SECS: u64 = 15 * 60;
+/// The website data store every web page view shares on macOS 14 and later, apart from the
+/// app's own. Fixed, so sign-ins survive restarts.
+pub const STORE: [u8; 16] = [0x6b, 0x1f, 0x3c, 0x52, 0x9e, 0x0d, 0x4a, 0x7e, 0xb1, 0x5c, 0x2d, 0x86, 0x0f, 0x44, 0xd3, 0x19];
+
+const KIT: &str = include_str!("web_view.js");
+
+/// One web page tile on screen, from the dashboard. The rectangle is in the Edge window's
+/// logical pixels. `id` names the placement's feed and viewer, so Rust checks the package
+/// declared `webview`.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ViewSpec {
+    pub feed: String,
+    pub viewer: String,
+    pub address: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    #[serde(default = "one")]
+    pub zoom: f64,
+}
+fn one() -> f64 {
+    1.0
+}
+
+/// A spec that passed `check`: the page normalized, the rectangle and zoom in range.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placed {
+    pub id: String,
+    pub feed: String,
+    pub viewer: String,
+    pub address: String,
+    pub rect: (f64, f64, f64, f64),
+    pub zoom: f64,
+}
+
+fn token(value: &str, what: &str) -> Result<(), String> {
+    if value.is_empty() || value.len() > 80 || !value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return Err(format!("Invalid {what}"));
+    }
+    Ok(())
+}
+
+/// Check one tile's spec. Rectangles stay inside a large display and zoom between 25% and 300%.
+pub fn check(spec: &ViewSpec) -> Result<Placed, String> {
+    token(&spec.feed, "widget")?;
+    token(&spec.viewer, "viewer")?;
+    let address = dashledge_package_core::manifest::page_address(&spec.address).map_err(String::from)?;
+    let finite = [spec.x, spec.y, spec.w, spec.h].iter().all(|v| v.is_finite());
+    if !finite || spec.w < 8.0 || spec.h < 8.0 || spec.w > 16384.0 || spec.h > 16384.0 || spec.x.abs() > 16384.0 || spec.y.abs() > 16384.0 {
+        return Err("Invalid web page rectangle".into());
+    }
+    let zoom = if spec.zoom.is_finite() { spec.zoom.clamp(0.25, 3.0) } else { 1.0 };
+    Ok(Placed {
+        id: format!("{}:{}", spec.feed, spec.viewer),
+        feed: spec.feed.clone(),
+        viewer: spec.viewer.clone(),
+        address,
+        rect: (spec.x.round(), spec.y.round(), spec.w.round(), spec.h.round()),
+        zoom,
+    })
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum DragPhase {
+    Start,
+    Move,
+    End,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+pub enum Key {
+    Escape,
+    Enter,
+    Tab,
+}
+
+/// What a touch or a control does in the page. Points are in the view's own logical
+/// pixels, from its top-left corner.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Input {
+    Tap { x: f64, y: f64 },
+    Scroll { x: f64, y: f64, dx: f64, dy: f64 },
+    Drag { phase: DragPhase, x: f64, y: f64 },
+    Key { key: Key },
+    Back,
+    Forward,
+    Reload,
+    Home,
+    /// Report the focused text field, as after a tap Windows delivered natively.
+    Field,
+}
+
+fn point_ok(values: &[f64]) -> bool {
+    values.iter().all(|v| v.is_finite() && v.abs() <= 16384.0)
+}
+
+/// The script that replays `input` in the page, or `None` when Rust does it itself
+/// (reload, home) or the input is out of range.
+pub fn input_script(input: &Input, zoom: f64) -> Option<String> {
+    let op = match input {
+        Input::Tap { x, y } if point_ok(&[*x, *y]) => serde_json::json!({"kind": "tap", "x": x, "y": y}),
+        Input::Scroll { x, y, dx, dy } if point_ok(&[*x, *y, *dx, *dy]) => {
+            serde_json::json!({"kind": "scroll", "x": x, "y": y, "dx": dx, "dy": dy})
+        }
+        Input::Drag { phase, x, y } if point_ok(&[*x, *y]) => serde_json::json!({"kind": "drag", "phase": phase, "x": x, "y": y}),
+        Input::Key { key } => serde_json::json!({"kind": "key", "key": key}),
+        Input::Back => serde_json::json!({"kind": "back"}),
+        Input::Forward => serde_json::json!({"kind": "forward"}),
+        Input::Field => serde_json::json!({"kind": "field"}),
+        _ => return None,
+    };
+    let mut op = op;
+    op["zoom"] = serde_json::json!(zoom);
+    Some(kit_call(&op))
+}
+
+/// The script that types `text` into the focused field, then submits it when asked.
+pub fn type_script(text: &str, submit: bool) -> String {
+    kit_call(&serde_json::json!({"kind": "type", "text": text, "submit": submit}))
+}
+
+fn kit_call(op: &serde_json::Value) -> String {
+    // The op is JSON, so nothing in it can break out of the call. The file's opening
+    // comment stays out of the page.
+    let kit = KIT.find("(function").map_or(KIT, |at| &KIT[at..]);
+    format!("({})({})", kit.trim(), op)
+}
+
+/// The longest text the keyboard types into a page.
+pub const TYPE_MAX: usize = 1024;
+
+/// A focused text field in a page, for the touch keyboard. `origin` comes from the web
+/// view's own URL, never from the page.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Field {
+    pub kind: String,
+    pub label: String,
+    pub value: String,
+    pub origin: String,
+}
+
+const FIELD_KINDS: &[&str] = &["text", "search", "email", "url", "tel", "password", "number", "textarea", "editable"];
+
+fn clean(text: &str, limit: usize) -> String {
+    let mut out: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>();
+    out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    out.chars().take(limit).collect()
+}
+
+/// Read the page's answer about its focused field. The page wrote it, so every part is
+/// checked: a known kind, a short label without control characters, a bounded value, and
+/// never a password's value.
+pub fn parse_field(answer: &str, origin: &str) -> Option<Field> {
+    #[derive(Deserialize)]
+    struct Raw {
+        kind: String,
+        #[serde(default)]
+        label: String,
+        #[serde(default)]
+        value: String,
+    }
+    if answer.len() > 64 * 1024 || origin.is_empty() {
+        return None;
+    }
+    let raw: Raw = serde_json::from_str(answer).ok()?;
+    if !FIELD_KINDS.contains(&raw.kind.as_str()) {
+        return None;
+    }
+    let value = if raw.kind == "password" {
+        String::new()
+    } else {
+        raw.value.chars().filter(|c| !c.is_control() || *c == '\n').take(TYPE_MAX).collect()
+    };
+    Some(Field { kind: raw.kind, label: clean(&raw.label, 80), value, origin: origin.to_string() })
+}
+
+/// The origin of a page's URL, as the keyboard names it, or `None` for anything but a web page.
+pub fn origin_of(url: &str) -> Option<String> {
+    let parsed = tauri::Url::parse(url).ok()?;
+    matches!(parsed.scheme(), "http" | "https").then(|| parsed.origin().ascii_serialization())
+}
+
+/// Text the keyboard may type: bounded, and only a textarea keeps line breaks.
+pub fn typed_text(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control() || *c == '\n').take(TYPE_MAX).collect()
+}
+
+/// Which hidden views to close: those hidden longer than `IDLE_CLOSE_SECS`, then the
+/// longest-hidden beyond `MAX_VIEWS`. `views` are (id, shown, seconds since last shown).
+pub fn to_close(views: &[(String, bool, u64)]) -> Vec<String> {
+    let mut close: Vec<String> = views.iter().filter(|(_, shown, idle)| !shown && *idle >= IDLE_CLOSE_SECS).map(|v| v.0.clone()).collect();
+    let mut hidden: Vec<&(String, bool, u64)> = views.iter().filter(|(id, shown, _)| !shown && !close.contains(id)).collect();
+    hidden.sort_by(|a, b| b.2.cmp(&a.2));
+    let mut left = views.len() - close.len();
+    for view in hidden {
+        if left <= MAX_VIEWS {
+            break;
+        }
+        close.push(view.0.clone());
+        left -= 1;
+    }
+    close
+}
+
+#[cfg(any(target_os = "macos", windows))]
+mod native {
+    use super::*;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant};
+    use tauri::{AppHandle, Manager};
+    use wry::dpi::{LogicalPosition, LogicalSize};
+    use wry::{Rect, WebView, WebViewBuilder};
+
+    pub struct Live {
+        pub view: WebView,
+        pub feed: String,
+        pub viewer: String,
+        pub address: String,
+        pub zoom: f64,
+        pub rect: (f64, f64, f64, f64),
+        pub shown: bool,
+        pub seen: Instant,
+        /// The Edge window it was built in: one built in an earlier window closes.
+        pub parent: isize,
+    }
+
+    thread_local! {
+        static LIVE: RefCell<HashMap<String, Live>> = RefCell::new(HashMap::new());
+        #[cfg(windows)]
+        static CONTEXT: RefCell<Option<wry::WebContext>> = const { RefCell::new(None) };
+    }
+
+    fn bounds(rect: (f64, f64, f64, f64)) -> Rect {
+        Rect { position: LogicalPosition::new(rect.0, rect.1).into(), size: LogicalSize::new(rect.2, rect.3).into() }
+    }
+
+    fn edge_window(app: &AppHandle) -> Option<tauri::Window> {
+        app.get_webview_window("main").map(|w| w.as_ref().window())
+    }
+
+    fn handle_of(window: &tauri::Window) -> isize {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        match window.window_handle().map(|h| h.as_raw()) {
+            #[cfg(target_os = "macos")]
+            Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as isize,
+            #[cfg(windows)]
+            Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+            _ => 0,
+        }
+    }
+
+    /// Run `f` on the main thread, where every web view lives, and wait for its answer.
+    pub async fn on_main<T: Send + 'static>(app: &AppHandle, f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            let _ = tx.send(f());
+        })
+        .map_err(|e| e.to_string())?;
+        rx.await.map_err(|_| "The web page didn’t answer".to_string())
+    }
+
+    #[cfg(target_os = "macos")]
+    mod front {
+        use objc2::msg_send;
+        use objc2::rc::Retained;
+        use objc2::runtime::{AnyClass, AnyObject};
+        /// The app in front before a web view is built: building one brings Dashledge
+        /// forward, which would take the keyboard from whatever the user is typing in.
+        pub fn current() -> Option<Retained<AnyObject>> {
+            unsafe {
+                let workspace: *mut AnyObject = msg_send![AnyClass::get(c"NSWorkspace")?, sharedWorkspace];
+                let app: *mut AnyObject = msg_send![workspace, frontmostApplication];
+                Retained::retain(app)
+            }
+        }
+        pub fn restore(app: Option<Retained<AnyObject>>) {
+            let Some(app) = app else { return };
+            unsafe {
+                let me: *mut AnyObject = msg_send![AnyClass::get(c"NSRunningApplication").unwrap(), currentApplication];
+                let same: bool = msg_send![&*app, isEqual: me];
+                if same {
+                    return;
+                }
+                if let Some(ns_app) = AnyClass::get(c"NSApplication") {
+                    let shared: *mut AnyObject = msg_send![ns_app, sharedApplication];
+                    let yields: bool = msg_send![shared, respondsToSelector: objc2::sel!(yieldActivationToApplication:)];
+                    if yields {
+                        let _: () = msg_send![shared, yieldActivationToApplication: &*app];
+                    }
+                }
+                // NSApplicationActivateIgnoringOtherApps is ignored from macOS 14; 0 asks politely.
+                let _: bool = msg_send![&*app, activateWithOptions: 0usize];
+            }
+        }
+    }
+
+    fn configure<'a>(b: WebViewBuilder<'a>, address: &str, rect: (f64, f64, f64, f64), load_here: impl Fn(String) + 'static) -> WebViewBuilder<'a> {
+        b.with_url(address)
+            .with_bounds(bounds(rect))
+            .with_visible(true)
+            .with_devtools(cfg!(debug_assertions))
+            .with_background_color((0, 0, 0, 255))
+            .with_accept_first_mouse(true)
+            .with_back_forward_navigation_gestures(false)
+            .with_focused(false)
+            .with_navigation_handler(|url| dashledge_package_core::manifest::page_navigation_allowed(&url))
+            .with_new_window_req_handler(move |url, _| {
+                if url.starts_with("http") && dashledge_package_core::manifest::page_navigation_allowed(&url) {
+                    load_here(url);
+                }
+                wry::NewWindowResponse::Deny
+            })
+            .with_download_started_handler(|_, _| false)
+    }
+
+    fn build(app: &AppHandle, window: &tauri::Window, id: &str, placed: &Placed) -> Result<WebView, String> {
+        // A window the page opens loads in this view instead, on the main thread.
+        let load_here = {
+            let app = app.clone();
+            let id = id.to_string();
+            move |url: String| {
+                let id = id.clone();
+                let _ = app.run_on_main_thread(move || {
+                    LIVE.with(|live| {
+                        if let Some(v) = live.borrow().get(&id) {
+                            let _ = v.view.load_url(&url);
+                        }
+                    });
+                });
+            }
+        };
+        let builder = |b| configure(b, &placed.address, placed.rect, load_here);
+        #[cfg(target_os = "macos")]
+        {
+            use wry::WebViewBuilderExtDarwin;
+            let _ = app;
+            let front = front::current();
+            let built = builder(WebViewBuilder::new()).with_data_store_identifier(STORE).build_as_child(window);
+            front::restore(front);
+            built.map_err(|e| e.to_string())
+        }
+        #[cfg(windows)]
+        {
+            CONTEXT.with(|context| {
+                let mut context = context.borrow_mut();
+                if context.is_none() {
+                    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?.join("web-pages");
+                    *context = Some(wry::WebContext::new(Some(dir)));
+                }
+                let context = context.as_mut().unwrap();
+                builder(WebViewBuilder::new_with_web_context(context)).build_as_child(window).map_err(|e| e.to_string())
+            })
+        }
+    }
+
+    /// Show the views in `placed`, at their rectangles, and hide every other one. Runs on
+    /// the main thread. Returns the IDs shown.
+    pub fn sync(app: &AppHandle, placed: Vec<Placed>) -> Vec<String> {
+        let Some(window) = edge_window(app) else { return Vec::new() };
+        let parent = handle_of(&window);
+        let now = Instant::now();
+        LIVE.with(|live| {
+            let mut live = live.borrow_mut();
+            // Views from an Edge window that has since closed went with it.
+            live.retain(|_, v| v.parent == parent);
+            let wanted: Vec<String> = placed.iter().map(|p| p.id.clone()).collect();
+            for (id, v) in live.iter_mut() {
+                if v.shown && !wanted.contains(id) {
+                    let _ = v.view.set_visible(false);
+                    v.shown = false;
+                }
+            }
+            let mut shown = Vec::new();
+            for p in placed {
+                if let Some(v) = live.get_mut(&p.id) {
+                    if v.address != p.address {
+                        let _ = v.view.load_url(&p.address);
+                        v.address = p.address.clone();
+                    }
+                    if v.rect != p.rect {
+                        let _ = v.view.set_bounds(bounds(p.rect));
+                        v.rect = p.rect;
+                    }
+                    if (v.zoom - p.zoom).abs() > 0.001 {
+                        let _ = v.view.zoom(p.zoom);
+                        v.zoom = p.zoom;
+                    }
+                    if !v.shown {
+                        let _ = v.view.set_visible(true);
+                        v.shown = true;
+                    }
+                    v.seen = now;
+                    shown.push(p.id);
+                    continue;
+                }
+                if live.len() >= MAX_VIEWS + 2 {
+                    continue;
+                }
+                match build(app, &window, &p.id, &p) {
+                    Ok(view) => {
+                        if (p.zoom - 1.0).abs() > 0.001 {
+                            let _ = view.zoom(p.zoom);
+                        }
+                        live.insert(p.id.clone(), Live { view, feed: p.feed, viewer: p.viewer, address: p.address, zoom: p.zoom,
+                            rect: p.rect, shown: true, seen: now, parent });
+                        shown.push(p.id);
+                    }
+                    Err(e) => crate::log(&format!("web page: couldn’t open a view: {e}")),
+                }
+            }
+            let state: Vec<(String, bool, u64)> = live.iter().map(|(id, v)| (id.clone(), v.shown, now.duration_since(v.seen).as_secs())).collect();
+            for id in to_close(&state) {
+                live.remove(&id);
+            }
+            shown
+        })
+    }
+
+    /// Close every view a placement's feed and viewer opened, as its widget closes.
+    pub fn close_for(feed: &str, viewer: &str) {
+        LIVE.with(|live| live.borrow_mut().retain(|_, v| !(v.feed == feed && v.viewer == viewer)));
+    }
+
+    fn with_view<T>(id: &str, f: impl FnOnce(&Live) -> T) -> Result<T, String> {
+        LIVE.with(|live| live.borrow().get(id).map(f).ok_or_else(|| "That web page isn’t open".to_string()))
+    }
+
+    /// Evaluate `script` in the view and hand back its JSON answer (`None` without one).
+    pub async fn ask(app: &AppHandle, id: String, script: impl FnOnce(&Live) -> Option<String> + Send + 'static) -> Result<Option<(String, String)>, String> {
+        // rules-allow: unbounded-queue a oneshot holds a single answer
+        let (tx, rx) = tokio::sync::oneshot::channel::<(String, String)>();
+        let started = on_main(app, move || {
+            with_view(&id, |v| {
+                let Some(script) = script(v) else { return Ok(false) };
+                let url = v.view.url().unwrap_or_default();
+                let tx = std::sync::Mutex::new(Some(tx));
+                v.view
+                    .evaluate_script_with_callback(&script, move |answer| {
+                        if let Some(tx) = tx.lock().unwrap().take() {
+                            let _ = tx.send((answer, url.clone()));
+                        }
+                    })
+                    .map(|_| true)
+                    .map_err(|e| e.to_string())
+            })?
+        })
+        .await??;
+        if !started {
+            return Ok(None);
+        }
+        match tokio::time::timeout(Duration::from_secs(3), rx).await {
+            Ok(Ok(answer)) => Ok(Some(answer)),
+            _ => Ok(None),
+        }
+    }
+
+    pub async fn control(app: &AppHandle, id: String, input: Input) -> Result<(), String> {
+        on_main(app, move || {
+            with_view(&id, |v| match input {
+                Input::Reload => v.view.reload().map_err(|e| e.to_string()),
+                Input::Home => v.view.load_url(&v.address).map_err(|e| e.to_string()),
+                _ => Ok(()),
+            })?
+        })
+        .await?
+    }
+
+    pub async fn url(app: &AppHandle, id: String) -> Result<String, String> {
+        on_main(app, move || with_view(&id, |v| v.view.url().unwrap_or_default())).await?
+    }
+}
+
+/// Every command answers only the Edge window: the preview, desktop pins and Settings show
+/// the address instead.
+fn edge_only(window: &tauri::Window) -> Result<(), String> {
+    if window.label() == "main" {
+        Ok(())
+    } else {
+        Err("Web pages show only on the Edge".into())
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+const UNSUPPORTED: &str = "Web pages show on the Edge on macOS and Windows";
+
+/// Show the web page tiles on screen at their rectangles, and hide every other view. An
+/// empty list hides them all. Returns the views shown, as `feed:viewer`.
+#[tauri::command]
+pub async fn web_views_sync(app: tauri::AppHandle, window: tauri::Window, views: Vec<ViewSpec>) -> Result<Vec<String>, String> {
+    edge_only(&window)?;
+    if views.len() > MAX_VIEWS {
+        return Err(format!("At most {MAX_VIEWS} web pages show at once"));
+    }
+    let mut placed = Vec::new();
+    for spec in &views {
+        let p = check(spec)?;
+        crate::package_connector::webview_granted(&p.feed, &p.viewer)?;
+        placed.push(p);
+    }
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        let handle = app.clone();
+        native::on_main(&app, move || native::sync(&handle, placed)).await
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (app, placed);
+        if views.is_empty() { Ok(Vec::new()) } else { Err(UNSUPPORTED.into()) }
+    }
+}
+
+/// Replay a touch or a control in a web page. A tap, or `field`, answers with the text field
+/// it focused, for the touch keyboard.
+#[tauri::command]
+pub async fn web_view_input(app: tauri::AppHandle, window: tauri::Window, feed: String, viewer: String, input: Input) -> Result<Option<Field>, String> {
+    edge_only(&window)?;
+    token(&feed, "widget")?;
+    token(&viewer, "viewer")?;
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        let id = format!("{feed}:{viewer}");
+        if matches!(input, Input::Reload | Input::Home) {
+            native::control(&app, id, input).await?;
+            return Ok(None);
+        }
+        let wants_field = matches!(input, Input::Tap { .. } | Input::Field);
+        let answer = native::ask(&app, id, move |v| input_script(&input, v.zoom)).await?;
+        if !wants_field {
+            return Ok(None);
+        }
+        Ok(answer.and_then(|(json, url)| parse_field(&json, &origin_of(&url)?)))
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (app, input);
+        Err(UNSUPPORTED.into())
+    }
+}
+
+/// Type `text` into the page's focused field, only while the page still has `origin`, the
+/// one the keyboard showed. `submit` presses Enter after it.
+#[tauri::command]
+pub async fn web_view_type(app: tauri::AppHandle, window: tauri::Window, feed: String, viewer: String, origin: String, text: String, submit: bool) -> Result<bool, String> {
+    edge_only(&window)?;
+    token(&feed, "widget")?;
+    token(&viewer, "viewer")?;
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        let id = format!("{feed}:{viewer}");
+        let now = native::url(&app, id.clone()).await?;
+        if origin_of(&now).as_deref() != Some(origin.as_str()) {
+            return Err("The page changed before the text went in".into());
+        }
+        let text = typed_text(&text);
+        let answer = native::ask(&app, id, move |v| {
+            // Checked again on the main thread, right before the script runs.
+            (origin_of(&v.view.url().unwrap_or_default()).as_deref() == Some(origin.as_str())).then(|| type_script(&text, submit))
+        })
+        .await?;
+        Ok(answer.is_some_and(|(json, _)| json.trim() == "true"))
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (app, origin, text, submit);
+        Err(UNSUPPORTED.into())
+    }
+}
+
+/// A placement's widget closed: close its web view.
+pub fn close(app: &tauri::AppHandle, feed: &str, viewer: &str) {
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        let (feed, viewer) = (feed.to_string(), viewer.to_string());
+        let _ = app.run_on_main_thread(move || native::close_for(&feed, &viewer));
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = (app, feed, viewer);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spec() -> ViewSpec {
+        ViewSpec { feed: "f-1".into(), viewer: "4b6e-aa".into(), address: "grafana.lan/d/x?kiosk".into(), x: 10.4, y: 0.0, w: 1280.0, h: 720.0, zoom: 1.0 }
+    }
+
+    #[test]
+    fn a_spec_is_checked_and_normalized() {
+        let p = check(&spec()).unwrap();
+        assert_eq!(p.id, "f-1:4b6e-aa");
+        assert_eq!(p.address, "https://grafana.lan/d/x?kiosk");
+        assert_eq!(p.rect, (10.0, 0.0, 1280.0, 720.0));
+        assert_eq!(check(&ViewSpec { zoom: 9.0, ..spec() }).unwrap().zoom, 3.0);
+        assert_eq!(check(&ViewSpec { zoom: f64::NAN, ..spec() }).unwrap().zoom, 1.0);
+        for bad in [
+            ViewSpec { address: "file:///etc/passwd".into(), ..spec() },
+            ViewSpec { address: "http://tauri.localhost/edge.html".into(), ..spec() },
+            ViewSpec { address: "https://me:pw@example.com".into(), ..spec() },
+            ViewSpec { feed: "../x".into(), ..spec() },
+            ViewSpec { viewer: String::new(), ..spec() },
+            ViewSpec { w: 2.0, ..spec() },
+            ViewSpec { h: f64::INFINITY, ..spec() },
+            ViewSpec { x: 1e9, ..spec() },
+        ] {
+            assert!(check(&bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn specs_refuse_unknown_fields() {
+        let raw = serde_json::json!({"feed": "f", "viewer": "v", "address": "https://a.b", "x": 0, "y": 0, "w": 9, "h": 9, "script": "x"});
+        assert!(serde_json::from_value::<ViewSpec>(raw).is_err());
+    }
+
+    #[test]
+    fn input_scripts_carry_only_json() {
+        let s = input_script(&Input::Tap { x: 12.0, y: 30.5 }, 1.25).unwrap();
+        assert!(s.starts_with("((function (op)"));
+        assert!(s.ends_with(r#"({"kind":"tap","x":12.0,"y":30.5,"zoom":1.25})"#), "{}", &s[s.len() - 80..]);
+        assert!(input_script(&Input::Tap { x: f64::NAN, y: 0.0 }, 1.0).is_none());
+        assert!(input_script(&Input::Scroll { x: 0.0, y: 0.0, dx: 1e9, dy: 0.0 }, 1.0).is_none());
+        assert!(input_script(&Input::Reload, 1.0).is_none());
+        assert!(input_script(&Input::Home, 1.0).is_none());
+        assert!(input_script(&Input::Key { key: Key::Escape }, 1.0).unwrap().contains(r#""key":"Escape""#));
+        let raw: Input = serde_json::from_value(serde_json::json!({"kind": "drag", "phase": "move", "x": 1, "y": 2})).unwrap();
+        assert_eq!(raw, Input::Drag { phase: DragPhase::Move, x: 1.0, y: 2.0 });
+        assert!(serde_json::from_value::<Input>(serde_json::json!({"kind": "eval", "js": "x"})).is_err());
+        assert!(serde_json::from_value::<Input>(serde_json::json!({"kind": "key", "key": "F12"})).is_err());
+        // Typed text is JSON in the call, so quotes and script tags stay text.
+        let t = type_script("\"});alert(1)//</script>", true);
+        assert!(t.ends_with(r#"({"kind":"type","submit":true,"text":"\"});alert(1)//</script>"})"#), "{}", &t[t.len() - 80..]);
+    }
+
+    #[test]
+    fn a_field_answer_is_checked() {
+        let f = parse_field(r#"{"kind":"email","label":"  E-mail\naddress ","value":"me@x.org"}"#, "https://grafana.lan").unwrap();
+        assert_eq!(f, Field { kind: "email".into(), label: "E-mail address".into(), value: "me@x.org".into(), origin: "https://grafana.lan".into() });
+        let p = parse_field(r#"{"kind":"password","label":"Password","value":"hunter2"}"#, "https://a.b").unwrap();
+        assert_eq!(p.value, "");
+        assert!(parse_field(r#"{"kind":"file","label":"x"}"#, "https://a.b").is_none());
+        assert!(parse_field("null", "https://a.b").is_none());
+        assert!(parse_field("true", "https://a.b").is_none());
+        assert!(parse_field(r#"{"kind":"text"}"#, "").is_none());
+        let long = parse_field(&serde_json::json!({"kind": "text", "label": "l".repeat(500), "value": "v".repeat(5000)}).to_string(), "https://a.b").unwrap();
+        assert_eq!((long.label.chars().count(), long.value.chars().count()), (80, TYPE_MAX));
+    }
+
+    #[test]
+    fn origins_are_web_origins() {
+        assert_eq!(origin_of("https://grafana.lan:3000/d/x?y").as_deref(), Some("https://grafana.lan:3000"));
+        assert_eq!(origin_of("about:blank"), None);
+        assert_eq!(origin_of("tauri://localhost/"), None);
+        assert_eq!(typed_text("a\u{0}b\nc").as_str(), "ab\nc");
+        assert_eq!(typed_text(&"x".repeat(5000)).len(), TYPE_MAX);
+    }
+
+    #[test]
+    fn idle_and_surplus_views_close() {
+        let v = |id: &str, shown, idle| (id.to_string(), shown, idle);
+        assert!(to_close(&[v("a", true, 99_999), v("b", false, 10)]).is_empty());
+        assert_eq!(to_close(&[v("a", false, IDLE_CLOSE_SECS), v("b", false, 10)]), vec!["a".to_string()]);
+        let mut many: Vec<_> = (0..MAX_VIEWS).map(|i| v(&format!("s{i}"), true, 0)).collect();
+        many.push(v("old", false, 100));
+        many.push(v("new", false, 5));
+        assert_eq!(to_close(&many), vec!["old".to_string(), "new".to_string()]);
+    }
+}

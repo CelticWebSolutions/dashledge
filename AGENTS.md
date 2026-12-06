@@ -51,6 +51,7 @@ Dashledge is moving every widget to a true plugin system. A plugin is a package 
   - **The `stream` capability:** a WebSocket relayed to the view. Play live MSE video with `video.srcObject`; only where that throws (Chromium, so Windows) fall back to `URL.createObjectURL(mediaSource)`. A `blob:` media URL doesn't play in a sandboxed frame on the Mac.
   - **Connector commands:** `Dashledge.command` from the view to the connector.
   - **Binary connector I/O.**
+  - **The `webview` capability:** a web page the user names, laid over the tile on the Edge (macOS and Windows).
 - **Credentials stay in Rust.** Rust adds every credential and sign-in session, only on the connection's own origin. It scrubs any echo of it in replies, so connectors and views never see it. A package can't set `Authorization`, `Cookie`, `Host`, `X-Emby-Token`, `Proxy-Authorization`, `Content-Length`, content-coding or framing headers such as `Accept-Encoding`, or its own credential header.
 - **Package rules live in `src-tauri/package-core/`**, a crate without Tauri that the app and the Plugin Directory registry's `dashledge-package` checker share. Change a manifest field, limit or archive rule there, with its tests, and keep `cargo build --manifest-path src-tauri/package-core/Cargo.toml --bin dashledge-package` working. The Plugin Directory's trust chain is in `docs/widget-packages.md` → Plugin Directory.
 - **Migrating a bundled widget to a plugin** is its own branch and PR, like any widget. The PR says what happens to existing placements and saved connections.

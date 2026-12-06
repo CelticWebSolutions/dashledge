@@ -9,6 +9,7 @@ import {settingValues} from './package-settings.js';
 import {placementColors} from './placement-colors.js';
 import {cleanOptions, onRefreshRequest, storeChoices} from './package-choices.js';
 import {openSettingsAt} from './settings-route.js';
+import * as webViews from './web-views.js';
 
 const frames = new Map(); // contentWindow → entry
 // Every registered frame. A view's SDK says `ready` while its document is still
@@ -38,8 +39,22 @@ export function packageState(entry) {
     theme: {mode: 'dark', ...placementColors({colors: entry.colors}, prefs)},
     // The capabilities the manifest declares, and this placement's settings.
     permissions: [...(entry.permissions || [])],
-    ...(granted(entry, 'settings') ? {settings: {...entry.settings}} : {}),
+    // A web view's address is the user's, and may carry a token: the view gets its host
+    // in `webview` state instead.
+    ...(granted(entry, 'settings') ? {settings: withoutAddress(entry)} : {}),
   };
+}
+// What the settings editor saved, as the view may see it: without a web view's address.
+function savedForView(entry, saved) {
+  if (!saved || typeof saved !== 'object' || !entry.webviewAddress) return saved;
+  const copy = {...saved};
+  delete copy[entry.webviewAddress];
+  return copy;
+}
+function withoutAddress(entry) {
+  const settings = {...entry.settings};
+  if (entry.webviewAddress) delete settings[entry.webviewAddress];
+  return settings;
 }
 
 const granted = (entry, permission) => !!entry.permissions?.includes(permission);
@@ -107,6 +122,8 @@ export function setSettings(entry, values) {
   for (const [id, value] of Object.entries(values)) {
     const setting = entry.schema.find(item => item.id === id);
     if (!setting) throw new Error('Not a setting of this widget: ' + clean(id, 32));
+    // The page a web view shows is the user's to choose, in the placement's settings.
+    if (entry.webviewAddress && id === entry.webviewAddress) throw new Error('The web page’s address is set in the placement’s settings');
     const resolved = settingValues([setting], {[id]: value})[id];
     if (JSON.stringify(resolved) !== JSON.stringify(value)) throw new Error('That value doesn’t fit ' + setting.label);
   }
@@ -114,7 +131,7 @@ export function setSettings(entry, values) {
   entry.saveSettings(next);
   entry.settings = next;
   if (entry.ready) post(entry, {type: 'state', state: packageState(entry)});
-  return {...next};
+  return withoutAddress(entry);
 }
 
 async function openLink(entry, args) {
@@ -138,6 +155,66 @@ async function musicLink(entry, args) {
   return invoke('package_music_link', {id: entry.feed, viewer: entry.viewer, service: Number(args?.service) || 0,
     household: String(args?.household ?? '').slice(0, 80), device: String(args?.device ?? '').slice(0, 64)});
 }
+// The `webview` capability (`ui/web-views.js`, `web_view.rs`). Showing, hiding and reloading
+// change only the view's own tile; going back, forward, home and pressing Escape act in the
+// page, so they need a tap in the view, as the keyboard does.
+const RELOAD_EVERY_MS = 5000;
+export async function webview(entry, name, args) {
+  if (name === 'webview.show') return webViews.show(entry, {insets: args.insets, zoom: args.zoom}, state => post(entry, {type: 'webview', state}));
+  if (name === 'webview.hide') return webViews.hide(entry);
+  if (!webViews.isShown(entry)) throw new Error('The web page isn’t showing');
+  if (name === 'webview.reload') {
+    if (!onScreen(entry)) throw new Error('This works only while the widget is on screen');
+    if (Date.now() - entry.webviewReload < RELOAD_EVERY_MS) throw new Error('Wait a moment before reloading again');
+    entry.webviewReload = Date.now();
+    await webViews.control(entry, 'reload');
+    return true;
+  }
+  const kind = {'webview.back': 'back', 'webview.forward': 'forward', 'webview.home': 'home', 'webview.escape': 'escape'}[name];
+  if (kind || name === 'webview.keyboard') {
+    const refusal = touchCommandRefusal(entry);
+    if (refusal) throw new Error(refusal);
+  }
+  if (kind) { await webViews.control(entry, kind); return true; }
+  if (name === 'webview.keyboard') {
+    const field = await invoke('web_view_input', {feed: entry.feed, viewer: entry.viewer, input: {kind: 'field'}});
+    if (!field) throw new Error('Tap a text field in the page first');
+    return pageKeyboard(entry, field);
+  }
+  throw new Error('Unknown widget command');
+}
+// The keyboard for a text field in a page. The page named the field, so the sheet also
+// shows the package's title and the page's host, from the web view's own address; the text
+// goes back only while the page still has that origin (`web_view_type`).
+export function pageKeyboard(entry, field) {
+  if (!field || typeof field.origin !== 'string' || entry.keyboard) return Promise.resolve(false);
+  let host = '';
+  try { host = new URL(field.origin).host; } catch { return Promise.resolve(false); }
+  return raiseSheet(entry, 'The keyboard opens', () => new Promise(resolve => {
+    const lines = field.kind === 'textarea' || field.kind === 'editable';
+    const send = () => {
+      const text = sheet.input.value;
+      sheet.dialog.close();
+      invoke('web_view_type', {feed: entry.feed, viewer: entry.viewer, origin: field.origin, text, submit: !lines})
+        .then(() => resolve(true), () => resolve(false));
+    };
+    const sheet = openTouchKeyboard({
+      title: clean(field.label, 80) || 'Type here',
+      brand: entry.title + ' · ' + clean(host, 80),
+      icon: '/widget-icon/' + encodeURIComponent(entry.kind),
+      placeholder: clean(host, 80),
+      actionLabel: lines ? 'Done' : 'Go',
+      maxLength: 1024,
+      onSubmit: send,
+    });
+    if (field.kind === 'password') { sheet.input.type = 'password'; sheet.input.autocomplete = 'off'; }
+    sheet.input.value = clean(field.value, 1024);
+    entry.keyboard = sheet;
+    sheet.dialog.addEventListener('close', () => { entry.keyboard = null; resolve(false); });
+  })).catch(() => false);
+}
+webViews.onField((entry, field) => { pageKeyboard(entry, field); });
+
 // Raise a sheet for `entry`: `open()` returns a promise that settles when it closes.
 // `what` names it for the refusal, as in "The keyboard opens".
 async function raiseSheet(entry, what, open) {
@@ -363,12 +440,12 @@ async function reminders(entry, name, args) {
 // and `settings(saved)` sends the placement's changed settings to the live view.
 export function registerFrame(frame, {viewer, feed, kind = '', title = '', commands = [], touchCommands = [], actions = [], permissions = [],
   schema = [], saved = {}, source = '', openSettings = null, saveSettings = null, colors = null, displayName = '', host = '', serverField = '', native = false,
-  connectionType = '', connectorCommands = [], connectorTouchCommands = []}) {
+  connectionType = '', connectorCommands = [], connectorTouchCommands = [], webview = null}) {
   const entry = {frame, viewer, feed, kind, title: clean(title, 64) || 'Widget', commands, touchCommands, actions, permissions, schema, source, connectionType,
     connectorCommands, connectorTouchCommands,
     settings: settingValues(schema, saved), openSettings, saveSettings, colors, displayName, host, serverField, native,
     serverName: '', window: null, data: null, ready: false, metrics: false, keyboard: null, sheet: null, sheetTouch: null, focusSpent: false,
-    linkTouch: null, linkFocusSpent: false,
+    linkTouch: null, linkFocusSpent: false, webviewAddress: typeof webview?.address === 'string' ? webview.address : '', webviewReload: 0,
     streams: new Set(), media: new Set()};
   entries.add(entry);
   // Readiness comes from the view's `ready`, which each new document sends; load fires
@@ -384,6 +461,7 @@ export function registerFrame(frame, {viewer, feed, kind = '', title = '', comma
     entry.streams.clear();
     for (const url of entry.media) invoke('package_media_close', {id: entry.feed, viewer: entry.viewer, url}).catch(() => {});
     entry.media.clear();
+    webViews.forget(entry);
   };
   unregister.colors = next => {
     entry.colors = next || null;
@@ -511,7 +589,7 @@ export async function handleMessage(entry, message) {
         }
         // Capabilities, each only when the manifest declares it.
         if (message.name === 'settings.open' && granted(entry, 'settings') && entry.openSettings)
-          return reply(await raiseSheet(entry, 'Settings open', () => entry.openSettings()));
+          return reply(savedForView(entry, await raiseSheet(entry, 'Settings open', () => entry.openSettings())));
         if (message.name === 'keyboard.open' && granted(entry, 'keyboard'))
           return reply(await raiseSheet(entry, 'The keyboard opens',
             () => openKeyboard(entry, message.args && typeof message.args === 'object' ? message.args : {})));
@@ -594,6 +672,9 @@ export async function handleMessage(entry, message) {
           }
           return reply(await invoke('package_stream_send', {id: entry.feed, viewer: entry.viewer, stream, text: String(message.args?.text ?? '')}) ?? true);
         }
+        // webview: the page the placement's address setting names, laid over the frame.
+        if (message.name.startsWith('webview.') && granted(entry, 'webview') && entry.webviewAddress)
+          return reply(await webview(entry, message.name, message.args && typeof message.args === 'object' ? message.args : {}));
         // links: a page the manifest's `links` allow, in the user's browser.
         if (message.name === 'link.open' && granted(entry, 'links')) return reply(await openLink(entry, message.args));
         if (message.name === 'music.link' && granted(entry, 'music.services')) return reply(await musicLink(entry, message.args));

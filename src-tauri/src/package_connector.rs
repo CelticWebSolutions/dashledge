@@ -1660,6 +1660,22 @@ pub fn package_close(id: String, viewer: String) {
     }
     crate::package_stream::close_for(&id, Some(&viewer));
     crate::package_playback::close_for(&id, Some(&viewer));
+    if let Some(app) = crate::APP.get() {
+        crate::web_view::close(app, &id, &viewer);
+    }
+}
+
+/// Whether the package a feed and viewer belong to declares `webview`, for `web_view.rs`.
+pub(crate) fn webview_granted(id: &str, viewer: &str) -> Result<(), String> {
+    let kind = {
+        let feeds = FEEDS.lock().unwrap();
+        feeds.get(id).filter(|f| f.viewers.contains_key(viewer)).map(|f| f.kind.clone()).ok_or("Widget disconnected")?
+    };
+    let manifest = installed_manifest(&kind)?;
+    if !manifest.permissions.contains(&package_manifest::Permission::Webview) {
+        return Err("This widget didn’t declare the webview permission.".into());
+    }
+    Ok(())
 }
 
 /// The connector commands a package declares, for the bridge.
