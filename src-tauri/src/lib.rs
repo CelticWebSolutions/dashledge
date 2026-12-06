@@ -230,16 +230,20 @@ fn set_edge_output(
 pub fn sync_dock_lock(ask:bool){
     dock_lock::set_enabled(general::general_settings().dock_lock,ask);
 }
+/// The System Settings panes the Dock lock's fixes point to. Only the Mac has them.
+fn system_pane_url(pane:&str)->Result<&'static str,String>{
+    if !cfg!(target_os="macos"){return Err("System Settings is on the Mac.".into())}
+    match pane{
+        "displays"=>Ok("x-apple.systempreferences:com.apple.Displays-Settings.extension"),
+        "desktopDock"=>Ok("x-apple.systempreferences:com.apple.Desktop-Settings.extension"),
+        _=>Err("Unknown System Settings pane".into()),
+    }
+}
 /// Opens the System Settings panes the Dock lock's fixes point to.
 #[tauri::command]
 fn open_system_pane(window:WebviewWindow,pane:String)->Result<(),String>{
     package_store::settings_only(&window)?;
-    let url=match pane.as_str(){
-        "displays"=>"x-apple.systempreferences:com.apple.Displays-Settings.extension",
-        "desktopDock"=>"x-apple.systempreferences:com.apple.Desktop-Settings.extension",
-        _=>return Err("Unknown System Settings pane".into()),
-    };
-    std::process::Command::new("/usr/bin/open").arg(url).status().map_err(|e|e.to_string()).map(|_|())
+    std::process::Command::new("/usr/bin/open").arg(system_pane_url(&pane)?).status().map_err(|e|e.to_string()).map(|_|())
 }
 pub fn sync_touch(app:&tauri::AppHandle){
     touch::enable(output_file(app).is_ok_and(|p|p.exists()) && general::general_settings().direct_touch);
@@ -494,4 +498,21 @@ pub fn run() {
                 package_connector::shutdown();
             }
         });
+}
+
+#[cfg(test)]
+mod system_pane_tests {
+    use super::system_pane_url;
+
+    #[test]
+    fn system_settings_panes_open_only_on_the_mac() {
+        if cfg!(target_os = "macos") {
+            assert!(system_pane_url("displays").unwrap().contains("Displays-Settings"));
+            assert!(system_pane_url("../").is_err());
+        } else {
+            for pane in ["displays", "desktopDock", "../"] {
+                assert_eq!(system_pane_url(pane).unwrap_err(), "System Settings is on the Mac.", "{pane}");
+            }
+        }
+    }
 }

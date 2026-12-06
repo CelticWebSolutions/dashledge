@@ -18,7 +18,7 @@ import {snmpAddress,typedSnmpAddress,snmpFields,SNMP_LEVELS,SNMP_AUTH,SNMP_PRIVA
 import {guestRows,parseGuests} from './proxmox-guests.js';
 import {general,loadGeneral,updateGeneral,dimensions,onGeneral,defaults as generalDefaults} from './general.js';
 import {icon} from './admin-icons.js';
-import {onMac} from './platform.js';
+import {onMac,thisComputer,thisComputerLower} from './platform.js';
 import {systemKinds,styleOf,refreshOf} from './system-data.js';
 import {lookPicker,refreshPicker} from './system-look.js';
 import {updateView,updateSummary,updateBusy} from './update-status.js';
@@ -58,11 +58,12 @@ const tabAlias={General:'Display',About:'Updates'};
 const sourcesStatus=new Map();
 function decorated(label,action,symbol,cls=''){const b=button(label,action,cls);b.prepend(icon(symbol));return b}
 function heading(text,actions){const h=el('header','admin-heading');h.append(el('h1','',text));if(actions)h.append(actions);return h}
-// This Mac: Display & touch, Appearance and Voice, one switch apart. The keys are routes.
+// This Mac (This computer off the Mac): Display & touch, Appearance and Voice, one switch apart.
+// The keys are routes.
 const macTabs=[['Display','Display & touch'],['Appearance','Appearance'],['Voice','Voice']];
 function macHeading(current,actions){
-  const h=heading('This Mac',actions),views=el('div','segments mac-switch');
-  views.setAttribute('role','group');views.setAttribute('aria-label','This Mac');
+  const h=heading(thisComputer,actions),views=el('div','segments mac-switch');
+  views.setAttribute('role','group');views.setAttribute('aria-label',thisComputer);
   for(const [key,label] of macTabs){
     const b=button(label,()=>{if(key!==tab)go(key)},key===current?'selected':'');
     b.setAttribute('aria-pressed',String(key===current));views.append(b);
@@ -872,7 +873,7 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
   const extra=[];
   if(kind==='comfy'){
     const more=el('details','connection-more');more.open=!!existing?.gpuSsh;
-    more.append(el('summary','','GPU load over SSH'),el('p','sub','GPU load comes from the Crystools node when it’s installed, or from this Mac when ComfyUI runs here. Otherwise add SSH access to the worker.'),field('SSH destination',sshTarget),field('SSH key file',sshKey));
+    more.append(el('summary','','GPU load over SSH'),el('p','sub','GPU load comes from the Crystools node when it’s installed, or from '+thisComputerLower+' when ComfyUI runs here. Otherwise add SSH access to the worker.'),field('SSH destination',sshTarget),field('SSH key file',sshKey));
     extra.push(more);
   }
   const proxmox=kind==='proxmox'?proxmoxFields(existing):null;
@@ -1015,7 +1016,7 @@ function pairingField(kind,existing,address,uses){
 // is saved; saving an empty field keeps the saved one.
 function certificateField(kind,existing){
   const pem=el('textarea');pem.rows=4;pem.placeholder='-----BEGIN CERTIFICATE-----';pem.spellcheck=false;
-  const status=el('small','sub certificate-status',existing?'Checking for a saved certificate…':'No certificate. The server must use one this Mac trusts.');
+  const status=el('small','sub certificate-status',existing?'Checking for a saved certificate…':'No certificate. The server must use one '+thisComputerLower+' trusts.');
   const file=input('','file');file.accept='.pem,.crt,.cer';file.hidden=true;
   file.onchange=async()=>{const f=file.files[0];if(f&&f.size<=65536){pem.value=await f.text();remove=false;status.textContent='Selected '+f.name+'. Save to use it.'}else if(f)notice('Certificate files must be 64 KiB or smaller.');file.value=''};
   let remove=false,saved=null;
@@ -1045,7 +1046,7 @@ function certificateField(kind,existing){
 function removeConnection(s){
   const uses=config.pages.reduce((n,p)=>n+p.slots.filter(w=>w.source===s.id).length,0);
   const what=uses?(uses===1?'1 placement uses it. It switches':uses+' placements use it. They switch')+' to the widget’s default connection, or show “Connect” until you choose one.':'No placement uses it.';
-  formDialog('Remove '+connectionLabel(s)+'?',[el('p','',what),el('p','sub','Its saved credential is deleted from this Mac.')],async()=>{
+  formDialog('Remove '+connectionLabel(s)+'?',[el('p','',what),el('p','sub','Its saved credential is deleted from '+thisComputerLower+'.')],async()=>{
     // rules-allow: per-kind-case 'json' is the legacy JSON endpoint type, not a widget; moved unchanged from the widget page
     const same=x=>x.kind==='json'?x.address:x.address.replace(/\/+$/,'');
     if(!config.sources.some(other=>other.id!==s.id&&other.kind===s.kind&&same(other)===same(s)))await invoke('set_secret',{kind:s.kind,address:s.address,secret:''});
@@ -1061,7 +1062,8 @@ function connectionsTab(){
   const testAll=button('Test all',async()=>{testAll.disabled=true;try{await Promise.all(tests.map(t=>t.test()))}finally{testAll.disabled=false}});
   testAll.disabled=!config.sources.length;
   main.append(heading('Connections',row(testAll,decorated('Add connection',addConnection,'plus','primary'))));
-  main.append(el('p','detail-description','Everything Dashledge can reach: your servers, shared accounts, and what macOS lets it read. Credentials stay in Dashledge’s encrypted store on this Mac.'));
+  main.append(el('p','detail-description',onMac?'Everything Dashledge can reach: your servers, shared accounts, and what macOS lets it read. Credentials stay in Dashledge’s encrypted store on this Mac.'
+    :'Everything Dashledge can reach: your servers and shared accounts. Credentials stay in Dashledge’s encrypted store on this computer.'));
   const titleOf=kind=>widgetInfo(config,kind)?.title||titles[kind]||kind;
   // Servers.
   const servers=panel('Servers'),groups=serverGroups(config,titleOf);
@@ -1072,7 +1074,7 @@ function connectionsTab(){
   const local=host=>['127.0.0.1','localhost','::1'].includes(host);
   for(const group of groups){
     const box=el('section','server-group'),head=el('div','server-head'),badge=el('span','market-badge');
-    head.append(el('strong','',local(group.host)?'This Mac':group.host),badge);box.append(head);
+    head.append(el('strong','',local(group.host)?thisComputer:group.host),badge);box.append(head);
     const paint=()=>{const [text,tone]=healthText[serverHealth(group.connections.map(c=>sourcesStatus.get(c.source.kind+'|'+c.source.address)))];badge.textContent=text;badge.className='market-badge '+tone};
     for(const c of group.connections){
       const s=c.source,kind=c.users[0]||s.kind,key=s.kind+'|'+s.address,known=!!widgetInfo(config,kind);
@@ -1119,7 +1121,7 @@ function connectionsTab(){
         const what=g.count+' '+(g.count===1?'device':'devices')+(groups.length>1?' · system '+g.household.slice(-6):'');
         details.append(button(titleOf(kind),()=>widgetSettings(kind),'market-open service-name'),el('small','sub',what+' · found automatically, no connection to add'),el('small','sub',g.names.join(', ')));
         line.append(tag(kind),details);return line;
-      }):[el('p','sub',`Nothing found yet. This Mac must be on the same network, and macOS must allow Dashledge to find devices on your local network.`)]));
+      }):[el('p','sub',onMac?'Nothing found yet. This Mac must be on the same network, and macOS must allow Dashledge to find devices on your local network.':'Nothing found yet. This computer must be on the same network.')]));
     };
     const load=(again)=>invoke('discovered_devices',{service:d.bonjour,household:d.household||null}).then(list=>{if(!box.isConnected)return;show(list);if(!list.length&&again)setTimeout(()=>load(false),3000)}).catch(e=>{badge.textContent='Couldn’t look';body.replaceChildren(el('p','sub',String(e)))});
     load(true);servers.append(box);
@@ -1220,13 +1222,14 @@ function connectionsTab(){
     list.replaceChildren(...parts);
   };
   const load=()=>invoke('mac_access').then(answer=>{if(list.isConnected)draw(answer)}).catch(e=>list.replaceChildren(el('p','sub',String(e))));
-  const refocus=()=>{load();for(const paint of accountPaints)paint()};
+  const refocus=()=>{if(onMac)load();for(const paint of accountPaints)paint()};
   window.addEventListener('focus',refocus);cleanupTab=()=>window.removeEventListener('focus',refocus);
-  // Servers and the shared accounts on the left, Mac access on the right.
+  // Servers and the shared accounts on the left, Mac access on the right. Other systems have
+  // no Privacy & Security to read, so the servers and accounts take the whole width.
   const shared=el('section','shared-accounts');shared.append(el('h2','shared-title','Shared accounts'),...accountGrid);
   const grid=el('div','connections-grid'),left=el('div','connections-column');
-  left.append(servers,shared);grid.append(left,access);main.append(grid);
-  load();
+  left.append(servers,shared);grid.append(left);if(onMac)grid.append(access);main.append(grid);
+  if(onMac)load();
 }
 // Add a connection from the Connections tab: first which widget it's for, since each
 // widget's form says where to find its address and credential.
@@ -1680,7 +1683,7 @@ function needsList(){
   return needsYou(config,{stateOf,titleOf:kindTitle,bundledNeedsSource,access:signals.access,display:signals.display,directTouch:general().directTouch,dockLock:general().dockLock});
 }
 async function refreshSignals(){
-  const [access,display]=await Promise.all([invoke('mac_access').catch(()=>signals.access),invoke('display_info')]);
+  const [access,display]=await Promise.all([(onMac?invoke('mac_access').catch(()=>signals.access):null),invoke('display_info')]);
   Object.assign(signals,{access,display});
   paintDevice(display);
   const seen=JSON.stringify([needsList().map(item=>item.id),display.enabled,display.connected,display.size,display.touch?.state]);
@@ -1762,7 +1765,7 @@ function overviewTab(){
     reachLines.replaceChildren(
       el('p','sub',hosts.length+(hosts.length===1?' server':' servers')+' · '+links+(links===1?' connection':' connections')),
       el('p','sub',accounts.length?linked+' of '+accounts.length+' shared accounts connected'+(unknown?' · '+unknown+' not checked':''):'No shared accounts'),
-      el('p','sub','Mac access: '+access));
+      ...(onMac?[el('p','sub','Mac access: '+access)]:[]));
   };
   drawReach(installed(config,'markets')?null:false);
   if(installed(config,'markets'))invoke('markets_status').then(state=>{if(reachLines.isConnected)drawReach(state==='connected')},()=>{});
@@ -2191,7 +2194,7 @@ function displayTab(){
     const target=select(options,selected,v=>choose(v,d));target.id='output-screen';
     state.replaceChildren(head,line('Display',target),line('Orientation',orient),el('small','sub','Rotated the Edge? Also set its rotation in macOS Displays settings.'));
   };
-  const refresh=()=>Promise.all([invoke('display_info'),invoke('mac_access').catch(()=>signals.access),reloadPins().catch(()=>desktopPins)])
+  const refresh=()=>Promise.all([invoke('display_info'),(onMac?invoke('mac_access').catch(()=>signals.access):null),reloadPins().catch(()=>desktopPins)])
     .then(([d,access])=>{signals.display=d;signals.access=access;draw(d)}).catch(e=>{status.textContent=String(e)});
   const cards=el('div','desk-cards');cards.append(touch,dock,preview);
   main.append(hero,cards);
@@ -2421,7 +2424,7 @@ let cleanupTab;
 // The top bar: four tabs for the Edge and what feeds it, then what needs you and the app menu.
 // Every route key stays reachable: This Mac's tabs switch inside it, and
 // Overview, Updates & about and Studio sit behind the needs pill and the version menu.
-const topTabs=[['Layouts','Edge',['Layouts']],['Desktop','Desktop',['Desktop']],['Widget Studio','Widgets',['Widget Studio','Marketplace']],['Connections','Connections',['Connections']],['Display','This Mac',macTabs.map(([key])=>key)]];
+const topTabs=[['Layouts','Edge',['Layouts']],['Desktop','Desktop',['Desktop']],['Widget Studio','Widgets',['Widget Studio','Marketplace']],['Connections','Connections',['Connections']],['Display',thisComputer,macTabs.map(([key])=>key)]];
 function paintNav(){
   const nav=document.querySelector('#nav');nav.replaceChildren();
   nav.setAttribute('role','group');

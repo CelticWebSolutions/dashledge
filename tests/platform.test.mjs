@@ -9,7 +9,7 @@ const agents = {
   linux: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
 };
 Object.defineProperty(globalThis, 'navigator', {value: {userAgent: agents.linux}, configurable: true});
-const {systemOf, system, onMac} = await import('../ui/platform.js');
+const {systemOf, system, onMac, thisComputer, thisComputerLower} = await import('../ui/platform.js');
 const {installed, macOnly, catalogGroups} = await import('../ui/widget-catalog.js');
 const {initial, titles} = await import('../ui/model.js');
 
@@ -18,6 +18,8 @@ test('each webview names its system', () => {
   assert.equal(systemOf('Node.js/24'), 'macos', 'tests and anything unknown read as the Mac');
   assert.equal(system, 'linux');
   assert.equal(onMac, false);
+  assert.equal(thisComputer, 'This computer', 'Settings names the computer, not a Mac');
+  assert.equal(thisComputerLower, 'this computer');
 });
 
 test('off the Mac, the built-in widgets that need it are left out', () => {
@@ -35,4 +37,16 @@ test('a fresh layout off the Mac holds only widgets that work there', () => {
   const kinds = initial().pages.flatMap(page => page.slots.map(slot => slot.kind));
   assert.ok(!kinds.some(kind => macOnly.has(kind)), kinds.join());
   assert.ok(kinds.includes('volumes') && kinds.includes('world'));
+});
+
+test('Settings asks macOS for its permissions only on the Mac', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const editor = await readFile(new URL('../ui/editor.js', import.meta.url), 'utf8');
+  // Each read of Privacy & Security is behind onMac: the Connections column's load(), and
+  // the Overview and Display refreshes.
+  const reads = editor.split("invoke('mac_access')").length - 1;
+  const guarded = editor.split("onMac?invoke('mac_access')").length - 1;
+  assert.equal(reads - guarded, 1, 'only load() reads it unguarded');
+  assert.match(editor, /if\(onMac\)grid\.append\(access\);main\.append\(grid\);\n\s*if\(onMac\)load\(\);/);
+  assert.match(editor, /const refocus=\(\)=>\{if\(onMac\)load\(\)/);
 });

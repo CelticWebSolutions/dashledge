@@ -59,13 +59,21 @@ pub async fn mac_access(window: tauri::WebviewWindow) -> Result<Value, String> {
     Ok(answer)
 }
 
+/// The System Settings address of one pane from `privacy_pane`. Only the Mac has one.
+pub fn privacy_url(name: &str) -> Result<String, String> {
+    if !cfg!(target_os = "macos") {
+        return Err("Privacy & Security is a Mac setting.".into());
+    }
+    let pane = privacy_pane(name).ok_or("Unknown Privacy & Security pane")?;
+    Ok(format!("x-apple.systempreferences:com.apple.preference.security?{pane}"))
+}
+
 /// Opens Privacy & Security at one pane from `privacy_pane`.
 #[tauri::command]
 pub fn open_privacy(window: tauri::WebviewWindow, pane: String) -> Result<(), String> {
     crate::package_store::settings_only(&window)?;
-    let pane = privacy_pane(&pane).ok_or("Unknown Privacy & Security pane")?;
     std::process::Command::new("/usr/bin/open")
-        .arg(format!("x-apple.systempreferences:com.apple.preference.security?{pane}"))
+        .arg(privacy_url(&pane)?)
         .status()
         .map_err(|e| e.to_string())
         .map(|_| ())
@@ -83,6 +91,18 @@ mod tests {
         assert_eq!(privacy_pane("dockControl"), Some("Privacy_Accessibility"));
         for name in ["", "Privacy_Photos", "fullDisk", "photos&x", "../"] {
             assert_eq!(privacy_pane(name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn privacy_and_security_opens_only_on_the_mac() {
+        if cfg!(target_os = "macos") {
+            assert_eq!(privacy_url("photos").unwrap(), "x-apple.systempreferences:com.apple.preference.security?Privacy_Photos");
+            assert!(privacy_url("../").is_err());
+        } else {
+            for name in ["photos", "inputMonitoring", "../"] {
+                assert_eq!(privacy_url(name).unwrap_err(), "Privacy & Security is a Mac setting.", "{name}");
+            }
         }
     }
 

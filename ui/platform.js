@@ -8,3 +8,6 @@ export function systemOf(agent = globalThis.navigator?.userAgent || '') {
 }
 export const system = systemOf();
 export const onMac = system === 'macos';
+// What Settings calls the computer Dashledge runs on, capitalized and mid-sentence.
+export const thisComputer = onMac ? 'This Mac' : 'This computer';
+export const thisComputerLower = onMac ? 'this Mac' : 'this computer';
