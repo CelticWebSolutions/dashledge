@@ -20,7 +20,7 @@ test('the Mac keeps its own runtime script; Windows and Linux run the portable o
 });
 
 test('each system builds its own package, with icons that exist', async () => {
-  const targets = {'tauri.conf.json': ['app'], 'tauri.windows.conf.json': ['nsis'], 'tauri.linux.conf.json': ['appimage', 'deb']};
+  const targets = {'tauri.conf.json': ['app'], 'tauri.windows.conf.json': ['nsis'], 'tauri.linux.conf.json': ['appimage', 'deb', 'rpm']};
   for (const [name, expected] of Object.entries(targets)) {
     const {bundle} = await read(name);
     assert.deepEqual(bundle.targets, expected, name);
