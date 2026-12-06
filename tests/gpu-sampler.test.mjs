@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseNvidia, parseAmdSmi, parseRocm, parseXpu, parseIoreg, parseWindows, remoteSampler, isThisMac, sshArgs, probes}
+import {parseNvidia, parseAmdSmi, parseRocm, parseXpu, parseIoreg, parseWindows, remoteSampler, localSampler, localProbes, isThisComputer, sshArgs, sshProgram, remote, probes, windowsCounters}
   from '../widgets/packages/_shared/gpu-sampler.mjs';
 
 test('each GPU tool’s output becomes load readings', () => {
@@ -41,8 +41,53 @@ test('an unreachable host stops probing instead of trying every tool', async () 
 });
 
 test('local addresses and SSH options', () => {
-  for (const host of ['localhost', '127.0.0.1', '::1', '[::1]', 'studio', 'studio.local']) assert.ok(isThisMac(host, 'Studio.local'), host);
-  assert.ok(!isThisMac('worker.local', 'studio.local'));
+  for (const host of ['localhost', '127.0.0.1', '::1', '[::1]', 'studio', 'studio.local']) assert.ok(isThisComputer(host, 'Studio.local'), host);
+  assert.ok(!isThisComputer('worker.local', 'studio.local'));
+  assert.ok(isThisComputer('desktop-gpu', 'DESKTOP-GPU'), 'a Windows computer name');
   const args = sshArgs('/tmp/s', 'me@gpu', '/Users/me/.ssh/id', 'nvidia-smi');
   assert.ok(args.includes('BatchMode=yes') && args.includes('StrictHostKeyChecking=yes') && args.at(-2) === 'me@gpu');
+});
+
+test('Windows uses its own ssh and opens a connection per reading', async () => {
+  assert.equal(sshProgram('win32', {SystemRoot: 'C:\\WINDOWS'}), 'C:\\WINDOWS\\System32\\OpenSSH\\ssh.exe');
+  assert.equal(sshProgram('linux'), '/usr/bin/ssh');
+  assert.equal(sshProgram('darwin'), '/usr/bin/ssh');
+  const windows = sshArgs('C:\\s', 'me@gpu', null, 'nvidia-smi', 'win32');
+  assert.ok(!windows.some(a => /^Control/.test(a)), 'Windows OpenSSH has no connection sharing');
+  assert.ok(windows.includes('BatchMode=yes') && windows.includes('StrictHostKeyChecking=yes') && windows.at(-2) === 'me@gpu');
+  assert.ok(sshArgs('/s', 'me@gpu', null, 'x', 'linux').includes('ControlMaster=auto'));
+  const calls = [];
+  const run = remote('C:\\s', async (file, args) => { calls.push([file, args]); return {stdout: 'ok'}; }, 'win32');
+  assert.equal(await run('me@gpu', null, 'nvidia-smi'), 'ok');
+  assert.match(calls[0][0], /OpenSSH\\ssh\.exe$/);
+  await assert.rejects(run('me@gpu; rm -rf /', null, 'x'), /Invalid SSH/);
+});
+
+test('this computer’s GPU is read with its own tools, from argument lists', async () => {
+  assert.deepEqual(Object.keys(localProbes).sort(), ['darwin', 'linux', 'win32']);
+  for (const tools of Object.values(localProbes))
+    for (const {file, args} of tools) assert.ok(typeof file === 'string' && Array.isArray(args) && !/\s/.test(file), file);
+  const counters = localProbes.win32.at(-1);
+  assert.deepEqual(counters.args, ['-NoProfile', '-NonInteractive', '-Command', windowsCounters]);
+
+  const tried = [];
+  const exec = async (file, args) => {
+    tried.push(file);
+    if (file === 'powershell.exe') return {stdout: '\r\n23\r\n'};
+    throw Object.assign(Error('spawn nvidia-smi ENOENT'), {code: 'ENOENT'});
+  };
+  const sample = localSampler('win32', exec);
+  assert.deepEqual(await sample(), {tool: 'Windows counters', devices: [{name: 'GPU', load: 23}]});
+  assert.deepEqual(tried, ['nvidia-smi', 'powershell.exe']);
+  tried.length = 0;
+  await sample();
+  assert.deepEqual(tried, ['powershell.exe'], 'the tool that answered is asked first');
+
+  const linux = localSampler('linux', async file => {
+    if (file === 'nvidia-smi') return {stdout: 'GPU-abc, NVIDIA RTX 4090, 64, 1000, 24564, 61, 310.5\n'};
+    throw Error('no');
+  });
+  assert.equal((await linux()).devices[0].load, 64);
+  await assert.rejects(localSampler('linux', async () => { throw Error('ENOENT'); })(), /ENOENT/);
+  await assert.rejects(localSampler('freebsd', async () => ({stdout: ''}))(), /No GPU tool/);
 });
