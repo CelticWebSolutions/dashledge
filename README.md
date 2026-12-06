@@ -125,7 +125,7 @@ shasum -a 256 -c Dashledge-v<version>-macOS-arm64.zip.sha256
 
 #### Windows and Linux
 
-Each release also has a Windows installer and Linux packages, beside the Mac build, on the [latest release](https://github.com/dgruhin-hrizn/dashledge/releases/latest) page. Some widgets, such as Reminders and Parallels, need a Mac and don't appear there. Some Mac features are left out on purpose: Voice, macOS permissions and the **Mac access** list in Connections, the **Dock** card, and direct touch, because Windows and Linux drive the EDGE's touch panel as the system's own touchscreen.
+Each release also has a Windows installer and Linux packages, beside the Mac build, on the [latest release](https://github.com/dgruhin-hrizn/dashledge/releases/latest) page. Some widgets, such as Reminders and Parallels, need a Mac and don't appear there. Some Mac features are left out on purpose: Voice, macOS permissions and the **Mac access** list in Connections, the **Dock** card, and direct touch on Windows, where the EDGE's touch panel stays the system's own touchscreen. Linux has direct touch.
 
 - **Windows:** download `Dashledge-v<version>-windows-x64-setup.exe` and run it. The installer isn't code-signed yet, so the first time Windows says **Windows protected your PC**. Choose **More info**, then **Run anyway**. On a PC with **Smart App Control** turned on, Windows blocks unsigned apps without offering that choice. Windows on Arm runs this x64 build too.
 - **Linux:** download `Dashledge-v<version>-linux-x64.AppImage`, make it executable and run it, or install `Dashledge-v<version>-linux-x64.deb` with `sudo apt install ./Dashledge-v<version>-linux-x64.deb`.
@@ -138,16 +138,20 @@ Saved connections need the system's credential store, which holds the key to Das
 
 In **Settings → This Mac → Display & touch**, turn **Show on the Edge** on with the switch beside the map of your displays. If Dashledge picks another screen, click the EDGE on the map or choose it under **Display**. Turn on direct touch and grant **Input Monitoring** when macOS asks: that’s how Dashledge hears the touch panel. **Test touch** shows a circle on the EDGE and reports where your tap landed. Turn **Show on the Edge** off to release the panel. The window preview keeps working either way.
 
-On Windows and Linux, **Settings → This computer → Display & touch** lists your displays the same way, and Dashledge fills the EDGE full screen, which should cover the taskbar or panel there. On Wayland too, Dashledge names the display and your desktop puts the window on it. The system drives the touch panel itself, so there's no direct touch or **Input Monitoring** to set:
+On Windows and Linux, **Settings → This computer → Display & touch** lists your displays the same way, and Dashledge fills the EDGE full screen, which should cover the taskbar or panel there. On Wayland too, Dashledge names the display and your desktop puts the window on it.
 
-- **Windows:** if a tap lands on another screen, open **Tablet PC Settings** from the Start menu and choose **Setup** to tell Windows which screen the touch panel is on. If your taskbar shows on the EDGE, turn off **Show my taskbar on all displays** under **Settings → Personalization → Taskbar → Taskbar behaviors**.
-- **Linux:** your desktop maps the touch panel to its screen. On X11, `xinput map-to-output` does it by hand.
+- **Windows:** the system drives the touch panel itself, so there's no direct touch to set. If a tap lands on another screen, open **Tablet PC Settings** from the Start menu and choose **Setup** to tell Windows which screen the touch panel is on. If your taskbar shows on the EDGE, turn off **Show my taskbar on all displays** under **Settings → Personalization → Taskbar → Taskbar behaviors**.
+- **Linux:** direct touch works as on the Mac. Dashledge takes the panel over, so taps go to its window wherever your desktop maps the panel, and nothing else sees them. Reading the panel needs access to its input device:
+  - the `.deb` installs a udev rule that gives the signed-in user that access for the EDGE;
+  - with the AppImage, or another panel, **Display & touch** shows a one-line command that installs the same rule. Run it once; Dashledge picks the panel up within a few seconds.
+
+  Turn direct touch off and the panel goes back to your desktop, which maps it to its screen. On X11, `xinput map-to-output` does that by hand.
 
 If the macOS Dock keeps jumping onto the EDGE, turn on **Keep the Dock off the Edge** in the **Dock** card of the same tab. While it works, the map outlines the EDGE with a dashed line where the pointer is held back. It holds the pointer a few points short of the EDGE’s Dock-side edge, so the Dock stays on your main display. It needs Accessibility (Device Control and Data Access on macOS 27), and it only works when part of your main display’s Dock-side edge has no display beyond it. The panel explains your arrangement and how to fix it.
 
 #### Use another touch monitor
 
-Dashledge can drive a touch monitor other than the EDGE, such as a portable USB-C panel, if its touch panel connects over USB as a standard HID touchscreen. Taking over its touch panel, as the steps below do, is Mac-only. On Windows and Linux, choose its screen under **Display** in **Settings → This computer → Display & touch**, and map its touch panel to that screen as described in [3. Put it on the EDGE](#3-put-it-on-the-edge).
+Dashledge can drive a touch monitor other than the EDGE, such as a portable USB-C panel, if its touch panel connects over USB as a standard HID touchscreen. Taking over its touch panel, as the steps below do, works on the Mac and Linux. On Linux, run the command **Display & touch** shows for it once. On Windows, choose its screen under **Display** in **Settings → This computer → Display & touch**, and map its touch panel to that screen as described in [3. Put it on the EDGE](#3-put-it-on-the-edge).
 
 On the Mac:
 

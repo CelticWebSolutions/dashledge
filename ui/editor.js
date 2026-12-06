@@ -27,7 +27,7 @@ import {widgetState,widgetTrust,NEEDS_YOU,ATTENTION} from './widget-state.js';
 import {serverGroups,serverHealth,MAC_ACCESS,accessState,accessValue,accessGroups,networkGroups} from './connections-view.js';
 import {dockLockView,DOCK_LOCK_ABOUT,DOCK_LOCK_OPTION,dockLockLimits,permissionText} from './dock-lock.js';
 import {needsYou,overviewCounts} from './overview.js';
-import {touchscreenOptions} from './touchscreens.js';
+import {touchscreenOptions,linuxTouchCommand} from './touchscreens.js';
 import {whereText,desktops,pinName,subtitle,columns,thumbBoxes,badgeText,startSize,pinChoices,pagePinned,pinEdit,SIZES,addChoices,addToSpace,removeFromSpace} from './desktop-pins-view.js';
 import {TOUCH_TEST_KEY,TOUCH_RESULT_KEY,requestTest,describe as describeTap} from './touch-test.js';
 import {ROUTE_KEY,takeSettingsRoute,settingsTarget} from './settings-route.js';
@@ -1703,7 +1703,7 @@ function touchState(d,prefs){
   if(d.touch?.state==='unsupported')return ['System touch','muted'];
   if(!d.enabled)return ['Touch released while the Edge is off','muted'];
   if(!prefs.directTouch)return ['Direct touch off','muted'];
-  return {on:['Touch on','ok'],starting:['Connecting touch','muted'],needsPermission:['Touch needs Input Monitoring','warning'],failed:['Touch unavailable','danger']}[d.touch?.state]||['Touch off','muted'];
+  return {on:['Touch on','ok'],starting:['Connecting touch','muted'],needsPermission:[onMac?'Touch needs Input Monitoring':'Touch needs access','warning'],failed:['Touch unavailable','danger']}[d.touch?.state]||['Touch off','muted'];
 }
 function overviewTab(){
   main.append(heading('Overview'));
@@ -2087,6 +2087,24 @@ function displayTab(){
   };
   const line=(label,control,why)=>{const r=el('div','desk-line'),l=el('label','desk-label');l.append(el('strong','',label));if(why)l.append(el('small','sub',why));if(control.id)l.htmlFor=control.id;r.append(l,control);return r};
 
+  // Linux: reading the panel needs access to its input nodes. The .deb's udev rule gives
+  // the Edge's; otherwise show the one command that adds it for the chosen panel.
+  let linuxAccess='';
+  const drawLinuxAccess=(d,prefs)=>{
+    const need=d.touch?.state==='needsPermission'&&d.enabled&&prefs.directTouch;
+    const command=linuxTouchCommand(prefs.touchVendor,prefs.touchProduct),next=need?command:'';
+    if(next===linuxAccess)return;
+    linuxAccess=next;
+    if(!need){permission.replaceChildren();return}
+    const code=el('code','endpoint touch-rule',command);
+    const copy=button('Copy command',()=>navigator.clipboard.writeText(command).then(()=>{copy.textContent='Copied'},()=>{
+      getSelection()?.selectAllChildren(code);notice('Select the command and copy it.')}));
+    const block=el('div','desk-access');
+    block.append(el('strong','','Touch panel access'),
+      el('small','sub','Linux lets only some programs read a touchscreen directly. The .deb package allows it for the Edge. With the AppImage, or another panel, run this once in a terminal. Dashledge picks the panel up within a few seconds:'),
+      code,copy);
+    permission.replaceChildren(block);
+  };
   // Touch: direct touch, the touchscreen, its permission, and a test tap.
   const touchBadge=badge(),status=el('small','sub desk-status'),retry=button('Retry',async()=>{try{await invoke('retry_touch');refresh()}catch(e){notice(String(e))}});
   status.setAttribute('role','status');
@@ -2115,11 +2133,11 @@ function displayTab(){
     el('p','sub','Choose its screen under Display above and its panel under Touchscreen. Dashledge’s pages are laid out for the Edge’s wide 32:9 shape, so on another shape they show smaller, with empty bands; full-screen widgets fill the display.'));
   const testRow=el('div','desk-line desk-test');testRow.append(tapLine,tryTouch);
   const stuck=el('div','desk-stuck');stuck.append(status,retry);
-  if(onMac)touch.append(cardHead('Touch',touchBadge),
-    line('Direct touch',preference('directTouch','checkbox'),'Taps go to Dashledge; your Mac’s pointer stays where it is.'),
+  // Direct touch takes the panel over: through macOS on the Mac, with an evdev grab on Linux.
+  if(onMac||system==='linux')touch.append(cardHead('Touch',touchBadge),
+    line('Direct touch',preference('directTouch','checkbox'),onMac?'Taps go to Dashledge; your Mac’s pointer stays where it is.':'Taps go to Dashledge; your pointer stays where it is, and no other window sees them.'),
     touchPick,permission,stuck,testRow,another);
-  // Direct touch takes the panel over through macOS. Elsewhere the panel stays the system's
-  // touchscreen, so the card says how to point it at the Edge.
+  // On Windows the panel stays the system's touchscreen, so the card says how to point it at the Edge.
   else touch.append(cardHead('Touch',touchBadge),el('p','sub','Direct touch works only on the Mac for now. Here the Edge’s panel works as an ordinary touchscreen, so a tap goes to whatever is under it.'),
     el('p','sub',system==='windows'?'If taps land on the wrong display, open Control Panel › Tablet PC Settings, choose Setup, and tap the Edge when Windows asks.'
       :'If taps land on the wrong display, map the touchscreen to the Edge in your desktop’s display or touchscreen settings.'));
@@ -2206,7 +2224,7 @@ function displayTab(){
     if(onMac){
       drawDock(d);
       permission.replaceChildren(permissionRow('Input Monitoring','How macOS lets Dashledge read the touch panel.','inputMonitoring',accessValue(signals.access||{},'inputMonitoring')));
-    }
+    }else if(system==='linux')drawLinuxAccess(d,prefs);
     const next=JSON.stringify([d.displays,d.edgeAt,d.enabled,d.connected,d.size,prefs.display,dockView?.state,dockView?.side,desktopPins.pins,desktopPins.spaces?.active]);
     if(next===signature)return;
     signature=next;

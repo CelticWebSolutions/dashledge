@@ -12,8 +12,13 @@
 //!    delivers them straight into the Edge Deck window. The mouse never moves.
 //!
 //! Needs Input Monitoring permission (macOS asks once).
-// Only the Mac drives this module; elsewhere its logic compiles but nothing calls it.
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+//!
+//! On Linux the same takeover reads the panel's evdev nodes and grabs them
+//! (`EVIOCGRAB`), so the compositor stops turning touches into pointer input
+//! anywhere. Reading needs access to the nodes: the .deb installs a udev rule
+//! that gives it to the signed-in user, and Settings shows the rule otherwise.
+// The Mac and Linux drive this module; elsewhere its logic compiles but nothing calls it.
+#![cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 
 use std::collections::HashMap;
 
@@ -137,6 +142,66 @@ impl Tracker {
             }
         }
     }
+}
+
+/// Linux input event types and codes the touch reader uses (linux/input-event-codes.h).
+pub mod evdev {
+    pub const EV_SYN: u16 = 0x00;
+    pub const EV_KEY: u16 = 0x01;
+    pub const EV_ABS: u16 = 0x03;
+    pub const SYN_REPORT: u16 = 0;
+    pub const BTN_TOUCH: u16 = 0x14a;
+    pub const ABS_X: u16 = 0x00;
+    pub const ABS_Y: u16 = 0x01;
+    pub const ABS_MT_SLOT: u16 = 0x2f;
+    pub const ABS_MT_POSITION_X: u16 = 0x35;
+    pub const ABS_MT_POSITION_Y: u16 = 0x36;
+    pub const ABS_MT_TRACKING_ID: u16 = 0x39;
+}
+
+/// Turns one evdev node's events into `Tracker` updates. Multitouch panels use
+/// slots (type B); older single-touch ones report ABS_X/ABS_Y and BTN_TOUCH.
+#[derive(Clone, Copy, Debug)]
+pub struct EvdevReader {
+    /// Keeps each node's fingers apart in the shared tracker.
+    pub base: usize,
+    pub multitouch: bool,
+    pub x: (i64, i64),
+    pub y: (i64, i64),
+    slot: usize,
+}
+
+impl EvdevReader {
+    pub fn new(base: usize, multitouch: bool, x: (i64, i64), y: (i64, i64)) -> Self {
+        EvdevReader { base, multitouch, x, y, slot: 0 }
+    }
+
+    /// Record one event. True at the end of a frame (SYN_REPORT): time to flush.
+    pub fn feed(&mut self, tracker: &mut Tracker, kind: u16, code: u16, value: i32) -> bool {
+        use evdev::*;
+        let finger = self.base + self.slot;
+        let v = value as i64;
+        match (kind, code, self.multitouch) {
+            (EV_SYN, SYN_REPORT, _) => return true,
+            (EV_ABS, ABS_MT_SLOT, true) => self.slot = value.clamp(0, 63) as usize,
+            (EV_ABS, ABS_MT_TRACKING_ID, true) => tracker.update(finger, Field::Pressed(value >= 0)),
+            (EV_ABS, ABS_MT_POSITION_X, true) | (EV_ABS, ABS_X, false) => {
+                tracker.update(finger, Field::X(normalize(v, self.x.0, self.x.1)))
+            }
+            (EV_ABS, ABS_MT_POSITION_Y, true) | (EV_ABS, ABS_Y, false) => {
+                tracker.update(finger, Field::Y(normalize(v, self.y.0, self.y.1)))
+            }
+            (EV_KEY, BTN_TOUCH, false) => tracker.update(finger, Field::Pressed(value != 0)),
+            _ => {}
+        }
+        false
+    }
+}
+
+/// Whether a sysfs `properties` bitmap (hex words, most significant first) has
+/// INPUT_PROP_DIRECT: the device is a touchscreen rather than a touchpad.
+pub fn direct_input(properties: &str) -> bool {
+    properties.split_whitespace().last().and_then(|w| u64::from_str_radix(w, 16).ok()).is_some_and(|bits| bits & 0x2 != 0)
 }
 
 /// The Edge's bounds in global screen points (macOS's own coordinates, which
@@ -281,7 +346,7 @@ pub enum TouchStatus {
 static STATUS: std::sync::Mutex<TouchStatus> = std::sync::Mutex::new(TouchStatus::Starting);
 
 pub fn status() -> TouchStatus {
-    if cfg!(target_os = "macos") { STATUS.lock().unwrap().clone() } else { TouchStatus::Unsupported }
+    if cfg!(any(target_os = "macos", target_os = "linux")) { STATUS.lock().unwrap().clone() } else { TouchStatus::Unsupported }
 }
 
 #[allow(dead_code)]
@@ -308,11 +373,13 @@ pub fn monitors()->Vec<serde_json::Value>{
 }
 
 /// The touchscreens connected now, one per vendor and product, for the
-/// Touchscreen picker in Settings. Empty off macOS.
+/// Touchscreen picker in Settings. Empty where touch isn't taken over.
 pub fn touchscreens() -> Vec<serde_json::Value> {
     #[cfg(target_os = "macos")]
     return mac::touchscreens();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    return linux::touchscreens();
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     Vec::new()
 }
 
@@ -323,12 +390,299 @@ fn oriented(x:f64,y:f64,degrees:i32)->(f64,f64) {
 }
 
 /// Take over the touchscreen and send its events to `on_event`. Runs on its
-/// own thread. No-op off macOS.
+/// own thread. No-op where touch isn't taken over (Windows).
 pub fn start(on_event: impl Fn(TouchEvent) + Send + 'static) {
     #[cfg(target_os = "macos")]
     mac::start(on_event);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    linux::start(on_event);
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let _ = on_event;
+}
+
+/// Linux: grab the panel's evdev nodes and read them (see the module docs).
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::{direct_input, edge_rect, evdev, EvdevReader, TouchEvent, TouchStatus, Tracker};
+    use std::fs::{self, File, OpenOptions};
+    use std::io::{ErrorKind, Read};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::Ordering::SeqCst;
+    use std::time::{Duration, Instant};
+
+    /// One /dev/input/event* node, as sysfs describes it.
+    struct Node {
+        path: PathBuf,
+        vendor: i64,
+        product: i64,
+        name: String,
+        direct: bool,
+    }
+
+    fn hex(path: &Path) -> i64 {
+        fs::read_to_string(path).ok().and_then(|s| i64::from_str_radix(s.trim(), 16).ok()).unwrap_or(-1)
+    }
+
+    /// Every event node. Reading sysfs needs no permission, so this lists the
+    /// panel even when its nodes can't be opened yet.
+    fn nodes() -> Vec<Node> {
+        let Ok(dir) = fs::read_dir("/sys/class/input") else { return Vec::new() };
+        let mut out: Vec<Node> = dir
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if !name.starts_with("event") {
+                    return None;
+                }
+                let dev = entry.path().join("device");
+                Some(Node {
+                    path: Path::new("/dev/input").join(&name),
+                    vendor: hex(&dev.join("id/vendor")),
+                    product: hex(&dev.join("id/product")),
+                    name: fs::read_to_string(dev.join("name")).unwrap_or_default().trim().to_string(),
+                    direct: fs::read_to_string(dev.join("properties")).is_ok_and(|p| direct_input(&p)),
+                })
+            })
+            .collect();
+        out.sort_by(|a, b| a.path.cmp(&b.path));
+        out
+    }
+
+    pub fn touchscreens() -> Vec<serde_json::Value> {
+        let mut seen = Vec::new();
+        nodes()
+            .into_iter()
+            .filter(|n| n.direct && (1..=0xffff).contains(&n.vendor) && (1..=0xffff).contains(&n.product))
+            .filter(|n| {
+                let fresh = !seen.contains(&(n.vendor, n.product));
+                seen.push((n.vendor, n.product));
+                fresh
+            })
+            .map(|n| serde_json::json!({"vendor": n.vendor, "product": n.product, "name": n.name, "maker": ""}))
+            .collect()
+    }
+
+    // ioctl numbers from asm-generic/ioctl.h: dir << 30 | size << 16 | 'E' << 8 | nr.
+    const fn ioc(dir: u64, nr: u64, size: u64) -> u64 {
+        (dir << 30) | (size << 16) | ((b'E' as u64) << 8) | nr
+    }
+    const EVIOCGRAB: u64 = ioc(1, 0x90, 4);
+    const fn eviocgabs(axis: u16) -> u64 {
+        ioc(2, 0x40 + axis as u64, std::mem::size_of::<AbsInfo>() as u64)
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct AbsInfo {
+        value: i32,
+        minimum: i32,
+        maximum: i32,
+        fuzz: i32,
+        flat: i32,
+        resolution: i32,
+    }
+
+    /// struct input_event on 64-bit Linux: a timeval, then type, code and value.
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct InputEvent {
+        sec: i64,
+        usec: i64,
+        kind: u16,
+        code: u16,
+        value: i32,
+    }
+    const EVENT_SIZE: usize = std::mem::size_of::<InputEvent>();
+
+    fn axis(file: &File, code: u16) -> Option<(i64, i64)> {
+        let mut info = AbsInfo::default();
+        let rc = unsafe { libc::ioctl(file.as_raw_fd(), eviocgabs(code) as _, &mut info as *mut AbsInfo) };
+        (rc == 0 && info.maximum > info.minimum).then_some((info.minimum as i64, info.maximum as i64))
+    }
+
+    /// An opened, grabbed node. Closing the file releases the grab.
+    struct Grabbed {
+        file: File,
+        reader: Option<EvdevReader>,
+    }
+
+    fn grab(path: &Path) -> std::io::Result<File> {
+        let file = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC).open(path)?;
+        let rc = unsafe { libc::ioctl(file.as_raw_fd(), EVIOCGRAB as _, 1 as libc::c_int) };
+        if rc != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(file)
+    }
+
+    /// Grab every node of the panel: a controller often adds a mouse-emulation node
+    /// beside the touch one, and the system would keep moving the pointer through it.
+    /// Read only the touch nodes, multitouch ones when there are any.
+    fn take_over(found: &[Node]) -> Result<Vec<Grabbed>, TouchStatus> {
+        let mut out = Vec::new();
+        for node in found {
+            match grab(&node.path) {
+                Ok(file) => out.push(Grabbed { file, reader: None }),
+                Err(e) if e.kind() == ErrorKind::PermissionDenied => return Err(TouchStatus::NeedsPermission),
+                // Another program holds the grab already.
+                Err(e) if e.raw_os_error() == Some(libc::EBUSY) => {
+                    return Err(TouchStatus::Failed("another program has taken the touchscreen".into()))
+                }
+                Err(e) if e.raw_os_error() == Some(libc::ENODEV) || e.kind() == ErrorKind::NotFound => {
+                    return Err(TouchStatus::Failed("touchscreen not found".into()))
+                }
+                Err(e) => return Err(TouchStatus::Failed(format!("couldn't open the touchscreen ({e})"))),
+            }
+        }
+        let axes: Vec<_> = out
+            .iter()
+            .map(|g| {
+                let mt = axis(&g.file, evdev::ABS_MT_POSITION_X).zip(axis(&g.file, evdev::ABS_MT_POSITION_Y));
+                let st = axis(&g.file, evdev::ABS_X).zip(axis(&g.file, evdev::ABS_Y));
+                (mt, st)
+            })
+            .collect();
+        let any_mt = axes.iter().any(|(mt, _)| mt.is_some());
+        for (i, (g, (mt, st))) in out.iter_mut().zip(axes).enumerate() {
+            let base = i * 64;
+            g.reader = match (any_mt, mt, st, found[i].direct) {
+                (true, Some((x, y)), _, _) => Some(EvdevReader::new(base, true, x, y)),
+                (false, _, Some((x, y)), true) => Some(EvdevReader::new(base, false, x, y)),
+                _ => None,
+            };
+        }
+        if out.iter().all(|g| g.reader.is_none()) {
+            return Err(TouchStatus::Failed("the touchscreen reports no touch position".into()));
+        }
+        Ok(out)
+    }
+
+    fn wait(active: &dyn Fn() -> bool) {
+        for _ in 0..20 {
+            if !active() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(150));
+        }
+    }
+
+    pub fn start(on_event: impl Fn(TouchEvent) + Send + 'static) {
+        std::thread::spawn(move || {
+            let mut said: Option<String> = None;
+            let mut logged_first = false;
+            let mut say = |line: String| {
+                if said.as_deref() != Some(line.as_str()) {
+                    crate::log(&line);
+                    said = Some(line);
+                }
+            };
+            // Find the panel, take it over, read it until it's unplugged or Settings
+            // changes, then let go and look again.
+            loop {
+                if !super::CAPTURE.load(SeqCst) {
+                    super::set_status(TouchStatus::Off);
+                    std::thread::sleep(Duration::from_millis(150));
+                    continue;
+                }
+                let generation = super::GENERATION.load(SeqCst);
+                let id = super::chosen_device();
+                let active = || super::CAPTURE.load(SeqCst) && generation == super::GENERATION.load(SeqCst);
+                let found: Vec<Node> = nodes().into_iter().filter(|n| (n.vendor, n.product) == id).collect();
+                if found.is_empty() {
+                    super::set_status(TouchStatus::Failed("touchscreen not found".into()));
+                    say(format!("touch: touchscreen {:04x}:{:04x} not found (is its USB cable connected?); still looking", id.0, id.1));
+                    wait(&active);
+                    continue;
+                }
+                let mut devices = match take_over(&found) {
+                    Ok(devices) => devices,
+                    Err(status) => {
+                        say(format!("touch: can't take over {:04x}:{:04x}: {status:?}", id.0, id.1));
+                        super::set_status(status);
+                        wait(&active);
+                        continue;
+                    }
+                };
+                super::set_status(TouchStatus::On);
+                say(format!("touch: took over {} touch node(s) of {:04x}:{:04x}", devices.len(), id.0, id.1));
+
+                let mut tracker = Tracker::default();
+                let mut target = edge_rect();
+                let mut checked = Instant::now();
+                let mut buf = [InputEvent::default(); 64];
+                'read: while active() {
+                    let mut fds: Vec<libc::pollfd> = devices
+                        .iter()
+                        .map(|g| libc::pollfd { fd: g.file.as_raw_fd(), events: libc::POLLIN, revents: 0 })
+                        .collect();
+                    let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, 150) };
+                    if n < 0 && std::io::Error::last_os_error().kind() != ErrorKind::Interrupted {
+                        break;
+                    }
+                    if checked.elapsed() > Duration::from_secs(3) {
+                        target = edge_rect();
+                        checked = Instant::now();
+                    }
+                    for (g, fd) in devices.iter_mut().zip(&fds) {
+                        if fd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0 {
+                            say("touch: touchscreen unplugged; waiting for it to come back".into());
+                            break 'read;
+                        }
+                        if fd.revents & libc::POLLIN == 0 {
+                            continue;
+                        }
+                        // Drain the node: a grab keeps queuing while we're away.
+                        loop {
+                            let bytes = unsafe {
+                                std::slice::from_raw_parts_mut(buf.as_mut_ptr().cast::<u8>(), buf.len() * EVENT_SIZE)
+                            };
+                            let got = match g.file.read(bytes) {
+                                Ok(0) => break 'read,
+                                Ok(got) => got,
+                                Err(e) if e.kind() == ErrorKind::WouldBlock => break,
+                                Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                                Err(_) => {
+                                    say("touch: touchscreen unplugged; waiting for it to come back".into());
+                                    break 'read;
+                                }
+                            };
+                            let Some(reader) = g.reader.as_mut() else { continue };
+                            for ev in &buf[..got / EVENT_SIZE] {
+                                if !reader.feed(&mut tracker, ev.kind, ev.code, ev.value) {
+                                    continue;
+                                }
+                                let Some(edge) = target else { continue };
+                                while let Some(touch) = tracker.flush_rotated(edge.w, edge.h, edge.rotation) {
+                                    if !logged_first {
+                                        crate::log(&format!("touch: first touch received {touch:?}"));
+                                        logged_first = true;
+                                    }
+                                    on_event(touch);
+                                    if matches!(touch, TouchEvent::Move(..)) {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Closing the files releases the grabs.
+                devices.clear();
+            }
+        });
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn ioctl_numbers_match_the_kernel_headers() {
+            assert_eq!(super::EVIOCGRAB, 0x4004_4590);
+            assert_eq!(super::eviocgabs(0x35), 0x8018_4575);
+            assert_eq!(super::EVENT_SIZE, 24);
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -708,6 +1062,52 @@ mod mac {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A type B multitouch tap as the kernel reports it: slot, tracking ID, position, frame end.
+    #[test]
+    fn evdev_multitouch_tap_and_drag() {
+        use evdev::*;
+        let mut t = Tracker::default();
+        let mut r = EvdevReader::new(0, true, (0, 4095), (0, 4095));
+        for (k, c, v) in [(EV_ABS, ABS_MT_SLOT, 0), (EV_ABS, ABS_MT_TRACKING_ID, 7), (EV_ABS, ABS_MT_POSITION_X, 4095), (EV_ABS, ABS_MT_POSITION_Y, 0)] {
+            assert!(!r.feed(&mut t, k, c, v));
+        }
+        assert!(r.feed(&mut t, EV_SYN, SYN_REPORT, 0));
+        assert_eq!(t.flush(2560., 720.), Some(TouchEvent::Down(2559., 0.)));
+        // A second finger in slot 1 changes nothing; the first one moving does.
+        for (k, c, v) in [(EV_ABS, ABS_MT_SLOT, 1), (EV_ABS, ABS_MT_TRACKING_ID, 8), (EV_ABS, ABS_MT_POSITION_X, 0),
+            (EV_ABS, ABS_MT_SLOT, 0), (EV_ABS, ABS_MT_POSITION_X, 2048)] {
+            r.feed(&mut t, k, c, v);
+        }
+        assert!(r.feed(&mut t, EV_SYN, SYN_REPORT, 0));
+        assert!(matches!(t.flush(2560., 720.), Some(TouchEvent::Move(x, 0.)) if (x - 1280.3).abs() < 0.5));
+        r.feed(&mut t, EV_ABS, ABS_MT_TRACKING_ID, -1);
+        assert!(r.feed(&mut t, EV_SYN, SYN_REPORT, 0));
+        assert!(matches!(t.flush(2560., 720.), Some(TouchEvent::Up(..))));
+    }
+
+    #[test]
+    fn evdev_single_touch_uses_btn_touch_and_ignores_slots() {
+        use evdev::*;
+        let mut t = Tracker::default();
+        let mut r = EvdevReader::new(64, false, (0, 1000), (0, 500));
+        r.feed(&mut t, EV_ABS, ABS_MT_SLOT, 3);
+        r.feed(&mut t, EV_ABS, ABS_X, 500);
+        r.feed(&mut t, EV_ABS, ABS_Y, 250);
+        r.feed(&mut t, EV_KEY, BTN_TOUCH, 1);
+        r.feed(&mut t, EV_SYN, SYN_REPORT, 0);
+        assert_eq!(t.flush(1000., 100.), Some(TouchEvent::Down(500., 50.)));
+        r.feed(&mut t, EV_KEY, BTN_TOUCH, 0);
+        assert_eq!(t.flush(1000., 100.), Some(TouchEvent::Up(500., 50.)));
+    }
+
+    #[test]
+    fn direct_input_reads_the_last_properties_word() {
+        assert!(direct_input("2\n"));
+        assert!(direct_input("0 0 2"));
+        assert!(!direct_input("1\n")); // a touchpad is a pointer device
+        assert!(!direct_input(""));
+    }
 
     #[test]
     fn automatic_means_the_edge_and_a_choice_means_that_panel() {

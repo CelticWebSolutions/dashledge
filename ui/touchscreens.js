@@ -19,3 +19,15 @@ export function touchscreenOptions(found, vendor, product) {
   }
   return options;
 }
+
+// On Linux, reading the panel needs access to its input nodes. The .deb installs this
+// rule for the Edge (`src-tauri/linux/70-dashledge-touch.rules`); for the AppImage or
+// another panel, Settings shows the one command that installs it for the chosen panel.
+export function linuxTouchRule(vendor, product) {
+  const id = vendor && product ? {vendor, product} : EDGE_TOUCH;
+  return 'SUBSYSTEM=="input", ATTRS{id/vendor}=="' + hex(id.vendor) + '", ATTRS{id/product}=="' + hex(id.product) + '", TAG+="uaccess"';
+}
+export function linuxTouchCommand(vendor, product) {
+  return "echo '" + linuxTouchRule(vendor, product) + "' | sudo tee /etc/udev/rules.d/70-dashledge-touch.rules"
+    + ' && sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=input --action=change';
+}

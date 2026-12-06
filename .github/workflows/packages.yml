@@ -126,6 +126,10 @@ jobs:
           grep -E '/runtime/node$' deb.txt
           grep -E '/runtime/Node\.LICENSE$' deb.txt
           grep -E '/widgets/packages/weather/widget\.json$' deb.txt
+          # Direct touch: the udev rule that lets the signed-in user read the Edge's panel, and the
+          # script that applies it to a panel already plugged in.
+          grep -E '(^| |/)usr/lib/udev/rules\.d/70-dashledge-touch\.rules$' deb.txt
+          dpkg-deb -I "$deb" postinst | grep -q 'udevadm trigger'
           if grep -E 'widget-runtime|\.tar\.xz$' deb.txt; then echo 'The download cache was packaged.'; exit 1; fi
           appimage=$(ls src-tauri/target/release/bundle/appimage/*.AppImage)
           chmod +x "$appimage"
