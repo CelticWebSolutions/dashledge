@@ -391,12 +391,36 @@ fn ensure_main(app:&tauri::AppHandle)->Result<(),String>{
         // Out of the taskbar, like the Mac's Dock (the Accessory policy): the Edge window
         // only ever fills the Edge and comes back from the tray's Show on Edge. Settings
         // and the preview are separate windows and stay in the taskbar.
-        WebviewWindowBuilder::new(app,"main",WebviewUrl::App("edge.html".into()))
+        // On Windows a tap on the Edge would activate the window and take the keyboard from
+        // the app the user is typing in, so the window never activates on its own; a tap on a
+        // text field brings it forward (`focus_window`).
+        let win=WebviewWindowBuilder::new(app,"main",WebviewUrl::App("edge.html".into()))
             .on_web_resource_request(widget_host::serve).title("Dashledge").decorations(false)
             .skip_taskbar(cfg!(not(target_os = "macos")))
+            .focusable(!cfg!(windows))
             .background_color(tauri::window::Color(0,0,0,255)).visible(false).build().map_err(|e|e.to_string())?;
+        #[cfg(windows)]
+        watch_taps(&win);
+        #[cfg(not(windows))]
+        let _=win;
     }
     Ok(())
+}
+
+/// Windows: tell the page where each finger comes down on the Edge, so the package bridge
+/// knows a real touch reached a view (`touchedRecently`), as the Mac and Linux paths say
+/// with every touch they deliver. Once the user leaves a text field for another app, the
+/// window goes back to not activating on a tap.
+#[cfg(windows)]
+fn watch_taps(win:&WebviewWindow){
+    let Ok(hwnd)=win.hwnd() else{return};
+    let (hwnd,page)=(hwnd.0 as isize,win.clone());
+    let _=win.run_on_main_thread(move||touch::win::watch(hwnd,move|x,y|{
+        let scale=page.scale_factor().unwrap_or(1.0);
+        let _=page.eval(format!("window.__edgeTouched&&window.__edgeTouched({:.1},{:.1})",x/scale,y/scale));
+    }));
+    let back=win.clone();
+    win.on_window_event(move|event|if let tauri::WindowEvent::Focused(false)=event{let _=back.set_focusable(false);});
 }
 
 /// "Show on Edge" in the menu bar: put the window back on the Edge.
@@ -415,7 +439,54 @@ pub(crate) fn show_on_edge(app: &tauri::AppHandle) {
 /// Called from ui/touch.js and the package bridge.
 #[tauri::command]
 fn focus_window(window: WebviewWindow) {
+    // The Edge window on Windows never activates by itself: let it take the keyboard now.
+    // Then WebView2 gets the keyboard too, which bringing the window forward doesn't give it.
+    // Both run on the main thread, after the queued change to focusable.
+    #[cfg(windows)]
+    if window.label() == "main" {
+        let _ = window.set_focusable(true);
+        if let Ok(hwnd) = window.hwnd() {
+            let (hwnd, webview) = (hwnd.0 as isize, AsRef::<tauri::Webview>::as_ref(&window).clone());
+            let _ = window.run_on_main_thread(move || {
+                touch::win::bring_forward(hwnd);
+                let _ = webview.set_focus();
+            });
+            return;
+        }
+    }
     let _ = window.set_focus();
+}
+
+/// The Edge window is hidden on purpose, for Windows' touch setup, so nothing puts it back.
+static STEPPED_ASIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Windows' own touchscreen setup, from Settings › Display & touch. The Edge window stays
+/// above everything on its display, so it steps aside until the tool closes, or the tool's
+/// "tap this screen" would be hidden behind it.
+#[tauri::command]
+fn open_touch_setup(window: WebviewWindow, app: tauri::AppHandle) -> Result<(), String> {
+    if window.label() != "settings" {
+        return Err("Open Settings to set up touch".into());
+    }
+    #[cfg(windows)]
+    {
+        // The watcher below would put a hidden Edge window straight back.
+        STEPPED_ASIDE.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = main.hide();
+        }
+        let back = move |app: &tauri::AppHandle| {
+            STEPPED_ASIDE.store(false, std::sync::atomic::Ordering::Relaxed);
+            show_on_edge(app);
+        };
+        let done = app.clone();
+        return touch::win::open_setup(move || back(&done)).inspect_err(|_| back(&app));
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Err("Touch setup is Windows' own; other systems set touch up in Dashledge".into())
+    }
 }
 
 /// "on", "needsPermission", "failed", … for showing touch status in the UI.
@@ -507,6 +578,7 @@ pub fn run() {
             widget_host::widget_close,
             widget_host::widget_model_action,
             focus_window,
+            open_touch_setup,
             touch_status,
             instruments::read_metrics,
             instruments::spotify,
@@ -625,7 +697,9 @@ pub fn run() {
                         last=None; continue;
                     };
                     let now = touch::edge_rect();
-                    let knocked_out = now.is_some_and(|r| !on_edge(&win, r));
+                    // Hidden on purpose while Windows' touch setup is open.
+                    let aside = STEPPED_ASIDE.load(std::sync::atomic::Ordering::Relaxed);
+                    let knocked_out = !aside && now.is_some_and(|r| !on_edge(&win, r));
                     if now != last || knocked_out {
                         if now != last {
                             log(if now.is_some() {

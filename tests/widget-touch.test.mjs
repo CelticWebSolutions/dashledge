@@ -134,3 +134,62 @@ test('a slider outside a scrolling list follows the finger from the first touch'
   touch('move',300,60);touch('up',300,60);
   assert.deepEqual(events.slice(1),[['input',50],['input',50],['change',50]]);
 });
+
+// Windows delivers touch itself, as trusted pointer events, and the browser would claim a
+// drag as its own pan. The page turns the pan off, scrolls with the finger itself, and
+// learns from Rust which package frame a finger came down on.
+test('system touch: no browser pan, the finger scrolls, a tapped field asks for the window, and a tap marks its package frame',async()=>{
+  const source=await readFile(new URL('../ui/touch.js',import.meta.url),'utf8');
+  class Event{constructor(type,options){this.type=type;Object.assign(this,options)}}
+  const listeners={},appended=[],invoked=[];
+  const list={tagName:'DIV',scrollTop:0,scrollHeight:900,clientHeight:300,scrollWidth:100,clientWidth:100,parentElement:null,
+    closest:()=>null,scrollBy(o){assert.equal(o.behavior,'instant');this.scrollTop+=o.top??0}};
+  const field={tagName:'INPUT',parentElement:list,closest:q=>q.includes('input')?field:null,focused:0,focus(){this.focused++}};
+  const packageFrame={tagName:'IFRAME',dataset:{packageFrame:'weather'}};
+  let under=list;
+  const doc={addEventListener:(type,cb)=>{listeners[type]=cb},createElement:()=>({dataset:{},textContent:''}),
+    head:{append:node=>appended.push(node)},querySelector:()=>null,elementFromPoint:()=>under,
+    defaultView:{getComputedStyle:node=>({overflowY:node===list?'auto':'visible',overflowX:'hidden'})}};
+  list.ownerDocument=field.ownerDocument=doc;
+  const win={innerWidth:1920,innerHeight:540,addEventListener(){},dispatchEvent(){},
+    __TAURI__:{core:{invoke:command=>{invoked.push(command);return Promise.resolve()}}}};
+  vm.runInNewContext(source,{window:win,document:doc,CustomEvent:Event});
+  assert.equal(appended.length,1);assert.match(appended[0].textContent,/touch-action:none!important/);
+  const at=(target,x,y,pointerType='touch')=>({isTrusted:true,isPrimary:true,button:0,pointerId:7,pointerType,target,clientX:x,clientY:y});
+  const drag=(target,points,pointerType)=>{listeners.pointerdown(at(target,...points[0],pointerType));
+    for(const p of points.slice(1))listeners.pointermove(at(target,...p,pointerType));listeners.pointerup(at(target,...points.at(-1),pointerType))};
+  drag(list,[[500,400],[500,350],[502,300]]);
+  assert.equal(list.scrollTop,100,'the list follows the finger');
+  // A mouse drag leaves scrolling to the wheel, as before.
+  drag(list,[[500,400],[500,300]],'mouse');assert.equal(list.scrollTop,100);
+  drag(field,[[300,200]]);assert.deepEqual(invoked,['focus_window']);assert.equal(field.focused,1);
+  drag(field,[[300,200]],'mouse');assert.deepEqual(invoked,['focus_window'],'a mouse click needs no help: it brings the window forward itself');
+  // A tap Windows reports over a package frame marks that frame, and only a frame.
+  win.__edgeTouched(400,300);assert.equal(packageFrame.__lastTouch,undefined);
+  under=packageFrame;const before=Date.now();win.__edgeTouched(400,300);
+  assert.ok(packageFrame.__lastTouch>=before);
+});
+
+test('in a package view, system touch scrolls with the finger and a tapped field asks the host for the window',async()=>{
+  const script=await readFile(new URL('../ui/package-sdk.js',import.meta.url),'utf8');
+  class Event{constructor(type,options){this.type=type;Object.assign(this,options)}}
+  const listeners=new Map(),sent=[],appended=[];
+  const host={postMessage:message=>sent.push(message)};
+  const list={tagName:'DIV',scrollTop:0,scrollHeight:4000,clientHeight:600,scrollWidth:800,clientWidth:800,parentElement:null,
+    closest:()=>null,scrollBy(o){assert.equal(o.behavior,'instant');this.scrollTop+=o.top??0}};
+  const field={tagName:'INPUT',parentElement:list,closest:q=>q.includes('input')?field:null,focused:0,focus(){this.focused++}};
+  const window={parent:host,innerWidth:1200,innerHeight:600,addEventListener(){},dispatchEvent(){}};
+  const document={documentElement:{dataset:{},style:{setProperty(){}}},head:{append:node=>appended.push(node)},
+    createElement:()=>({textContent:''}),addEventListener:(name,cb,capture)=>{if(capture)listeners.set(name,cb)},querySelector:()=>null,elementFromPoint:()=>list};
+  vm.runInNewContext(script,{window,document,Event,PointerEvent:Event,MouseEvent:Event,setTimeout,innerWidth:1200,innerHeight:600,
+    getComputedStyle:node=>({overflowY:node===list?'auto':'visible',overflowX:'hidden'})});
+  assert.ok(appended.some(node=>/touch-action:none!important/.test(node.textContent)));
+  const at=(target,x,y,pointerType='touch')=>({isTrusted:true,isPrimary:true,button:0,pointerId:3,pointerType,target,clientX:x,clientY:y});
+  listeners.get('pointerdown')(at(list,600,500));
+  for(const y of [470,420,380])listeners.get('pointermove')(at(list,600,y));
+  listeners.get('pointerup')(at(list,600,380));
+  assert.equal(list.scrollTop,120,'the list follows the finger');
+  listeners.get('pointerdown')(at(field,300,100));listeners.get('pointerup')(at(field,300,100));
+  assert.ok(sent.some(message=>message.type==='focus-window'));
+  assert.equal(field.focused,1,'the tap itself left the field unfocused');
+});

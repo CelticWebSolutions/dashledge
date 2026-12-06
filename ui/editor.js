@@ -1702,6 +1702,8 @@ function touchState(d,prefs){
   if(!d)return ['Checking touch','muted'];
   if(d.touch?.state==='unsupported')return ['System touch','muted'];
   if(!d.enabled)return ['Touch released while the Edge is off','muted'];
+  // Windows keeps the panel, so there is no direct touch to turn off; it has to map it to the Edge.
+  if(system==='windows')return {on:['Touch on','ok'],needsMapping:['Touch on another display','warning'],failed:['No touchscreen','muted'],off:['Waiting for the Edge','muted']}[d.touch?.state]||['Checking touch','muted'];
   if(!prefs.directTouch)return ['Direct touch off','muted'];
   return {on:['Touch on','ok'],starting:['Connecting touch','muted'],needsPermission:[onMac?'Touch needs Input Monitoring':'Touch needs access','warning'],failed:['Touch unavailable','danger']}[d.touch?.state]||['Touch off','muted'];
 }
@@ -2105,6 +2107,23 @@ function displayTab(){
       code,copy);
     permission.replaceChildren(block);
   };
+  // Windows: the panel stays Windows' own touchscreen, so its taps reach the Edge only once
+  // Windows maps it to the Edge's display. Say where they go now and offer Windows' setup.
+  let windowsMapping='';
+  const drawWindowsMapping=d=>{
+    const state=d.enabled&&d.connected?d.touch?.state:'',next=JSON.stringify([state,d.touch?.detail]);
+    if(next===windowsMapping)return;
+    windowsMapping=next;
+    if(state!=='needsMapping'&&state!=='failed'){permission.replaceChildren();return}
+    const block=el('div','desk-access');
+    // The badge already says No touchscreen; the block says why.
+    if(state==='failed'){block.append(el('small','sub',d.touch.detail||'Windows doesn’t see the Edge’s touchscreen.'));permission.replaceChildren(block);return}
+    const setup=button('Set up touch',async()=>{try{await invoke('open_touch_setup')}catch(e){notice(String(e))}});
+    block.append(el('strong','','Taps go to '+(d.touch.detail==='no display'?'no display':d.touch.detail)),
+      el('small','sub','Windows sends the Edge’s taps to another display. Set up touch opens Windows’ own setup, which may ask for an administrator. When a screen turns white, press Enter until the Edge shows it, then tap the Edge.'),
+      setup);
+    permission.replaceChildren(block);
+  };
   // Touch: direct touch, the touchscreen, its permission, and a test tap.
   const touchBadge=badge(),status=el('small','sub desk-status'),retry=button('Retry',async()=>{try{await invoke('retry_touch');refresh()}catch(e){notice(String(e))}});
   status.setAttribute('role','status');
@@ -2137,10 +2156,13 @@ function displayTab(){
   if(onMac||system==='linux')touch.append(cardHead('Touch',touchBadge),
     line('Direct touch',preference('directTouch','checkbox'),onMac?'Taps go to Dashledge; your Mac’s pointer stays where it is.':'Taps go to Dashledge; your pointer stays where it is, and no other window sees them.'),
     touchPick,permission,stuck,testRow,another);
-  // On Windows the panel stays the system's touchscreen, so the card says how to point it at the Edge.
-  else touch.append(cardHead('Touch',touchBadge),el('p','sub','Direct touch works only on the Mac for now. Here the Edge’s panel works as an ordinary touchscreen, so a tap goes to whatever is under it.'),
-    el('p','sub',system==='windows'?'If taps land on the wrong display, open Control Panel › Tablet PC Settings, choose Setup, and tap the Edge when Windows asks.'
-      :'If taps land on the wrong display, map the touchscreen to the Edge in your desktop’s display or touchscreen settings.'));
+  // On Windows the panel stays the system's touchscreen: the card checks that Windows maps it
+  // to the Edge and offers Windows' own setup when it doesn't.
+  else if(system==='windows')touch.append(cardHead('Touch',touchBadge),
+    el('p','sub','The Edge’s panel stays Windows’ own touchscreen. A tap on the Edge goes to Dashledge without taking the keyboard from the app you’re typing in.'),
+    permission,touchPick,testRow,another);
+  else touch.append(cardHead('Touch',touchBadge),el('p','sub','Here the Edge’s panel works as an ordinary touchscreen, so a tap goes to whatever is under it.'),
+    el('p','sub','If taps land on the wrong display, map the touchscreen to the Edge in your desktop’s display or touchscreen settings.'));
 
   // Dock: keep the macOS Dock off the Edge. One status line; the details sit behind About.
   const dockBadge=badge(),dockStatus=el('p','desk-status-line'),dockLayout=el('div','dock-layout'),dockPermission=el('div','desk-slot'),dockWhy=el('p','sub');
@@ -2217,14 +2239,15 @@ function displayTab(){
     // Retry only when touch is stuck; while it works, there is nothing to retry.
     retry.hidden=!['failed','needsPermission','starting'].includes(d.touch?.state)||!d.enabled||!prefs.directTouch;
     stuck.hidden=retry.hidden;
-    tryTouch.disabled=!d.enabled||!d.connected||!prefs.directTouch;
-    tryTouch.title=tryTouch.disabled?'Turn on Show on the Edge and direct touch first.':'';
+    tryTouch.disabled=!d.enabled||!d.connected||(!prefs.directTouch&&system!=='windows');
+    tryTouch.title=tryTouch.disabled?(system==='windows'?'Turn on Show on the Edge first.':'Turn on Show on the Edge and direct touch first.'):'';
     paintDevice(d);
     drawTouchPick(d);
     if(onMac){
       drawDock(d);
       permission.replaceChildren(permissionRow('Input Monitoring','How macOS lets Dashledge read the touch panel.','inputMonitoring',accessValue(signals.access||{},'inputMonitoring')));
     }else if(system==='linux')drawLinuxAccess(d,prefs);
+    else if(system==='windows')drawWindowsMapping(d);
     const next=JSON.stringify([d.displays,d.edgeAt,d.enabled,d.connected,d.size,prefs.display,dockView?.state,dockView?.side,desktopPins.pins,desktopPins.spaces?.active]);
     if(next===signature)return;
     signature=next;

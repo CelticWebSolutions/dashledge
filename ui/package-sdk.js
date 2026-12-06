@@ -396,19 +396,32 @@
     else target.dispatchEvent(new MouseEvent('click', options));
   }
 
-  // Mouse and trackpad input in the preview window: same page-swipe rules.
+  // Mouse and trackpad input in the preview window, and touch the system delivers itself
+  // (Windows): same page-swipe rules. The browser would claim a finger's drag as its own pan
+  // and cancel it, so it gets none here and a finger scrolls the content as direct touch does.
+  if (typeof document.createElement === 'function') {
+    const noPan = document.createElement('style');
+    noPan.textContent = '*,*::before,*::after{touch-action:none!important}';
+    (document.head || document.documentElement)?.append(noPan);
+  }
   let browser, suppressClick = false;
   document.addEventListener('pointerdown', e => {
     if (!e.isTrusted || !e.isPrimary || e.button !== 0) return;
     suppressClick = false;
     const scrollX = scroller(e.target, 'x');
-    browser = {id: e.pointerId, x: e.clientX, y: e.clientY, scrollX,
+    browser = {id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, scrollX, scrollY: scroller(e.target, 'y'),
       left: scrollX?.scrollLeft || 0, max: scrollX ? scrollX.scrollWidth - scrollX.clientWidth : 0,
       bezel: e.clientX <= 24 || e.clientX >= innerWidth - 24,
       blocked: !!(e.target.closest('input,textarea,select,[contenteditable=true]') || document.querySelector('dialog[open]'))};
   }, true);
   document.addEventListener('pointermove', e => {
-    if (e.isTrusted && browser?.id === e.pointerId) decideBrowser(browser, e.clientX, e.clientY);
+    const g = browser;
+    if (!e.isTrusted || g?.id !== e.pointerId) return;
+    decideBrowser(g, e.clientX, e.clientY);
+    if (e.pointerType !== 'touch') return;
+    if (g.axis === 'x' && !g.page) g.scrollX?.scrollBy({left: g.lastX - e.clientX, behavior: 'instant'});
+    if (g.axis === 'y') g.scrollY?.scrollBy({top: g.lastY - e.clientY, behavior: 'instant'});
+    g.lastX = e.clientX; g.lastY = e.clientY;
   }, true);
   function decideBrowser(g, x, y) {
     const dx = x - g.x, dy = y - g.y;
@@ -429,6 +442,11 @@
     } else if (g.axis === 'y' && !g.blocked && e.clientY < g.y) {
       // An upward drag may start on the display's home strip; the host knows where this frame sits.
       send({type: 'lift', from: [g.x, g.y], to: [e.clientX, e.clientY]});
+    } else if (e.pointerType === 'touch' && !g.axis && e.target?.closest?.('input,textarea,[contenteditable=true]')) {
+      // A tapped text field asks for the window, so a keyboard types into it. The tap didn't
+      // focus it, because the window doesn't activate on touch, so focus it here.
+      send({type: 'focus-window'});
+      e.target.closest('input,textarea,[contenteditable=true]').focus({preventScroll: true});
     }
   }, true);
   document.addEventListener('pointercancel', e => { if (e.isTrusted) browser = null; }, true);

@@ -17,7 +17,15 @@
 //! (`EVIOCGRAB`), so the compositor stops turning touches into pointer input
 //! anywhere. Reading needs access to the nodes: the .deb installs a udev rule
 //! that gives it to the signed-in user, and Settings shows the rule otherwise.
-// The Mac and Linux drive this module; elsewhere its logic compiles but nothing calls it.
+//!
+//! Windows lets no program take a touchscreen over, so there the panel stays the
+//! system's: Windows turns each tap into pointer input for the window under it. Two
+//! things make that work for the Edge. Windows must map the panel to the Edge's
+//! display (Tablet PC Settings › Setup), which `win::status` checks against the
+//! pointer devices it reports. And the Edge window never activates on a tap, so the
+//! app the user is typing in keeps the keyboard; `win::watch` still sees each tap, so
+//! the page can tell a view a real touch reached it, as the Mac and Linux paths do.
+// The Mac, Linux and Windows drive parts of this module; the rest compiles everywhere.
 #![cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 
 use std::collections::HashMap;
@@ -204,6 +212,52 @@ pub fn direct_input(properties: &str) -> bool {
     properties.split_whitespace().last().and_then(|w| u64::from_str_radix(w, 16).ok()).is_some_and(|bits| bits & 0x2 != 0)
 }
 
+/// A touchscreen Windows reports, and the display it maps that panel's touches to
+/// (Windows' own name for it, such as `\\.\DISPLAY2`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PointerScreen {
+    pub vendor: u16,
+    pub product: u16,
+    pub name: String,
+    pub monitor: Option<String>,
+}
+
+/// The USB vendor and product in a Windows device path such as
+/// `\\?\HID#VID_27C0&PID_0859&MI_00&Col01#...`.
+pub fn hid_ids(path: &str) -> Option<(u16, u16)> {
+    let upper = path.to_ascii_uppercase();
+    let hex = |key: &str| -> Option<u16> {
+        let at = upper.find(key)? + key.len();
+        let digits = upper.get(at..at + 4)?;
+        u16::from_str_radix(digits, 16).ok()
+    };
+    Some((hex("VID_")?, hex("PID_")?))
+}
+
+/// What Settings calls a display Windows names `\\.\DISPLAYn`: Display n.
+pub fn display_label(raw: &str) -> String {
+    match raw.strip_prefix(r"\\.\DISPLAY").filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())) {
+        Some(n) => format!("Display {n}"),
+        None => raw.to_string(),
+    }
+}
+
+/// Whether touch reaches the Edge on Windows: the chosen touchscreen (`chosen`, from
+/// `target_device`) must be connected and mapped to the display Dashledge shows on,
+/// whose ID (`displays`) starts with Windows' name for it.
+pub fn windows_status(screens: &[PointerScreen], chosen: (i64, i64), edge: Option<&str>) -> TouchStatus {
+    let Some(screen) = screens.iter().find(|s| (s.vendor as i64, s.product as i64) == chosen) else {
+        return TouchStatus::Failed("Windows doesn’t see the Edge’s touchscreen. Check its USB cable.".into());
+    };
+    let Some(edge) = edge else { return TouchStatus::Off };
+    let base = edge.split('#').next().unwrap_or(edge);
+    match screen.monitor.as_deref() {
+        Some(monitor) if monitor.eq_ignore_ascii_case(base) => TouchStatus::On,
+        Some(monitor) => TouchStatus::NeedsMapping(display_label(monitor)),
+        None => TouchStatus::NeedsMapping("no display".into()),
+    }
+}
+
 /// The Edge's bounds in global screen points (macOS's own coordinates, which
 /// already account for each display's scaling). None if it isn't connected.
 /// Off the Mac, each display's position and size divided by its own scale, as
@@ -339,6 +393,8 @@ pub enum TouchStatus {
     Off,
     On,
     NeedsPermission,
+    /// Windows maps the touchscreen to another display, named in the detail.
+    NeedsMapping(String),
     Failed(String),
     Unsupported,
 }
@@ -346,6 +402,9 @@ pub enum TouchStatus {
 static STATUS: std::sync::Mutex<TouchStatus> = std::sync::Mutex::new(TouchStatus::Starting);
 
 pub fn status() -> TouchStatus {
+    #[cfg(windows)]
+    return win::status();
+    #[cfg(not(windows))]
     if cfg!(any(target_os = "macos", target_os = "linux")) { STATUS.lock().unwrap().clone() } else { TouchStatus::Unsupported }
 }
 
@@ -379,7 +438,9 @@ pub fn touchscreens() -> Vec<serde_json::Value> {
     return mac::touchscreens();
     #[cfg(target_os = "linux")]
     return linux::touchscreens();
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    return win::touchscreens();
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     Vec::new()
 }
 
@@ -1059,6 +1120,219 @@ mod mac {
     }
 }
 
+/// Windows: the touchscreens it reports and the displays it maps them to, a watch on
+/// the Edge window that sees each tap, and its own touchscreen setup.
+#[cfg(windows)]
+pub(crate) mod win {
+    use super::{hid_ids, windows_status, PointerScreen, TouchStatus};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::OnceLock;
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, POINT, WPARAM};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, ScreenToClient, MONITORINFO, MONITORINFOEXW};
+    use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId, WaitForSingleObject, INFINITE};
+    use windows_sys::Win32::UI::Controls::{POINTER_DEVICE_INFO, POINTER_DEVICE_TYPE_TOUCH};
+    use windows_sys::Win32::UI::Input::{GetRawInputDeviceInfoW, RIDI_DEVICENAME};
+    use windows_sys::Win32::UI::Input::Pointer::{GetPointerDevices, GetPointerInfo, GetPointerType, POINTER_INFO};
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass, ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow, PT_TOUCH, SW_SHOWNORMAL,
+        WM_PARENTNOTIFY, WM_POINTERACTIVATE, WM_POINTERDOWN,
+    };
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(Some(0)).collect()
+    }
+    fn text(buf: &[u16]) -> String {
+        String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(buf.len())])
+    }
+
+    /// Every touchscreen Windows reports, with the display it maps it to.
+    pub fn pointer_screens() -> Vec<PointerScreen> {
+        let mut count = 0u32;
+        // SAFETY: a null array asks only for the count; the second call fills `count` entries.
+        unsafe {
+            if GetPointerDevices(&mut count, std::ptr::null_mut()) == 0 || count == 0 {
+                return Vec::new();
+            }
+            let mut devices = vec![std::mem::zeroed::<POINTER_DEVICE_INFO>(); count as usize];
+            if GetPointerDevices(&mut count, devices.as_mut_ptr()) == 0 {
+                return Vec::new();
+            }
+            devices.truncate(count as usize);
+            devices
+                .iter()
+                .filter(|d| d.pointerDeviceType == POINTER_DEVICE_TYPE_TOUCH)
+                .filter_map(|d| {
+                    let mut size = 0u32;
+                    GetRawInputDeviceInfoW(d.device, RIDI_DEVICENAME, std::ptr::null_mut(), &mut size);
+                    let mut path = vec![0u16; size.clamp(1, 1024) as usize];
+                    let mut room = path.len() as u32;
+                    if GetRawInputDeviceInfoW(d.device, RIDI_DEVICENAME, path.as_mut_ptr().cast(), &mut room) == u32::MAX {
+                        return None;
+                    }
+                    let (vendor, product) = hid_ids(&text(&path))?;
+                    let mut info: MONITORINFOEXW = std::mem::zeroed();
+                    info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+                    let monitor = (!d.monitor.is_null()
+                        && GetMonitorInfoW(d.monitor, (&mut info as *mut MONITORINFOEXW).cast::<MONITORINFO>()) != 0)
+                        .then(|| text(&info.szDevice));
+                    Some(PointerScreen { vendor, product, name: text(&d.productString), monitor })
+                })
+                .collect()
+        }
+    }
+
+    pub fn touchscreens() -> Vec<serde_json::Value> {
+        let mut seen = Vec::new();
+        pointer_screens()
+            .into_iter()
+            .filter(|s| {
+                let fresh = !seen.contains(&(s.vendor, s.product));
+                seen.push((s.vendor, s.product));
+                fresh
+            })
+            .map(|s| serde_json::json!({"vendor": s.vendor, "product": s.product, "name": s.name, "maker": ""}))
+            .collect()
+    }
+
+    pub fn status() -> TouchStatus {
+        let edge = super::other::edge().map(|d| d.id);
+        windows_status(&pointer_screens(), super::chosen_device(), edge.as_deref())
+    }
+
+    type OnTouch = Box<dyn Fn(HWND, POINT) + Send + Sync>;
+    static ON_TOUCH: OnceLock<OnTouch> = OnceLock::new();
+    static SAW_ACTIVATE: AtomicBool = AtomicBool::new(false);
+    static SAW_NOTIFY: AtomicBool = AtomicBool::new(false);
+
+    /// Calls `on_touch` with the spot, in the window's client pixels, of each finger that
+    /// comes down on `hwnd`, the Edge window. The page under it is WebView2's own window,
+    /// in another process, so the taps reach this one as the messages Windows sends a
+    /// parent: WM_POINTERACTIVATE while the window is inactive, which it stays, and
+    /// WM_PARENTNOTIFY. Run on the thread that owns the window.
+    pub fn watch(hwnd: isize, on_touch: impl Fn(f64, f64) + Send + Sync + 'static) {
+        let _ = ON_TOUCH.set(Box::new(move |hwnd, mut at| {
+            // SAFETY: `hwnd` is the window this message came to; `at` is a local POINT.
+            if unsafe { ScreenToClient(hwnd, &mut at) } != 0 {
+                on_touch(at.x as f64, at.y as f64);
+            }
+        }));
+        // SAFETY: the subclass procedure lives for the program and keeps no data.
+        unsafe { SetWindowSubclass(hwnd as HWND, Some(subclass), 1, 0) };
+    }
+
+    fn touch_at(pointer: u32) -> Option<POINT> {
+        let mut kind = 0;
+        let mut info: POINTER_INFO = unsafe { std::mem::zeroed() };
+        // SAFETY: both point at locals; a pointer this message names may already be gone.
+        unsafe {
+            (GetPointerType(pointer, &mut kind) != 0 && kind == PT_TOUCH && GetPointerInfo(pointer, &mut info) != 0)
+                .then_some(info.ptPixelLocation)
+        }
+    }
+
+    unsafe extern "system" fn subclass(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM, _: usize, _: usize) -> LRESULT {
+        let (pointer, seen, how) = match msg {
+            WM_POINTERACTIVATE => ((wparam & 0xffff) as u32, &SAW_ACTIVATE, "WM_POINTERACTIVATE"),
+            WM_PARENTNOTIFY if (wparam & 0xffff) as u32 == WM_POINTERDOWN => (((wparam >> 16) & 0xffff) as u32, &SAW_NOTIFY, "WM_PARENTNOTIFY"),
+            _ => return DefSubclassProc(hwnd, msg, wparam, lparam),
+        };
+        if let Some(at) = touch_at(pointer) {
+            // Once each, so the log says which way taps reach the Edge window on this system.
+            if !seen.swap(true, Ordering::Relaxed) {
+                crate::log(&format!("touch: taps on the Edge arrive as {how}"));
+            }
+            if let Some(on_touch) = ON_TOUCH.get() {
+                on_touch(hwnd, at);
+            }
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    }
+
+    /// Bring `hwnd` forward with the keyboard, after a tap on a text field in it. Windows
+    /// lets only the app that got the last input take the foreground, and the tap went to
+    /// WebView2's process, so this borrows the foreground thread's right when it must.
+    pub fn bring_forward(hwnd: isize) {
+        let hwnd = hwnd as HWND;
+        // SAFETY: plain window calls; the threads are detached again before returning.
+        unsafe {
+            if GetForegroundWindow() == hwnd || SetForegroundWindow(hwnd) != 0 {
+                return;
+            }
+            let front = GetWindowThreadProcessId(GetForegroundWindow(), std::ptr::null_mut());
+            let me = GetCurrentThreadId();
+            let attached = front != 0 && front != me && AttachThreadInput(me, front, 1) != 0;
+            BringWindowToTop(hwnd);
+            SetForegroundWindow(hwnd);
+            if attached {
+                AttachThreadInput(me, front, 0);
+            }
+        }
+    }
+
+    /// Windows' own tool for telling it which display a touchscreen belongs to (Control
+    /// Panel › Tablet PC Settings › Setup). It asks for an administrator, which only
+    /// ShellExecute can start. `done` runs once the tool closes.
+    pub fn open_setup(done: impl FnOnce() + Send + 'static) -> Result<(), String> {
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let (verb, file, args) = (wide("open"), wide(&format!(r"{root}\System32\MultiDigiMon.exe")), wide("-touch"));
+        let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+        info.fMask = SEE_MASK_NOCLOSEPROCESS;
+        info.lpVerb = verb.as_ptr();
+        info.lpFile = file.as_ptr();
+        info.lpParameters = args.as_ptr();
+        info.nShow = SW_SHOWNORMAL;
+        // SAFETY: the strings outlive the call; Windows fills `hProcess`, closed below.
+        if unsafe { ShellExecuteExW(&mut info) } == 0 {
+            return Err("Windows didn’t open its touchscreen setup.".into());
+        }
+        let process = info.hProcess as usize;
+        std::thread::spawn(move || {
+            if process != 0 {
+                // SAFETY: the handle came from ShellExecuteExW above and is closed once.
+                unsafe {
+                    WaitForSingleObject(process as _, INFINITE);
+                    CloseHandle(process as _);
+                }
+            }
+            // The tool runs once: a second start hands over to the open one and exits, so
+            // wait for every copy to close, for at most an hour.
+            for _ in 0..7200 {
+                if !setup_running() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+            done();
+        });
+        Ok(())
+    }
+
+    /// Whether a Digitizer Calibration Tool is open, by its program's name.
+    fn setup_running() -> bool {
+        // SAFETY: a process snapshot read into a local entry, then closed.
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot == INVALID_HANDLE_VALUE {
+                return false;
+            }
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut found = false;
+            let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+            while more && !found {
+                let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+                found = String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case("MultiDigiMon.exe");
+                more = Process32NextW(snapshot, &mut entry) != 0;
+            }
+            CloseHandle(snapshot);
+            found
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1099,6 +1373,41 @@ mod tests {
         assert_eq!(t.flush(1000., 100.), Some(TouchEvent::Down(500., 50.)));
         r.feed(&mut t, EV_KEY, BTN_TOUCH, 0);
         assert_eq!(t.flush(1000., 100.), Some(TouchEvent::Up(500., 50.)));
+    }
+
+    #[test]
+    fn hid_ids_reads_a_windows_device_path() {
+        assert_eq!(hid_ids(r"\\?\HID#VID_27C0&PID_0859&MI_00&Col01#8&2b1c3f1&0&0000#{4d1e55b2-f16f-11cf-88cb-001111000030}"), Some((0x27c0, 0x0859)));
+        assert_eq!(hid_ids(r"\\?\hid#vid_04f3&pid_2b7c#7&1a&0&0000#{x}"), Some((0x04f3, 0x2b7c)));
+        assert_eq!(hid_ids(r"\\?\HID#VID_27C0#x"), None);
+        assert_eq!(hid_ids("VID_ZZZZ&PID_0859"), None);
+        assert_eq!(hid_ids("VID_27"), None);
+    }
+
+    #[test]
+    fn windows_names_displays_like_settings() {
+        assert_eq!(display_label(r"\\.\DISPLAY2"), "Display 2");
+        assert_eq!(display_label(r"\\.\DISPLAY"), r"\\.\DISPLAY");
+        assert_eq!(display_label("HDMI-1"), "HDMI-1");
+    }
+
+    #[test]
+    fn windows_touch_is_on_only_when_the_panel_maps_to_the_edge() {
+        let edge = (TOUCH_VENDOR_ID, TOUCH_PRODUCT_ID);
+        let panel = |monitor: Option<&str>| PointerScreen { vendor: 0x27c0, product: 0x0859, name: "XENEON EDGE".into(), monitor: monitor.map(str::to_string) };
+        let laptop = PointerScreen { vendor: 0x04f3, product: 0x2b7c, name: "Laptop".into(), monitor: Some(r"\\.\DISPLAY1".into()) };
+        assert_eq!(windows_status(&[laptop.clone(), panel(Some(r"\\.\DISPLAY2"))], edge, Some(r"\\.\DISPLAY2")), TouchStatus::On);
+        // Windows names the same display in either case.
+        assert_eq!(windows_status(&[panel(Some(r"\\.\display2"))], edge, Some(r"\\.\DISPLAY2")), TouchStatus::On);
+        // A second display with the same name in Settings' list still matches Windows' own.
+        assert_eq!(windows_status(&[panel(Some(r"\\.\DISPLAY2"))], edge, Some(r"\\.\DISPLAY2#2")), TouchStatus::On);
+        // The usual trouble with a USB touch monitor: Windows sends its taps to the main display.
+        assert_eq!(windows_status(&[panel(Some(r"\\.\DISPLAY1"))], edge, Some(r"\\.\DISPLAY2")), TouchStatus::NeedsMapping("Display 1".into()));
+        assert_eq!(windows_status(&[panel(None)], edge, Some(r"\\.\DISPLAY2")), TouchStatus::NeedsMapping("no display".into()));
+        // Only the chosen panel counts: a laptop's own touchscreen isn't the Edge's.
+        assert!(matches!(windows_status(&[laptop.clone()], edge, Some(r"\\.\DISPLAY1")), TouchStatus::Failed(_)));
+        assert_eq!(windows_status(&[laptop.clone()], (0x04f3, 0x2b7c), Some(r"\\.\DISPLAY1")), TouchStatus::On);
+        assert_eq!(windows_status(&[panel(Some(r"\\.\DISPLAY2"))], edge, None), TouchStatus::Off);
     }
 
     #[test]

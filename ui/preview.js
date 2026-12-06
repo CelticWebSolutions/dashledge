@@ -1,10 +1,13 @@
 import {invoke} from './common.js';
-import {fitDashboard,displayTouch,loadGeneral} from './general.js';
+import {fitDashboard,displayTouch,displayTouched,loadGeneral} from './general.js';
 const screen=document.querySelector('.preview-screen');
 const frame=screen.firstElementChild;
 const stop=fitDashboard(screen,frame,true);
 if(document.body.classList.contains('edge-output')){
   window.__edgeTouch=displayTouch(frame);
+  window.__edgeTouched=displayTouched(frame);
+  // The bands around a split page are no place for the browser's own pan or zoom either.
+  document.documentElement.style.touchAction='none';
   window.addEventListener('keydown',e=>{
     if(e.altKey&&e.code==='KeyP'){
       e.preventDefault();

@@ -76,3 +76,12 @@ export function displayTouch(frame){
     frame.contentWindow?.__edgeTouch?.(kind,px,py);
   };
 }
+// Windows: where a finger came down on the Edge window, passed to the dashboard so it can
+// mark the package frame under it as really touched.
+export function displayTouched(frame){
+  return (x,y)=>{
+    const rect=frame.getBoundingClientRect();
+    if(!rect.width||!rect.height||x<rect.left||x>=rect.right||y<rect.top||y>=rect.bottom)return;
+    frame.contentWindow?.__edgeTouched?.((x-rect.left)*frame.clientWidth/rect.width,(y-rect.top)*frame.clientHeight/rect.height);
+  };
+}
