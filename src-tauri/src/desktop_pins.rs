@@ -517,6 +517,11 @@ fn monitors() -> Vec<Monitor> {
         main: m["main"].as_bool().unwrap_or(false),
     })).collect()
 }
+/// The displays' arrangement, to notice a change: a new scale or resolution changes a
+/// display's size, which a layer surface needs to know to stay inside it.
+fn layout(monitors: &[Monitor]) -> String {
+    monitors.iter().map(|m| format!("{}@{},{} {}x{};", m.id, m.x, m.y, m.w, m.h)).collect()
+}
 fn display_at(monitors: &[Monitor], x: f64, y: f64) -> String {
     monitors.iter().find(|m| x >= m.x && x < m.x + m.w && y >= m.y && y < m.y + m.h)
         .map(|m| m.id.clone()).unwrap_or_default()
@@ -679,6 +684,9 @@ fn sync_now(app: &tauri::AppHandle) {
         match app.get_webview_window(&label) {
             Some(win) => {
                 let _ = if show { win.show() } else { win.hide() };
+                if show && crate::desktop_layer::refit(&win) {
+                    save_frame(&label);
+                }
             }
             // A window for a Space is only made while that Space is in front.
             None if o.every || active.as_deref() == Some(o.space.as_str()) => {
@@ -730,7 +738,7 @@ pub fn start() {
         let mut last = String::new();
         loop {
             std::thread::sleep(Duration::from_secs(3));
-            let now: String = monitors().iter().map(|m| format!("{}@{},{};", m.id, m.x, m.y)).collect();
+            let now = layout(&monitors());
             if now != last {
                 last = now;
                 sync();
@@ -929,6 +937,14 @@ mod tests {
         assert_eq!(start_frame(&p, A, &monitors, 0).x, 700.);
         assert_eq!(display_at(&monitors, 10., 10.), "M");
         assert_eq!(display_at(&monitors, -10., 10.), "");
+    }
+
+    #[test]
+    fn a_new_scale_or_resolution_counts_as_a_display_change() {
+        let at = |w: f64, h: f64| vec![Monitor { id: "M".into(), x: 0., y: 0., w, h, main: true }];
+        assert_eq!(layout(&at(1920., 1080.)), layout(&at(1920., 1080.)));
+        // 1920 x 1080 at 150 % is 1280 x 720 to windows.
+        assert_ne!(layout(&at(1920., 1080.)), layout(&at(1280., 720.)));
     }
 
     #[test]

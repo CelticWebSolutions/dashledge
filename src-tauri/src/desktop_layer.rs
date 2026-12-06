@@ -300,6 +300,14 @@ fn request_size(win: &tauri::WebviewWindow, w: f64, h: f64) -> Result<(), String
     Ok(())
 }
 
+/// Puts a layer surface back inside a display, when the one it was on shrank (a new scale
+/// or resolution) or went away: nothing else moves it there. True when it moved. On the
+/// main thread.
+pub fn refit(win: &tauri::WebviewWindow) -> bool {
+    let Some(before) = position(win.label()) else { return false };
+    put(win, before.0, before.1, None) && position(win.label()) != Some(before)
+}
+
 /// Moves a pinned window to `x`, `y`: by its margins when it's a layer surface, else
 /// by its position. On the main thread.
 pub fn move_to(win: &tauri::WebviewWindow, x: f64, y: f64) {
