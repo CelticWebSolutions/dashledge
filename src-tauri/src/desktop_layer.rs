@@ -210,6 +210,10 @@ pub fn make_layer(win: &tauri::WebviewWindow, above: bool, frame: (f64, f64, f64
     use gtk::glib::object::{Cast, ObjectType};
     let (Some(s), true) = (shell::get(), layer_shell()) else { return false };
     let Ok(gtk_win) = win.gtk_window() else { return false };
+    // GTK3 never draws a layer surface that holds a WebKit view and has no size request:
+    // the surface is configured but gets no buffer, so the pin stays invisible (KDE Plasma
+    // 6.8, WebKitGTK 4.1). A default size or a resize isn't enough.
+    gtk::prelude::WidgetExt::set_size_request(&gtk_win, frame.2.round() as i32, frame.3.round() as i32);
     let ptr = gtk_win.upcast_ref::<gtk::Window>().as_ptr().cast();
     unsafe {
         (s.init_for_window)(ptr);
@@ -270,6 +274,26 @@ fn put(win: &tauri::WebviewWindow, x: f64, y: f64, size: Option<(f64, f64)>) -> 
 #[cfg(not(target_os = "linux"))]
 fn put(_win: &tauri::WebviewWindow, _x: f64, _y: f64, _size: Option<(f64, f64)>) -> bool {
     false
+}
+
+/// Sizes a pinned window. A layer surface takes the size as its GTK size request too, so
+/// it keeps drawing (`make_layer`) and can still shrink.
+pub fn set_size(win: &tauri::WebviewWindow, w: f64, h: f64) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if position(win.label()).is_some() {
+        let win = win.clone();
+        return crate::on_main_thread(move || request_size(&win, w, h)).unwrap_or(Ok(()));
+    }
+    win.set_size(tauri::LogicalSize::new(w, h)).map_err(|e| e.to_string())
+}
+#[cfg(target_os = "linux")]
+fn request_size(win: &tauri::WebviewWindow, w: f64, h: f64) -> Result<(), String> {
+    use gtk::prelude::*;
+    let gtk_win = win.gtk_window().map_err(|e| e.to_string())?;
+    let (w, h) = (w.round() as i32, h.round() as i32);
+    gtk_win.set_size_request(w, h);
+    gtk_win.resize(w, h);
+    Ok(())
 }
 
 /// Moves a pinned window to `x`, `y`: by its margins when it's a layer surface, else
@@ -353,7 +377,7 @@ pub fn lock_aspect(win: &tauri::WebviewWindow, w: f64, h: f64) -> Result<(), Str
     let size = win.inner_size().map_err(|e| e.to_string())?.to_logical::<f64>(scale);
     let (w, h) = snap((size.width, size.height), (size.width, size.height), aspect);
     if (w - size.width).abs() > 1. || (h - size.height).abs() > 1. {
-        win.set_size(tauri::LogicalSize::new(w, h)).map_err(|e| e.to_string())?;
+        set_size(win, w, h)?;
     }
     Ok(())
 }

@@ -413,7 +413,7 @@ pub fn desktop_window_resize(window: WebviewWindow, w: f64, h: f64, done: bool) 
     if !size_ok(w, h) {
         return Err("Invalid size".into());
     }
-    window.set_size(tauri::LogicalSize::new(w.round(), h.round())).map_err(|e| e.to_string())?;
+    crate::desktop_layer::set_size(&window, w.round(), h.round())?;
     if done {
         save_frame(window.label());
     }
@@ -570,7 +570,7 @@ fn save_frame(label: &str) {
     // Off the Mac a resize ends here, so the window snaps to its widget's shape; the
     // Resized that follows saves it.
     if let Some((w, h)) = crate::desktop_layer::settle(label, saved.as_ref().map(|f| (f.w, f.h)), (s.width, s.height)) {
-        let _ = win.set_size(tauri::LogicalSize::new(w, h));
+        let _ = crate::desktop_layer::set_size(&win, w, h);
         return;
     }
     let frame = placed(saved.as_ref(), (p.x, p.y, s.width, s.height), crate::desktop_layer::placed_here(label), &monitors());
@@ -635,7 +635,7 @@ fn reset_windows(id: &str) {
         for (label, o) in open {
             let Some(win) = app.get_webview_window(&label) else { continue };
             let f = start_frame(&pin, pin.frame_key(&o.space), &monitors, 0);
-            let _ = win.set_size(tauri::LogicalSize::new(f.w, f.h));
+            let _ = crate::desktop_layer::set_size(&win, f.w, f.h);
             crate::desktop_layer::move_to(&win, f.x, f.y);
         }
     });
