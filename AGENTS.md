@@ -175,6 +175,12 @@ For a settings change, configure two placements differently, edit one, cancel a 
 
    Use this command for every public release. Never create a per-widget or per-version wrapper, including one that combines PR preparation with publishing. The script reads the version from the local checkout, clones GitHub’s `main`, runs the tests, builds the public app without personal Run-DMD artwork, signs with the HORIZN INC Developer ID, notarizes and staples the app, and uploads the ZIP and checksum.
 3. **Verify publication.** Confirm that GitHub’s `releases/latest` endpoint returns `v<version>` and lists both `Dashledge-v<version>-macOS-arm64.zip` and its `.sha256` file. Then report the published release URL. Dashledge checks this same endpoint for updates.
+4. **Windows and Linux.** Publishing the release starts **Windows and Linux packages** (`.github/workflows/packages.yml`), which builds from the release's tag and attaches these, each with its `.sha256` file:
+   - `Dashledge-v<version>-windows-x64-setup.exe`;
+   - `Dashledge-v<version>-linux-x64.AppImage`;
+   - `Dashledge-v<version>-linux-x64.deb`.
+
+   It takes about 15 minutes. Until those files are there, Windows and Linux copies of Dashledge aren't offered the update. Confirm the run passed and the six files are listed, or rerun its failed jobs. The Windows installer isn't signed yet.
 
 If a push or merge is blocked, identify the pending branch or PR and the GitHub error so work can resume at that step. If the changes are merged and the current shell lacks signing or notarization access, give the user the exact Mac Terminal command above.
 

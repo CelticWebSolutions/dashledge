@@ -2,9 +2,13 @@ name: Windows and Linux packages
 
 # Builds the unsigned Windows installer and the Linux AppImage and .deb, checks each one
 # carries the Node runtime and the bundled widgets, and keeps them as workflow artifacts.
-# They aren't release assets: public releases are still the Mac's (AGENTS.md → Cutting a
-# public Dashledge release). Runs with a read-only token and no secrets.
+# When a release is published (AGENTS.md → Cutting a public Dashledge release), it builds
+# them again from the release's tag, without a cache, and attaches them to that release
+# under the names the update check looks for (general::release_asset). Only that last job
+# can write, and only to releases; the rest run with a read-only token and no secrets.
 on:
+  release:
+    types: [published]
   workflow_dispatch:
   push:
     branches: [main]
@@ -37,7 +41,9 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # A release builds from nothing, with no cache another run left behind.
+      - if: github.event_name != 'release'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -57,7 +63,7 @@ jobs:
           grep -Ei 'runtime[\\/]node\.exe' contents.txt
           grep -Ei 'runtime[\\/]Node\.LICENSE' contents.txt
           grep -Ei 'widgets[\\/]packages[\\/]weather[\\/]widget\.json' contents.txt
-          ! grep -Ei 'widget-runtime|\.tar\.xz|node-v24.*\.zip' contents.txt
+          if grep -Ei 'widget-runtime|\.tar\.xz|node-v24.*\.zip' contents.txt; then echo 'The download cache was packaged.'; exit 1; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dashledge-windows-x64-unsigned
@@ -82,7 +88,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
             libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev libsoup-3.0-dev \
             libjavascriptcoregtk-4.1-dev pkg-config file
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # A release builds from nothing, with no cache another run left behind.
+      - if: github.event_name != 'release'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -99,7 +107,7 @@ jobs:
           grep -E '/runtime/node$' deb.txt
           grep -E '/runtime/Node\.LICENSE$' deb.txt
           grep -E '/widgets/packages/weather/widget\.json$' deb.txt
-          ! grep -E 'widget-runtime|\.tar\.xz$' deb.txt
+          if grep -E 'widget-runtime|\.tar\.xz$' deb.txt; then echo 'The download cache was packaged.'; exit 1; fi
           appimage=$(ls src-tauri/target/release/bundle/appimage/*.AppImage)
           chmod +x "$appimage"
           (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract >/dev/null)
@@ -114,3 +122,38 @@ jobs:
             src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
           retention-days: 14
+
+  publish:
+    name: Attach to the release
+    if: github.event_name == 'release'
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: built
+      # Tauri names each package for the app's version, so a tag that doesn't match the
+      # version in the app finds nothing and attaches nothing.
+      - name: Name, checksum and attach the packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          version="${TAG#v}"
+          mkdir assets
+          take() {
+            found=$(find built -type f -name "$1")
+            if [ "$(printf '%s' "$found" | grep -c .)" != 1 ]; then echo "Expected one $1, found: ${found:-none}"; exit 1; fi
+            cp "$found" "assets/$2"
+          }
+          take "Dashledge_${version}_x64-setup.exe" "Dashledge-${TAG}-windows-x64-setup.exe"
+          take "Dashledge_${version}_amd64.AppImage" "Dashledge-${TAG}-linux-x64.AppImage"
+          take "Dashledge_${version}_amd64.deb" "Dashledge-${TAG}-linux-x64.deb"
+          cd assets
+          for file in *; do sha256sum "$file" > "$file.sha256"; done
+          gh release upload "$TAG" ./* --repo "$REPO" --clobber
+          ls -l
