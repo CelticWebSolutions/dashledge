@@ -571,10 +571,12 @@ fn save_frame(label: &str) {
         return;
     }
     let scale = win.scale_factor().unwrap_or(1.0);
-    // A layer surface has no frame, and GTK's frame extents for one are wrong on Sway
-    // (552x170 for a 282x397 pin), so its size is the inner size.
-    let layer = crate::desktop_layer::position(label).is_some();
-    let size = if layer { win.inner_size() } else { win.outer_size() };
+    // Off the Mac the size saved and settled is the inner size: the one `open_window` and
+    // `set_size` set and the widget's shape is measured on. A Windows window keeps its
+    // invisible resize borders without decorations, so its outer size is larger; snapping
+    // that and setting it as the inner size grew the window on every pass, without end.
+    // GTK's frame extents for a layer surface are wrong too (552x170 for a 282x397 pin on Sway).
+    let size = if cfg!(target_os = "macos") { win.outer_size() } else { win.inner_size() };
     let (Ok(p), Ok(s)) = (win.outer_position(), size) else { return };
     let (mut p, s) = (p.to_logical::<f64>(scale), s.to_logical::<f64>(scale));
     // A layer surface reports no position; Dashledge keeps it.
