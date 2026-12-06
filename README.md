@@ -94,6 +94,7 @@ Each screenshot is one page at the EDGE’s native 2560 × 720. Open [dashledge.
 | | |
 | --- | --- |
 | **Mac** | Apple silicon (M1 or later): MacBook Air and Pro, Mac mini, Mac Studio, iMac, Mac Pro. The release is an Apple silicon build. |
+| **Windows or Linux** | 64-bit Intel or AMD. See [Windows and Linux](#windows-and-linux). |
 | **Display** | CORSAIR XENEON EDGE, 14.5″, 2560 × 720 at 60 Hz, in landscape. Portrait runs, but widgets are designed for the wide panel. |
 | **Connection** | One USB-C cable with DisplayPort Alt Mode for picture and touch, or HDMI for picture plus USB-C for touch. |
 | **Another touch monitor?** | A USB-C or HDMI touch monitor whose touch panel connects over USB as a standard HID touchscreen can stand in for the EDGE. See [Use another touch monitor](#use-another-touch-monitor). |
@@ -118,6 +119,15 @@ To check the download, keep the `.sha256` file published beside it in the same f
 ```sh
 shasum -a 256 -c Dashledge-v<version>-macOS-arm64.zip.sha256
 ```
+
+#### Windows and Linux
+
+Each release also has a Windows installer and Linux packages, beside the Mac build. Some widgets, such as Reminders and Parallels, need a Mac and don't appear there.
+
+- **Windows:** download `Dashledge-v<version>-windows-x64-setup.exe` and run it. The installer isn't code-signed yet, so the first time Windows says **Windows protected your PC**. Choose **More info**, then **Run anyway**. On a PC with **Smart App Control** turned on, Windows blocks unsigned apps without offering that choice.
+- **Linux:** download `Dashledge-v<version>-linux-x64.AppImage`, make it executable and run it, or install `Dashledge-v<version>-linux-x64.deb` with `sudo apt install ./Dashledge-v<version>-linux-x64.deb`.
+
+Each has a `.sha256` file beside it. On Linux, check a download with `sha256sum -c <file>.sha256`. On Windows, run `Get-FileHash <file>` in PowerShell and compare the hash with the one in the `.sha256` file.
 
 ### 3. Put it on the EDGE
 
@@ -340,7 +350,7 @@ For widget authors, **Studio** in the **Dashledge** menu has the example package
 
 ## Updates
 
-**Dashledge menu → Updates & about → Install Dashledge updates automatically** checks GitHub at launch and every 24 hours while Dashledge is running. A newer release downloads, verifies its checksum and HORIZN INC signature, replaces the app, and reopens it. Use **Check for updates** to run the same process manually: a progress bar follows the check, download and verification, and Settings tells you when you’re already up to date. Install version 0.6.1 once to receive future updates this way.
+**Dashledge menu → Updates & about → Install Dashledge updates automatically** checks GitHub at launch and every 24 hours while Dashledge is running. A newer release downloads, verifies its checksum and HORIZN INC signature, replaces the app, and reopens it. Use **Check for updates** to run the same process manually: a progress bar follows the check, download and verification, and Settings tells you when you’re already up to date. Install version 0.6.1 once to receive future updates this way. On Windows and Linux the setting reads **Check for Dashledge updates automatically**. When a newer version is out, Dashledge offers it, and installing it opens the release's page, where you download the new installer or package.
 
 ## FAQ
 

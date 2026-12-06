@@ -4,8 +4,10 @@ name: Windows and Linux packages
 # carries the Node runtime and the bundled widgets, and keeps them as workflow artifacts.
 # When a release is published (AGENTS.md → Cutting a public Dashledge release), it builds
 # them again from the release's tag, without a cache, and attaches them to that release
-# under the names the update check looks for (general::release_asset). Only that last job
-# can write, and only to releases; the rest run with a read-only token and no secrets.
+# under the names the update check looks for (general::release_asset). Then, once the
+# repository has winget set up, it asks the Windows Package Manager to add the release.
+# Only the attach job can write here, and only to releases; only the winget job sees a
+# secret; the rest run with a read-only token.
 on:
   release:
     types: [published]
@@ -157,3 +159,40 @@ jobs:
           for file in *; do sha256sum "$file" > "$file.sha256"; done
           gh release upload "$TAG" ./* --repo "$REPO" --clobber
           ls -l
+
+  # Opens a pull request in microsoft/winget-pkgs that adds this release's Windows installer,
+  # so `winget install` picks it up once Microsoft's checks pass and it merges. It updates an
+  # existing package: the first version goes in by hand, and the job runs only once the
+  # repository variable WINGET_IDENTIFIER names the package (AGENTS.md → Cutting a public
+  # Dashledge release). WINGET_TOKEN is a classic token with the public_repo scope, from an
+  # account with a fork of winget-pkgs.
+  winget:
+    name: Submit to winget
+    if: github.event_name == 'release' && vars.WINGET_IDENTIFIER != ''
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      # Komac is the tool behind most winget release automation. This is its official build,
+      # checked against the SHA-256 GitHub lists for that release asset.
+      - name: Install Komac
+        env:
+          KOMAC: 2.17.2
+          KOMAC_SHA256: b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966
+        run: |
+          curl -fsSLo komac.tar.gz "https://github.com/russellbanks/Komac/releases/download/v${KOMAC}/komac-${KOMAC}-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${KOMAC_SHA256}  komac.tar.gz" | sha256sum -c -
+          tar -xzf komac.tar.gz komac
+          ./komac --version
+      - name: Open the winget-pkgs pull request
+        env:
+          GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          IDENTIFIER: ${{ vars.WINGET_IDENTIFIER }}
+          TAG: ${{ github.event.release.tag_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$GITHUB_TOKEN" ]; then echo 'Set the WINGET_TOKEN secret to submit to winget.'; exit 1; fi
+          ./komac update "$IDENTIFIER" --version "${TAG#v}" --submit \
+            --urls "https://github.com/${REPO}/releases/download/${TAG}/Dashledge-${TAG}-windows-x64-setup.exe" \
+            --release-notes-url "https://github.com/${REPO}/releases/tag/${TAG}"
