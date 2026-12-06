@@ -12,7 +12,7 @@ Include what you can of:
 
 - what an attacker can do, and what they need first (a plugin the user installed, a server the user connected, a crafted archive)
 - the steps to reproduce it, or a proof of concept, such as a small package or a recorded server reply
-- the Dashledge version (**Settings → Updates & about**) and your macOS version
+- the Dashledge version (**Settings → Updates & about**), and your operating system (macOS, Windows or Linux) and its version
 - any fix you'd suggest
 
 ## Supported versions

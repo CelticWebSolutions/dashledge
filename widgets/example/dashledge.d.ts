@@ -161,7 +161,7 @@ declare namespace DashledgeView {
     cpu: number | null;
     perCore: (number | null)[];
     cores: number | null;
-    /** GPU use, 0–100. */
+    /** GPU use, 0–100. Read on the Mac only: null on Windows and Linux. */
     gpu: number | null;
     /** Bytes. */
     memory: {used: number | null; total: number | null; swap: number | null};
@@ -262,10 +262,10 @@ declare namespace DashledgeView {
     image(path: string, options?: {fresh?: boolean; keepUntil?: Date | number} & ConnectionOption): Promise<string>;
     /** Requires the `media` permission. */
     media: {
-      /** Download a clip the manifest's `media` patterns allow (a path under the connection's address, or a full URL on a connector host) and play it from this Mac. MP4, MOV, M4A, WebM, MP3, Ogg, WAV, FLAC and AAC files up to 256 MiB play; HLS playlists and web pages don't. Dashledge keeps the file for an hour, or until `keepUntil` (a `Date` or epoch milliseconds, at most 8 days ahead); opening it again in that time plays the kept copy without asking the server. At most 8 clips per placement are open at once; past that it rejects with an Error whose message starts with `Media limit:`. Create the `<video>` with `document.createElement`, not by cloning a `<template>`. */
+      /** Download a clip the manifest's `media` patterns allow (a path under the connection's address, or a full URL on a connector host) and play it from this computer. MP4, MOV, M4A, WebM, MP3, Ogg, WAV, FLAC and AAC files up to 256 MiB play; HLS playlists and web pages don't. Dashledge keeps the file for an hour, or until `keepUntil` (a `Date` or epoch milliseconds, at most 8 days ahead); opening it again in that time plays the kept copy without asking the server. At most 8 clips per placement are open at once; past that it rejects with an Error whose message starts with `Media limit:`. Create the `<video>` with `document.createElement`, not by cloning a `<template>`. */
       open(path: string, options?: {keepUntil?: Date | number} & ConnectionOption): Promise<Clip>;
     };
-    /** Requires the `audio` permission. Long-form audio Dashledge plays itself, in its own hidden player: streamed in byte ranges from the manifest's `media` routes (never downloaded whole), and playing on across page changes until the user pauses or stops it. One book plays at a time, for the whole Mac; starting another stops the last. */
+    /** Requires the `audio` permission. Long-form audio Dashledge plays itself, in its own hidden player: streamed in byte ranges from the manifest's `media` routes (never downloaded whole), and playing on across page changes until the user pauses or stops it. One book plays at a time, for the whole computer; starting another stops the last. */
     audio: {
       /** Play a book: its tracks in order, each a path the `media` routes allow with its length in seconds (MP3, M4A/M4B, AAC, FLAC, Ogg or WAV; not HLS), from `position` seconds into the whole book. Only on screen and right after a tap in the view. `key` is the package's own name for it, carried in state and `onAudio`. */
       play(options: {tracks: {path: string; duration: number}[]; position?: number; rate?: number; key?: string; meta?: AudioMeta} & ConnectionOption): Promise<{session: string; duration: number}>;
