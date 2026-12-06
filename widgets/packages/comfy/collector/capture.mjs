@@ -2,12 +2,11 @@ process.umask(0o077);
 import {mkdirSync,writeFileSync,renameSync,unlinkSync,existsSync,readdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
-const run=promisify(execFile);
 import { context } from '../../_shared/context.mjs';
 import { decodeFrame } from './frames.mjs';
+import { download, outputURL, writePreview } from './images.mjs';
+const platform=process.platform;
 const root = context.directory;
 import { remote, remoteSampler, localSampler, isThisComputer, validTarget } from '../../_shared/gpu-sampler.mjs';
 const sshDir=join(context.directory,'ssh');
@@ -54,22 +53,17 @@ async function worker(config,index){
     if(!frame||!job)return;
     liveWriting=true;liveAt=Date.now();
     const filename='live-'+index+'-'+randomBytes(8).toString('hex')+'.jpg',dest=join(thumbs,filename);
-    const tmp=dest+'.'+process.pid+'.tmp',out=tmp+'.jpg';
     try{
-      writeFileSync(tmp,frame.bytes,{mode:0o600});
-      // The server's JPEG previews are already at most --preview-size (512 px); PNG ones are converted.
-      if(frame.type==='png')await run('/usr/bin/sips',['-s','format','jpeg',tmp,'--out',out],{timeout:5000});
-      renameSync(frame.type==='png'?out:tmp,dest);
+      // The server's JPEG previews are already at most --preview-size (512 px). A PNG one is
+      // converted on a Mac and written as it came elsewhere (images.mjs).
+      if(!await writePreview(frame.bytes,dest,{platform,kinds:['jpeg','png']}))return;
       if(state.active?.id!==job){unlinkSync(dest);return;}
       liveFiles.push(filename);
       // Keep the frame the view may still be loading; drop older ones.
       while(liveFiles.length>2)try{unlinkSync(join(thumbs,liveFiles.shift()))}catch{}
       state.live={file:filename,id:job,at:Date.now()};publish();
     }catch{/* A bad frame is skipped; the next one replaces it. */}
-    finally{
-      for(const f of [tmp,out])if(existsSync(f))try{unlinkSync(f)}catch{}
-      liveWriting=false;if(liveFrame)scheduleLive();
-    }
+    finally{liveWriting=false;if(liveFrame)scheduleLive();}
   }
   function recordGPU(values){
     const loads=values.filter(v=>Number.isFinite(v) && v>=0 && v<=100);
@@ -194,20 +188,12 @@ async function worker(config,index){
     if(!existsSync(dest)){
       if(now<nextImage)return;
       nextImage=now+15000;
-      const url=new URL('view',base);url.search=new URLSearchParams({filename:image.filename,subfolder:image.subfolder||'',type:'output',preview:'jpeg;75'});
-      const response=await fetch(url,{headers:config.key ? {Authorization:'Bearer '+config.key} : {},redirect:'error',signal:AbortSignal.timeout(8000)});
-      if(!response.ok||Number(response.headers.get('content-length'))>16000000){await response.body?.cancel();return;}
-      const chunks=[];let size=0;
-      for await(const chunk of response.body){size+=chunk.length;if(size>16000000)return;chunks.push(chunk);}
-      const tmp=dest+'.'+process.pid+'.tmp',out=tmp+'.jpg';
-      try{
-        writeFileSync(tmp,Buffer.concat(chunks),{mode:0o600});
-        await run('/usr/bin/sips',['-Z','480','-s','format','jpeg',tmp,'--out',out],{timeout:5000});
-        renameSync(out,dest);
-      }finally{for(const f of [tmp,out])if(existsSync(f))unlinkSync(f);}
+      // A failed download or image leaves the queue and history as they are; the next try is in 15 s.
+      const bytes=await download(outputURL(base,image),{headers:config.key ? {Authorization:'Bearer '+config.key} : {}}).catch(()=>null);
+      if(!bytes||!await writePreview(bytes,dest,{platform,resize:480}))return;
     }
     state.preview=filename;
-    for(const f of readdirSync(thumbs))if(f.startsWith(index+'-')&&f!==filename&&/^[01]-[a-f0-9]{20}\.jpg$/.test(f))unlinkSync(join(thumbs,f));
+    for(const f of readdirSync(thumbs))if(f.startsWith(index+'-')&&f!==filename&&/^[01]-[a-f0-9]{20}\.jpg$/.test(f))try{unlinkSync(join(thumbs,f))}catch{}
   }
   while(true){
     const now=Date.now();
