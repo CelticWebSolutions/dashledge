@@ -128,7 +128,10 @@ shasum -a 256 -c Dashledge-v<version>-macOS-arm64.zip.sha256
 Each release also has a Windows installer and Linux packages, beside the Mac build, on the [latest release](https://github.com/dgruhin-hrizn/dashledge/releases/latest) page. Some widgets, such as Reminders and Parallels, need a Mac and don't appear there. Some Mac features are left out on purpose: Voice, macOS permissions and the **Mac access** list in Connections, and the **Dock** card. Touch works on both: on Windows the EDGE's touch panel stays the system's own touchscreen, and Linux has direct touch.
 
 - **Windows:** download `Dashledge-v<version>-windows-x64-setup.exe` and run it. The installer isn't code-signed yet, so the first time Windows says **Windows protected your PC**. Choose **More info**, then **Run anyway**. On a PC with **Smart App Control** turned on, Windows blocks unsigned apps without offering that choice. Windows on Arm runs this x64 build too.
-- **Linux:** download `Dashledge-v<version>-linux-x64.AppImage`, make it executable and run it, or install `Dashledge-v<version>-linux-x64.deb` with `sudo apt install ./Dashledge-v<version>-linux-x64.deb`.
+- **Linux:** pick the package for your system:
+  - **Debian, Ubuntu and Mint:** download `Dashledge-v<version>-linux-x64.deb` and run `sudo apt install ./Dashledge-v<version>-linux-x64.deb`.
+  - **Fedora and RHEL:** download `Dashledge-v<version>-linux-x64.rpm` and run `sudo dnf install ./Dashledge-v<version>-linux-x64.rpm`. On openSUSE, run `sudo zypper install ./Dashledge-v<version>-linux-x64.rpm`.
+  - **Any other distribution:** download `Dashledge-v<version>-linux-x64.AppImage`, make it executable and run it.
 
 Each has a `.sha256` file beside it. On Linux, check a download with `sha256sum -c <file>.sha256`. On Windows, run `Get-FileHash <file>` in PowerShell and compare the hash with the one in the `.sha256` file.
 
@@ -142,7 +145,7 @@ On Windows and Linux, **Settings → This computer → Display & touch** lists y
 
 - **Windows:** the system drives the touch panel itself, so there's no direct touch to turn on. Taps, swipes and scrolling work on the EDGE without taking the keyboard from the app you're typing in; tapping a text field in a widget brings Dashledge forward so you can type. **Touch** in **Display & touch** says which screen Windows sends the panel's taps to. If it's another screen, choose **Set up touch**: Windows shows its Digitizer Calibration Tool, and may ask for permission first. Tap the EDGE when it asks, and Dashledge comes back when you close the tool. **Test touch** shows where a tap lands. If your taskbar shows on the EDGE, turn off **Show my taskbar on all displays** under **Settings → Personalization → Taskbar → Taskbar behaviors**.
 - **Linux:** direct touch works as on the Mac. Dashledge takes the panel over, so taps go to its window wherever your desktop maps the panel, and nothing else sees them. Reading the panel needs access to its input device:
-  - the `.deb` installs a udev rule that gives the signed-in user that access for the EDGE;
+  - the `.deb` and `.rpm` install a udev rule that gives the signed-in user that access for the EDGE;
   - with the AppImage, or another panel, **Display & touch** shows a one-line command that installs the same rule. Run it once; Dashledge picks the panel up within a few seconds.
 
   Turn direct touch off and the panel goes back to your desktop, which maps it to its screen. On X11, `xinput map-to-output` does that by hand.

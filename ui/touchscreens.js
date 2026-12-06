@@ -20,7 +20,7 @@ export function touchscreenOptions(found, vendor, product) {
   return options;
 }
 
-// On Linux, reading the panel needs access to its input nodes. The .deb installs this
+// On Linux, reading the panel needs access to its input nodes. The .deb and .rpm install this
 // rule for the Edge (`src-tauri/linux/70-dashledge-touch.rules`); for the AppImage or
 // another panel, Settings shows the one command that installs it for the chosen panel.
 export function linuxTouchRule(vendor, product) {
