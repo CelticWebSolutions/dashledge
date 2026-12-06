@@ -307,15 +307,19 @@ pub fn pin_of(label: &str) -> Option<&str> {
 pub fn desktop_pins() -> serde_json::Value {
     serde_json::json!({"pins": pins(), "spaces": crate::spaces::read(), "abilities": crate::desktop_layer::abilities()})
 }
+// Async because it can build a window: a sync command runs on the main thread inside
+// WebView2's message handler, where building one deadlocks on Windows.
 #[tauri::command]
-pub fn desktop_pin_save(window: WebviewWindow, pin: PinEdit) -> Result<String, String> {
+pub async fn desktop_pin_save(window: WebviewWindow, pin: PinEdit) -> Result<String, String> {
     settings_only(&window)?;
     let id = update(|s| s.apply(pin, new_id))?;
     sync();
     Ok(id)
 }
+// Async because it can build a window: a sync command runs on the main thread inside
+// WebView2's message handler, where building one deadlocks on Windows.
 #[tauri::command]
-pub fn desktop_pin_remove(window: WebviewWindow, id: String, space: Option<String>) -> Result<(), String> {
+pub async fn desktop_pin_remove(window: WebviewWindow, id: String, space: Option<String>) -> Result<(), String> {
     settings_only(&window)?;
     update(|s| Ok(s.remove(&id, space.as_deref())))?;
     sync();
