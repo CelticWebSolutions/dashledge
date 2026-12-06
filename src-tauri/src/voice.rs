@@ -372,7 +372,7 @@ fn voice_list() -> Value {
 
 /// Loads the saved settings, clears old audio, starts the speaker and the alert loop.
 pub fn init(app: &tauri::AppHandle) -> Result<(), String> {
-    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let data = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
     let path = data.join("voice.json");
     let legacy = data.join("reminders-voice.json");
     let saved = std::fs::read(&path).or_else(|_| std::fs::read(&legacy)).ok();

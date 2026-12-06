@@ -168,7 +168,7 @@ struct Choices {
 }
 
 fn choices_file() -> Option<PathBuf> {
-    Some(APP.get()?.path().app_data_dir().ok()?.join("update.json"))
+    Some(APP.get()?.path().app_local_data_dir().ok()?.join("update.json"))
 }
 
 /// A missing or unreadable file means nothing is skipped.

@@ -105,7 +105,7 @@ pub const OPEN_AT_LOGIN_BY_DEFAULT: bool = false;
 /// Turn on "Open at login" the first time Dashledge runs, so it's always
 /// waiting for the Edge. After that, the menu checkbox is the user's call.
 pub fn default_open_at_login(app: &AppHandle) {
-    let Ok(dir) = app.path().app_data_dir() else {
+    let Ok(dir) = app.path().app_local_data_dir() else {
         return;
     };
     let flag = dir.join("open-at-login-set");

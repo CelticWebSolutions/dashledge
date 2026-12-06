@@ -275,7 +275,7 @@ fn pin_above_menu_bar(win: &WebviewWindow) {
 fn output_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(app
         .path()
-        .app_data_dir()
+        .app_local_data_dir()
         .map_err(|e| e.to_string())?
         .join("edge-output.enabled"))
 }

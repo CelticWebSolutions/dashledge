@@ -93,9 +93,12 @@ impl Session {
 }
 static SESSION: Mutex<Session> = Mutex::new(Session::New);
 
-/// `~/Library/Application Support/dev.edgeworkbench.desktop` on the Mac.
+/// The app's local data folder: `~/Library/Application Support/dev.edgeworkbench.desktop` on
+/// the Mac, `~/.local/share/…` on Linux and `%LOCALAPPDATA%\…` on Windows. Local, not
+/// roaming, because the key stays on this computer (`keystore.rs`): a vault that roamed to
+/// another PC would arrive without its key.
 fn directory() -> Result<PathBuf, String> {
-    dirs::data_dir()
+    dirs::data_local_dir()
         .map(|d| d.join("dev.edgeworkbench.desktop"))
         .ok_or("Home folder unavailable".into())
 }

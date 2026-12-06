@@ -1609,7 +1609,7 @@ pub fn package_open(window: tauri::WebviewWindow, app: tauri::AppHandle, kind: S
         Tier::Connector => {
             let entry = &manifest.connector.as_ref().unwrap().entry;
             let source = std::fs::read_to_string(dir.join(entry)).map_err(|_| "The connector script is missing.")?;
-            let storage_file = app.path().app_data_dir().ok().map(|d| d.join("package-data").join(format!("{kind}.json")));
+            let storage_file = app.path().app_local_data_dir().ok().map(|d| d.join("package-data").join(format!("{kind}.json")));
             connector = Some(run_connector(ConnectorSetup {
                 kind: kind.clone(), package: kind.clone(), source,
                 links: links.clone(),

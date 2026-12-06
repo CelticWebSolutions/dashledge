@@ -65,7 +65,7 @@ static PREFS: LazyLock<Mutex<General>> = LazyLock::new(Default::default);
 pub fn init(app: &tauri::AppHandle) -> Result<(), String> {
     let file = app
         .path()
-        .app_data_dir()
+        .app_local_data_dir()
         .map_err(|e| e.to_string())?
         .join("general.json");
     let settings = match fs::read(&file) {
@@ -111,7 +111,7 @@ pub fn save_general(
     let mut p = PREFS.lock().unwrap();
     let file = app
         .path()
-        .app_data_dir()
+        .app_local_data_dir()
         .map_err(|e| e.to_string())?
         .join("general.json");
     persist(&file, &settings)?;
