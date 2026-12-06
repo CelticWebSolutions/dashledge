@@ -55,6 +55,16 @@ jobs:
           restore-keys: package-${{ runner.os }}-${{ runner.arch }}-
       - run: npm ci --ignore-scripts
       - run: npx tauri build
+      # A clean Windows has no Visual C++ Redistributable, so the app must not need one
+      # (src-tauri/.cargo/config.toml links the C runtime in).
+      - name: Check Dashledge needs no Visual C++ runtime
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          $deps = & $dumpbin.FullName /dependents src-tauri\target\release\edge-starter.exe | Out-String
+          $deps
+          if ($deps -match '(?i)vcruntime|msvcp') { throw 'edge-starter.exe needs the Visual C++ runtime, which a clean Windows lacks.' }
       # The installer is an NSIS archive 7-Zip can list: it must hold Node and the widgets.
       - name: Check the installer's contents
         shell: bash
