@@ -18,7 +18,7 @@ import {snmpAddress,typedSnmpAddress,snmpFields,SNMP_LEVELS,SNMP_AUTH,SNMP_PRIVA
 import {guestRows,parseGuests} from './proxmox-guests.js';
 import {general,loadGeneral,updateGeneral,dimensions,onGeneral,defaults as generalDefaults} from './general.js';
 import {icon} from './admin-icons.js';
-import {onMac,thisComputer,thisComputerLower} from './platform.js';
+import {onMac,system,thisComputer,thisComputerLower} from './platform.js';
 import {systemKinds,styleOf,refreshOf} from './system-data.js';
 import {lookPicker,refreshPicker} from './system-look.js';
 import {updateView,updateSummary,updateBusy} from './update-status.js';
@@ -1700,6 +1700,7 @@ function paintDevice(d){
 }
 function touchState(d,prefs){
   if(!d)return ['Checking touch','muted'];
+  if(d.touch?.state==='unsupported')return ['System touch','muted'];
   if(!d.enabled)return ['Touch released while the Edge is off','muted'];
   if(!prefs.directTouch)return ['Direct touch off','muted'];
   return {on:['Touch on','ok'],starting:['Connecting touch','muted'],needsPermission:['Touch needs Input Monitoring','warning'],failed:['Touch unavailable','danger']}[d.touch?.state]||['Touch off','muted'];
@@ -2047,6 +2048,7 @@ function desktopTab(){
 }
 function displayTab(){
   main.append(macHeading('Display'));
+  const systemName=onMac?'macOS':system==='windows'?'Windows':'your desktop';
   const hero=el('section','panel desk-hero'),map=el('div','desk-map'),state=el('div','desk-state');
   map.setAttribute('role','group');map.setAttribute('aria-label','Your displays');
   hero.append(map,state);
@@ -2092,9 +2094,14 @@ function displayTab(){
     el('p','sub','Choose its screen under Display above and its panel under Touchscreen. Dashledge’s pages are laid out for the Edge’s wide 32:9 shape, so on another shape they show smaller, with empty bands; full-screen widgets fill the display.'));
   const testRow=el('div','desk-line desk-test');testRow.append(tapLine,tryTouch);
   const stuck=el('div','desk-stuck');stuck.append(status,retry);
-  touch.append(cardHead('Touch',touchBadge),
+  if(onMac)touch.append(cardHead('Touch',touchBadge),
     line('Direct touch',preference('directTouch','checkbox'),'Taps go to Dashledge; your Mac’s pointer stays where it is.'),
     touchPick,permission,stuck,testRow,another);
+  // Direct touch takes the panel over through macOS. Elsewhere the panel stays the system's
+  // touchscreen, so the card says how to point it at the Edge.
+  else touch.append(cardHead('Touch',touchBadge),el('p','sub','Direct touch works only on the Mac for now. Here the Edge’s panel works as an ordinary touchscreen, so a tap goes to whatever is under it.'),
+    el('p','sub',system==='windows'?'If taps land on the wrong display, open Control Panel › Tablet PC Settings, choose Setup, and tap the Edge when Windows asks.'
+      :'If taps land on the wrong display, map the touchscreen to the Edge in your desktop’s display or touchscreen settings.'));
 
   // Dock: keep the macOS Dock off the Edge. One status line; the details sit behind About.
   const dockBadge=badge(),dockStatus=el('p','desk-status-line'),dockLayout=el('div','dock-layout'),dockPermission=el('div','desk-slot'),dockWhy=el('p','sub');
@@ -2123,7 +2130,7 @@ function displayTab(){
     if(limitList.childElementCount!==items.length||limitList.firstChild?.textContent!==items[0])limitList.replaceChildren(...items.map(t=>el('li','',t)));
   };
 
-  preview.append(cardHead('Window preview',el('span')),el('p','sub','A floating 32:9 window on this Mac. It works whether the Edge is on or off, so you can try pages without the display.'),previewButton());
+  preview.append(cardHead('Window preview',el('span')),el('p','sub','A floating 32:9 window on '+thisComputerLower+'. It works whether the Edge is on or off, so you can try pages without the display.'),previewButton());
 
   // The map: every display where macOS places it. The one Dashledge shows on is dark;
   // clicking another moves Dashledge there.
@@ -2151,7 +2158,7 @@ function displayTab(){
       if(edge&&v?.state==='active')b.classList.add('held');
       box.append(b);
     }
-    const caption=el('p','sub desk-map-caption','Your displays, as macOS arranges them. Click one to show Dashledge there.');
+    const caption=el('p','sub desk-map-caption','Your displays, as '+systemName+' arranges them. Click one to show Dashledge there.');
     const held=v?.state==='active'&&shown.some(isEdge),mainName=shown.find(x=>x.main)?.name||'your main display';
     const legend=el('p','sub desk-map-legend',held?'The dashed line is where Dashledge holds the pointer back, so the Dock stays on '+mainName+'.':'');
     map.replaceChildren(caption,box,legend);
@@ -2175,8 +2182,10 @@ function displayTab(){
     tryTouch.title=tryTouch.disabled?'Turn on Show on the Edge and direct touch first.':'';
     paintDevice(d);
     drawTouchPick(d);
-    drawDock(d);
-    permission.replaceChildren(permissionRow('Input Monitoring','How macOS lets Dashledge read the touch panel.','inputMonitoring',accessValue(signals.access||{},'inputMonitoring')));
+    if(onMac){
+      drawDock(d);
+      permission.replaceChildren(permissionRow('Input Monitoring','How macOS lets Dashledge read the touch panel.','inputMonitoring',accessValue(signals.access||{},'inputMonitoring')));
+    }
     const next=JSON.stringify([d.displays,d.edgeAt,d.enabled,d.connected,d.size,prefs.display,dockView?.state,dockView?.side,desktopPins.pins,desktopPins.spaces?.active]);
     if(next===signature)return;
     signature=next;
@@ -2184,7 +2193,7 @@ function displayTab(){
     const toggle=button('',()=>output(!d.enabled),'desk-switch'+(d.enabled?' on':''));
     toggle.setAttribute('role','switch');toggle.setAttribute('aria-checked',String(d.enabled));toggle.setAttribute('aria-label','Show on the Edge');
     const title=!d.enabled?'Edge off':d.connected?'On the Edge':'Waiting for the Edge';
-    const where=el('p','desk-where',!d.enabled?'Dashledge isn’t using the Edge. The display and its touch are free for macOS. Settings and the window preview keep working.'
+    const where=el('p','desk-where',!d.enabled?'Dashledge isn’t using the Edge. The display and its touch are free for '+systemName+'. Settings and the window preview keep working.'
       :d.connected?'Dashledge fills the Edge'+(d.size?' at '+d.size:'')+'.':'Waiting for the display. Connect it, or choose another below.');
     where.setAttribute('role','status');
     const head=el('div','desk-title');const words=el('div');words.append(el('h2','',title),where);head.append(words,toggle);
@@ -2193,11 +2202,12 @@ function displayTab(){
     if(selected&&!options.some(([id])=>id===selected))options.push([selected,'Disconnected display']);
     // Choosing another display while Dashledge is on it moves there.
     const target=select(options,selected,v=>choose(v,d));target.id='output-screen';
-    state.replaceChildren(head,line('Display',target),line('Orientation',orient),el('small','sub','Rotated the Edge? Also set its rotation in macOS Displays settings.'));
+    state.replaceChildren(head,line('Display',target),line('Orientation',orient),el('small','sub','Rotated the Edge? Also set its rotation in '+(onMac?'macOS Displays settings':systemName+'’s display settings')+'.'));
   };
   const refresh=()=>Promise.all([invoke('display_info'),(onMac?invoke('mac_access').catch(()=>signals.access):null),reloadPins().catch(()=>desktopPins)])
     .then(([d,access])=>{signals.display=d;signals.access=access;draw(d)}).catch(e=>{status.textContent=String(e)});
-  const cards=el('div','desk-cards');cards.append(touch,dock,preview);
+  // The Dock card is the macOS Dock's; other systems have none to hold back.
+  const cards=el('div','desk-cards');cards.append(touch,...(onMac?[dock]:[]),preview);
   main.append(hero,cards);
   if(signals.display)draw(signals.display);
   refresh();
