@@ -437,9 +437,32 @@ fn open_settings(app: tauri::AppHandle) -> Result<(), String> {
     win.set_focus().map_err(|e| e.to_string())
 }
 
+/// Dashledge's windows are an app, not a browser. On Windows, WebView2's own shortcuts
+/// would act in them: F5 and Ctrl+R reload Settings and drop a draft, Ctrl+P prints,
+/// Ctrl+F opens a find bar. This turns them off in every webview as it's made; clipboard
+/// and undo keys stay. Wry has the switch, but Tauri doesn't pass it through.
+fn no_browser_keys<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("no-browser-keys")
+        .on_webview_ready(|webview| {
+            #[cfg(windows)]
+            let _ = webview.with_webview(|platform| unsafe {
+                use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
+                use windows::core::Interface;
+                let settings = platform.controller().CoreWebView2().and_then(|core| core.Settings());
+                if let Ok(settings) = settings.and_then(|settings| settings.cast::<ICoreWebView2Settings3>()) {
+                    let _ = settings.SetAreBrowserAcceleratorKeysEnabled(false);
+                }
+            });
+            #[cfg(not(windows))]
+            let _ = webview;
+        })
+        .build()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(no_browser_keys())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,

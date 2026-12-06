@@ -83,6 +83,9 @@ windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_Window
 # The HWND Tauri's `owner_raw` takes, for the window that owns every desktop pin: the
 # same windows crate Tauri itself uses.
 windows = { version = "0.61", features = ["Win32_Foundation"] }
+# WebView2's settings, for the one switch Tauri doesn't pass through: browser shortcuts
+# (`no_browser_keys` in lib.rs). The same webview2-com Tauri and wry use.
+webview2-com = "0.38"
 
 [target.'cfg(unix)'.dependencies]
 # getifaddrs: this computer's own addresses for a connection form's `{thisMac}`.
