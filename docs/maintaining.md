@@ -30,3 +30,13 @@ tools/shot.sh dist weather weather.png 14000
 ```
 
 Run one capture at a time, then resize to 1600 × 450 JPEG. Leave out pages that show third-party artwork, such as album covers and posters.
+
+## Update signing
+
+Dashledge on the Mac trusts an update by its HORIZN INC Developer ID signature. The Windows installer and the Linux packages aren't code-signed, so each release signs their checksums instead:
+
+- The release attach job in **Windows and Linux packages** writes `<asset>.sha256.sig` beside each `<asset>.sha256`: the base64 Ed25519 signature of the checksum file's exact bytes (`scripts/sign-update.mjs`).
+- The app checks that signature against the public key in `src-tauri/update-key.pub`, which is compiled into it, then checks the download's SHA-256 against the signed line, which also names the file.
+- The private key is the `UPDATE_SIGNING_KEY` secret of the repository's `update-signing` environment, which deploys only from `v*` tags, so only a release's attach job can read it. The maintainer's Keychain holds a backup: the generic password **Dashledge update signing key**, account `dashledge-releases`, stored as base64 of the PEM (`security find-generic-password -s 'Dashledge update signing key' -w | base64 -D`).
+
+To replace the key, generate a new Ed25519 key, put its PEM in the environment secret and the Keychain, and its raw 32-byte public key in base64 in `src-tauri/update-key.pub`. Release that app with the **old** key still in the secret, so existing copies trust it, then switch the secret to the new key. Copies older than that release can't verify updates signed with the new key; their users download the next release by hand.

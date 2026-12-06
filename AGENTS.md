@@ -180,7 +180,7 @@ For a settings change, configure two placements differently, edit one, cancel a 
    - `Dashledge-v<version>-linux-x64.AppImage`;
    - `Dashledge-v<version>-linux-x64.deb`.
 
-   It takes about 15 minutes. Until those files are there, Windows and Linux copies of Dashledge aren't offered the update. Confirm the run passed and the six files are listed, or rerun its failed jobs. The Windows installer isn't signed yet.
+   It also signs each `.sha256` file into a `.sha256.sig`, which the app checks before it installs an update (`docs/maintaining.md` → Update signing). It takes about 15 minutes. Until those files are there, Windows and Linux copies of Dashledge aren't offered the update. Confirm the run passed and the six files are listed, or rerun its failed jobs. The Windows installer isn't signed yet.
 5. **winget.** Once winget is set up (below), the same run's **Submit to winget** job opens a pull request in [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) that adds the new Windows installer. Microsoft's checks run on it, then a winget moderator or bot merges it, often within a day or two. Confirm the job passed and report the pull request's link. If Microsoft's checks fail, the pull request says why. Once that job has run, rerun only it, never the build or attach jobs: a rebuilt installer has a different hash from the one winget recorded, and `winget install` refuses it until a new winget pull request goes in.
 
 **Setting up winget** is a one-time step, after the first release that carries the Windows installer:

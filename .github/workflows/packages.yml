@@ -6,8 +6,11 @@ name: Windows and Linux packages
 # them again from the release's tag, without a cache, and attaches them to that release
 # under the names the update check looks for (general::release_asset). Then, once the
 # repository has winget set up, it asks the Windows Package Manager to add the release.
-# Only the attach job can write here, and only to releases; only the winget job sees a
-# secret; the rest run with a read-only token.
+# The attach job also signs each checksum file (scripts/sign-update.mjs), which is how the
+# app on Windows and Linux trusts an update it downloads. Only the attach job can write here,
+# and only to releases; it alone sees the update-signing key, through the update-signing
+# environment, which deploys only from v* tags; only the winget job sees winget's token;
+# the rest run with a read-only token.
 on:
   release:
     types: [published]
@@ -152,17 +155,24 @@ jobs:
     needs: [windows, linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    environment: update-signing
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/sign-update.mjs
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: built
       # Tauri names each package for the app's version, so a tag that doesn't match the
       # version in the app finds nothing and attaches nothing.
-      - name: Name, checksum and attach the packages
+      - name: Name, checksum, sign and attach the packages
         env:
           GH_TOKEN: ${{ github.token }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           TAG: ${{ github.event.release.tag_name }}
           REPO: ${{ github.repository }}
         run: |
@@ -178,6 +188,8 @@ jobs:
           take "Dashledge_${version}_amd64.deb" "Dashledge-${TAG}-linux-x64.deb"
           cd assets
           for file in *; do sha256sum "$file" > "$file.sha256"; done
+          node "$GITHUB_WORKSPACE/scripts/sign-update.mjs" .
+          unset UPDATE_SIGNING_KEY
           gh release upload "$TAG" ./* --repo "$REPO" --clobber
           ls -l
 
