@@ -56,3 +56,14 @@ test('the pinned page has a move grip off the Mac, above its dashboard', async (
   assert.match(css, /\.desktop-output \.pin-grip\{position:fixed;[^}]*z-index:2/);
   assert.match(css, /prefers-reduced-motion/);
 });
+
+// On Windows a pin stays out of the taskbar and Alt+Tab through an owner window. A style
+// set on the window itself doesn't last: tao rebuilds the extended style from its flags
+// whenever one changes, and gives an unowned window WS_EX_APPWINDOW back.
+test('pins on Windows are owned by one hidden window, not restyled', async () => {
+  const pins = await readFile(new URL('../src-tauri/src/desktop_pins.rs', import.meta.url), 'utf8');
+  const layer = await readFile(new URL('../src-tauri/src/desktop_layer.rs', import.meta.url), 'utf8');
+  assert.match(pins, /#\[cfg\(windows\)\]\s*let builder = match crate::desktop_layer::owner\(\) \{\s*Some\(owner\) => builder\.owner_raw\(owner\),/);
+  assert.match(layer, /static OWNER: OnceLock<isize>/);
+  assert.doesNotMatch(layer + pins, /SetWindowLongPtrW\([^)]*GWL_EXSTYLE/);
+});

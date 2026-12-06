@@ -107,7 +107,8 @@ pub fn watch(f: fn()) {
 /// Off the Mac the builder already set its layer, and `desktop_layer` does the rest.
 pub fn place_window(win: &tauri::WebviewWindow, every_space: bool, above: bool) -> Result<(), String> {
     if !cfg!(target_os = "macos") {
-        return crate::desktop_layer::place(win);
+        // Off the Mac the builder already set the layer, workspaces and owner.
+        return Ok(());
     }
     let native = win.clone();
     win.run_on_main_thread(move || {

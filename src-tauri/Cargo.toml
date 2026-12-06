@@ -77,6 +77,9 @@ mdns-sd = { version = "0.22", default-features = false }
 # which keeps the vault key, and GetAdaptersAddresses, this computer's own addresses for
 # a connection form's `{thisMac}`.
 windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_Security", "Win32_Security_Credentials", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }
+# The HWND Tauri's `owner_raw` takes, for the window that owns every desktop pin: the
+# same windows crate Tauri itself uses.
+windows = { version = "0.61", features = ["Win32_Foundation"] }
 
 [target.'cfg(unix)'.dependencies]
 # getifaddrs: this computer's own addresses for a connection form's `{thisMac}`.

@@ -562,6 +562,12 @@ fn open_window(app: &tauri::AppHandle, label: &str, open: &Open, frame: &Frame, 
         .always_on_top(open.layer == Layer::Above)
         .always_on_bottom(open.layer == Layer::Behind)
         .visible_on_all_workspaces(open.every);
+    // Out of the taskbar and Alt+Tab on Windows, as long as the window lives.
+    #[cfg(windows)]
+    let builder = match crate::desktop_layer::owner() {
+        Some(owner) => builder.owner_raw(owner),
+        None => builder,
+    };
     let win = builder
         .on_web_resource_request(crate::widget_host::serve)
         .title("Dashledge")
