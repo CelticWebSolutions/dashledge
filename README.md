@@ -2,17 +2,20 @@
   <img src="docs/brand/dashledge-icon.svg" width="58" align="middle" alt=""> &nbsp;<img src="docs/brand/dashledge-wordmark.svg" width="260" align="middle" alt="Dashledge">
 </h1>
 
-<p align="center"><strong>Put it on the ledge.</strong><br>A touch dashboard for the CORSAIR XENEON EDGE on your Mac. Free and open source.</p>
+<p align="center"><strong>Put it on the ledge.</strong><br>A touch dashboard for the CORSAIR XENEON EDGE on your Mac, Windows PC or Linux desktop. Free and open source.</p>
 
 <p align="center">
   <a href="https://github.com/dgruhin-hrizn/dashledge/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/dgruhin-hrizn/dashledge?label=download&color=f08a4b"></a>
   <img alt="macOS on Apple silicon" src="https://img.shields.io/badge/macOS-Apple%20silicon-111">
+  <img alt="Windows and Linux on x64" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux-x64-111">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/github/license/dgruhin-hrizn/dashledge?color=444"></a>
   <a href="https://dashledge.com"><img alt="dashledge.com" src="https://img.shields.io/badge/web-dashledge.com-444"></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/dgruhin-hrizn/dashledge/releases/latest"><strong>Download for Mac</strong></a> ·
+  <a href="https://github.com/dgruhin-hrizn/dashledge/releases/latest">Windows</a> ·
+  <a href="https://github.com/dgruhin-hrizn/dashledge/releases/latest">Linux</a> ·
   <a href="https://dashledge.com">Try the live demo</a> ·
   <a href="https://dashledge.com/marketplace">Plugin Directory</a> ·
   <a href="https://dashledge.com/xeneon-edge-mac">XENEON EDGE on Mac setup guide</a> ·
@@ -21,12 +24,12 @@
 
 <p align="center"><img src="docs/screenshots/hero.jpg" width="100%" alt="Dashledge pages for weather, Mac instruments and Mail & Calendar on a XENEON EDGE"></p>
 
-Dashledge turns the 14.5″, 2560 × 720 CORSAIR XENEON EDGE touchscreen into a dashboard for your Mac. Give Apple Music the whole display, keep a Slack thread beside your calendar, or swipe to a page of live Mac and server metrics. Every tap lands where your finger is: Dashledge reads the EDGE’s touch panel itself, which macOS doesn’t do on its own.
+Dashledge turns the 14.5″, 2560 × 720 CORSAIR XENEON EDGE touchscreen into a dashboard for your Mac, or for a Windows or Linux PC. Give Apple Music the whole display, keep a Slack thread beside your calendar, or swipe to a page of live computer and server metrics. Every tap lands where your finger is: on the Mac, Dashledge reads the EDGE’s touch panel itself, which macOS doesn’t do on its own. Windows and Linux drive it as a touchscreen. See [Windows and Linux](#windows-and-linux) for the widgets that need a Mac.
 
 - **Pages you design.** Give one widget the whole panel, or split a page into up to six sections. Drag widgets onto the Edge in Settings, and swipe between pages from the bezel.
-- **Widgets for your desk, your Mac and your servers.** Music, Mail & Calendar, Reminders, Shortcuts, Photos, weather, stocks, CPU and GPU, AI plan limits, Unraid, Proxmox, Emby, ComfyUI and more.
-- **Plugins anyone can build.** Every widget view runs sandboxed. Credentials stay in the macOS Keychain and never reach plugin code. Reviewed plugins install from the built-in Plugin Directory.
-- **Native and light.** Rust, Tauri and the system WebKit. Signed, notarized, and it updates itself.
+- **Widgets for your desk, your computer and your servers.** Music, Mail & Calendar, Reminders, Shortcuts, Photos, weather, stocks, CPU and GPU, AI plan limits, Unraid, Proxmox, Emby, ComfyUI and more.
+- **Plugins anyone can build.** Every widget view runs sandboxed. Credentials stay encrypted, with their key in the system’s credential store, and never reach plugin code. Reviewed plugins install from the built-in Plugin Directory.
+- **Native and light.** Rust, Tauri and the system’s own web view: WebKit on the Mac and Linux, WebView2 on Windows. On the Mac it’s signed and notarized, and it updates itself.
 
 <sub>Screenshots come from the <a href="https://dashledge.com">dashledge.com</a> demo, which runs the real app with made-up data. The people, servers and numbers are fictional.</sub>
 
@@ -94,7 +97,7 @@ Each screenshot is one page at the EDGE’s native 2560 × 720. Open [dashledge.
 | | |
 | --- | --- |
 | **Mac** | Apple silicon (M1 or later): MacBook Air and Pro, Mac mini, Mac Studio, iMac, Mac Pro. The release is an Apple silicon build. |
-| **Windows or Linux** | 64-bit Intel or AMD. See [Windows and Linux](#windows-and-linux). |
+| **Windows or Linux** | 64-bit Intel or AMD. Windows on Arm runs the x64 build. See [Windows and Linux](#windows-and-linux). |
 | **Display** | CORSAIR XENEON EDGE, 14.5″, 2560 × 720 at 60 Hz, in landscape. Portrait runs, but widgets are designed for the wide panel. |
 | **Connection** | One USB-C cable with DisplayPort Alt Mode for picture and touch, or HDMI for picture plus USB-C for touch. |
 | **Another touch monitor?** | A USB-C or HDMI touch monitor whose touch panel connects over USB as a standard HID touchscreen can stand in for the EDGE. See [Use another touch monitor](#use-another-touch-monitor). |
@@ -122,12 +125,14 @@ shasum -a 256 -c Dashledge-v<version>-macOS-arm64.zip.sha256
 
 #### Windows and Linux
 
-Each release also has a Windows installer and Linux packages, beside the Mac build. Some widgets, such as Reminders and Parallels, need a Mac and don't appear there.
+Each release also has a Windows installer and Linux packages, beside the Mac build, on the [latest release](https://github.com/dgruhin-hrizn/dashledge/releases/latest) page. Some widgets, such as Reminders and Parallels, need a Mac and don't appear there. Some Mac features are left out on purpose: Voice, macOS permissions and the **Mac access** list in Connections, the **Dock** card, and direct touch, because Windows and Linux drive the EDGE's touch panel as the system's own touchscreen.
 
-- **Windows:** download `Dashledge-v<version>-windows-x64-setup.exe` and run it. The installer isn't code-signed yet, so the first time Windows says **Windows protected your PC**. Choose **More info**, then **Run anyway**. On a PC with **Smart App Control** turned on, Windows blocks unsigned apps without offering that choice.
+- **Windows:** download `Dashledge-v<version>-windows-x64-setup.exe` and run it. The installer isn't code-signed yet, so the first time Windows says **Windows protected your PC**. Choose **More info**, then **Run anyway**. On a PC with **Smart App Control** turned on, Windows blocks unsigned apps without offering that choice. Windows on Arm runs this x64 build too.
 - **Linux:** download `Dashledge-v<version>-linux-x64.AppImage`, make it executable and run it, or install `Dashledge-v<version>-linux-x64.deb` with `sudo apt install ./Dashledge-v<version>-linux-x64.deb`.
 
 Each has a `.sha256` file beside it. On Linux, check a download with `sha256sum -c <file>.sha256`. On Windows, run `Get-FileHash <file>` in PowerShell and compare the hash with the one in the `.sha256` file.
+
+Saved connections need the system's credential store, which holds the key to Dashledge's encrypted vault: Windows Credential Manager, or on Linux the Secret Service, which GNOME Keyring and KWallet provide. On Linux, if the keyring isn't running or declines access, start it and choose **Unlock connections** in **Settings → Connections**.
 
 ### 3. Put it on the EDGE
 
@@ -142,7 +147,9 @@ If the macOS Dock keeps jumping onto the EDGE, turn on **Keep the Dock off the E
 
 #### Use another touch monitor
 
-Dashledge can drive a touch monitor other than the EDGE, such as a portable USB-C panel, if its touch panel connects to your Mac over USB as a standard HID touchscreen.
+Dashledge can drive a touch monitor other than the EDGE, such as a portable USB-C panel, if its touch panel connects over USB as a standard HID touchscreen. Taking over its touch panel, as the steps below do, is Mac-only. On Windows and Linux, choose its screen under **Display** in **Settings → This computer → Display & touch**, and map its touch panel to that screen as described in [3. Put it on the EDGE](#3-put-it-on-the-edge).
+
+On the Mac:
 
 1. Connect it like the EDGE: one USB-C cable with DisplayPort Alt Mode, or HDMI for the picture plus USB for touch.
 2. In **Settings → This Mac → Display & touch**, choose its screen under **Show on the Edge → Display**.
@@ -179,13 +186,13 @@ Each CPU, GPU, Memory, Disk and Network placement has two choices in its card un
 | --- | --- |
 | Change pages | Swipe left or right. Over a carousel, start at either bezel. |
 | Open the page selector | Swipe up from the bottom middle, tap the middle of the left edge, or press **Option-P**. |
-| Edit the current page | Open the page selector and choose **Edit on Mac**. It opens that page in **Settings → Edge**. |
+| Edit the current page | Open the page selector and choose **Edit on Mac** (**Edit on this computer** on Windows and Linux). It opens that page in **Settings → Edge**. |
 | Change one placement | Tap the widget’s gear. It edits the same placement as **Settings → Edge**. |
-| Reopen Settings | Click the Dashledge icon in the menu bar. |
+| Reopen Settings | Click the Dashledge icon in the menu bar, or in the system tray on Windows and Linux. |
 
 ### 6. Pin widgets to your desktop
 
-Any widget, or a whole page, can also sit on your Mac’s desktop, behind your windows. In **Settings → Edge**, choose **Pin to desktop…** in **Page options** for a page, or in the section panel for one widget. Or open **Settings → Desktop**: it has a column for each Desktop, with **+ Add** to pin something there and **×** to take it off.
+Any widget, or a whole page, can also sit on your desktop, behind your windows. In **Settings → Edge**, choose **Pin to desktop…** in **Page options** for a page, or in the section panel for one widget. Or open **Settings → Desktop**: it has a column for each Desktop, with **+ Add** to pin something there and **×** to take it off.
 
 - **Choose the Spaces.** Pin to one or more Desktops, or to **Every Space**. Each Desktop shows its own set, and a widget pinned to several Desktops remembers where it sits on each.
 - **Move it** by holding **⌥ Option** and dragging it, or drag its box in that Desktop’s preview in **Settings → Desktop**. Drag an edge to resize it. Moving it on one Desktop leaves the others as they were.
@@ -255,11 +262,11 @@ The page selector marks pages with tiles that need a fix. In Settings, the **Ove
 
 ## Connect a service
 
-In **Settings → Widgets**, open the widget’s page, choose **Add connection**, enter the server details, and select **Test**. Pick that connection in the placement’s card on the **Edge** tab. Saved credentials are protected by the macOS Keychain. Existing installations retain their layouts and the Keychain item named **Edge Workbench Connections**.
+In **Settings → Widgets**, open the widget’s page, choose **Add connection**, enter the server details, and select **Test**. Pick that connection in the placement’s card on the **Edge** tab. Dashledge encrypts saved credentials and keeps the key in the system’s credential store: the macOS Keychain, Windows Credential Manager, or the Secret Service (GNOME Keyring or KWallet) on Linux. On the Mac, existing installations keep their layouts and the Keychain item named **Edge Workbench Connections**.
 
 The connection name is optional. Left blank, widgets show the name the server reports, such as Emby’s server name, Unraid’s host name or the Proxmox cluster, and otherwise the address’s host. Type a name to rename it everywhere that connection appears.
 
-**Settings → Connections** lists everything Dashledge can reach in one place: saved connections grouped by server, shared accounts such as Slack, and macOS permissions, each with the widgets that use it.
+**Settings → Connections** lists everything Dashledge can reach in one place: saved connections grouped by server, shared accounts such as Slack, and, on the Mac, macOS permissions, each with the widgets that use it.
 
 ### Spotify and Apple Music
 
@@ -294,7 +301,7 @@ Add **Run-DMD** to a page and tap the dot matrix to open its menu. Under **Anima
 
 ## macOS permissions
 
-Dashledge asks for each permission only when a widget that needs it is in use. **Settings → Connections** shows each one’s state, the widgets that use it, and a button that opens the right pane of **System Settings → Privacy & Security**.
+On the Mac, Dashledge asks for each permission only when a widget that needs it is in use. **Settings → Connections** shows each one’s state, the widgets that use it, and a button that opens the right pane of **System Settings → Privacy & Security**.
 
 | Permission | Used for |
 | --- | --- |
@@ -308,20 +315,22 @@ Dashledge asks for each permission only when a widget that needs it is in use. *
 | Automation · Spotify | Spotify controls |
 | System audio recording | Spotify’s spectrum analyzer, only if you turn it on |
 
+Windows and Linux have none of these for Dashledge to ask for, so Connections has no **Mac access** list there.
+
 ## Settings at a glance
 
-Click the menu-bar icon to open Settings. Four tabs run across the top, with **Overview** and the **Dashledge** menu at the right.
+Click the menu-bar icon to open Settings. Four tabs run across the top, with **Overview** and the **Dashledge** menu at the right. On Windows and Linux, open it from the Dashledge icon in the system tray; there **This Mac** is called **This computer**, and it has no **Voice**, Dock card or touchscreen choice.
 
 | Where | What it’s for |
 | --- | --- |
 | **Edge** | Pages & layouts: add, order and shape pages, drag widgets from the tray onto the Edge, and edit each placement in its card: options, connection, colors, look and refresh. |
 | **Widgets → Installed** | Every widget by category. A widget’s page holds its named connections and defaults. |
 | **Widgets → Plugin Directory** | Reviewed plugins to install, and updates that need your approval. |
-| **Connections** | Saved connections grouped by server, shared accounts such as Slack, and macOS permissions. |
+| **Connections** | Saved connections grouped by server, shared accounts such as Slack, and, on the Mac, macOS permissions. |
 | **This Mac → Display & touch** | Which screen is the EDGE, **Show on the Edge**, which touchscreen to take over, direct touch, **Test touch**, **Keep the Dock off the Edge**, **Show Window Preview**. Its map outlines what’s pinned to the Desktop in front. |
-| **Desktop** | Widgets and pages pinned to your Mac’s desktop, one column per Desktop: **+ Add** and **×** in each, and **⋯** to choose Desktops, show above windows or reset a position. |
+| **Desktop** | Widgets and pages pinned to your desktop, one column per Desktop (one, **Your desktop**, on Windows and Linux): **+ Add** and **×** in each, and **⋯** to choose Desktops, show above windows or reset a position. |
 | **This Mac → Appearance** | Dashledge’s highlight and text colors, from swatches or your own. A placement can override them in its card. |
-| **This Mac → Voice** | Spoken reminders and widget speech with Kokoro, a natural voice that runs entirely on this Mac. Download the voices, pick one, set the volume and quiet hours. Nothing is spoken until you install the voices, and nothing said is sent anywhere. |
+| **This Mac → Voice** | Mac only. Spoken reminders and widget speech with Kokoro, a natural voice that runs entirely on this Mac. Download the voices, pick one, set the volume and quiet hours. Nothing is spoken until you install the voices, and nothing said is sent anywhere. |
 | **Overview** | Anything that needs you, each with the button that fixes it. The button shows a count when something does. |
 | **Dashledge menu → Updates & about** | Automatic updates, **Check for updates** with a progress bar, version and project links. |
 | **Dashledge menu → Studio** | Tools for widget authors: the example package, **Load unpacked package** and **Install package…**. |
@@ -335,7 +344,7 @@ Every widget view runs in a sandbox. It can’t reach the network, your files, y
 - **Declarative.** The manifest lists routes for Dashledge to poll on the connection you choose, and actions it may send when you tap. No package code runs outside the view.
 - **Connector.** Package JavaScript runs in its own sandboxed context. It can reach only the connection’s address and the hosts the manifest names. Dashledge adds the saved credential itself.
 
-Dashledge keeps the credential in the Keychain and sends it the way the server expects:
+Dashledge keeps the credential in its encrypted vault and sends it the way the server expects:
 
 - a bearer token, a custom header such as `X-Api-Key`, or a key in the URL;
 - Basic auth with a username;
@@ -350,7 +359,7 @@ Packages can also ask for Dashledge capabilities, listed at install:
 - Dashledge’s **UI** styles;
 - **images** such as posters and camera snapshots from the connection;
 - **stream**: live WebSocket data such as camera video;
-- this Mac’s CPU, GPU, memory and network readings (**mac.metrics**).
+- this computer’s CPU, memory and network readings, and on the Mac its GPU (**mac.metrics**).
 
 ### The Plugin Directory
 
@@ -380,11 +389,14 @@ Not out of the box: macOS has no setting that ties the EDGE’s touch panel to t
 **Which Macs does Dashledge run on?**
 Macs with Apple silicon (M1 or later).
 
+**Does Dashledge run on Windows or Linux?**
+Yes, on 64-bit Intel or AMD PCs, and Windows on Arm runs the x64 build. Widgets that need a Mac, such as Reminders, aren't offered there. See [Windows and Linux](#windows-and-linux).
+
 **Do I need a XENEON EDGE to try it?**
 No. **Show Window Preview** runs the dashboard in a resizable window, and [dashledge.com](https://dashledge.com) runs a live demo in your browser.
 
 **Does Dashledge work with other touch monitors?**
-Yes, with a touch monitor whose touch panel connects over USB as a standard HID touchscreen. Choose its screen and its panel in **Settings → This Mac → Display & touch**. Pages are designed for the EDGE’s 32:9 shape, so on another shape they show smaller, with empty bands. See [Use another touch monitor](#use-another-touch-monitor).
+Yes, with a touch monitor whose touch panel connects over USB as a standard HID touchscreen. On the Mac, choose its screen and its panel in **Settings → This Mac → Display & touch**. On Windows and Linux, choose its screen there and let the system map its touch panel. Pages are designed for the EDGE’s 32:9 shape, so on another shape they show smaller, with empty bands. See [Use another touch monitor](#use-another-touch-monitor).
 
 **Can the EDGE stand vertically?**
 Portrait runs, but widgets are designed for the wide landscape panel.
@@ -396,11 +408,20 @@ Yes. It’s open source under the [MIT license](LICENSE).
 No. Dashledge is an independent project, not affiliated with or endorsed by CORSAIR.
 
 **Where are my credentials stored?**
-In the macOS Keychain. Dashledge adds them to requests on the connection’s own address, so widget views and plugin code never see them.
+In an encrypted vault whose key is in the system’s credential store: the macOS Keychain, Windows Credential Manager, or the Secret Service (GNOME Keyring or KWallet) on Linux. Dashledge adds them to requests on the connection’s own address, so widget views and plugin code never see them.
+
+**Where does Dashledge keep its data?**
+In the app-data folder on this computer: `~/Library/Application Support/dev.edgeworkbench.desktop` on the Mac, `%LOCALAPPDATA%\dev.edgeworkbench.desktop` on Windows and `~/.local/share/dev.edgeworkbench.desktop` on Linux. Installed plugins and the encrypted vault live there.
 
 ## Development
 
-Dashledge uses Rust, Tauri, and system WebKit. The Mac app bundles Node for its collectors. For local development, install Rust, Xcode Command Line Tools, and an official standalone Node 24+ distribution, then run:
+Dashledge uses Rust, Tauri, and the system's web view. The app bundles Node for its collectors. For local development, install Rust, an official standalone Node 24+ distribution, and your system's build tools:
+
+- **Mac:** Xcode Command Line Tools.
+- **Windows:** Microsoft C++ Build Tools with **Desktop development with C++**, Rust's MSVC toolchain, and the WebView2 runtime, which Windows 10 and 11 usually have already.
+- **Linux:** on Debian or Ubuntu, `sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev`, the packages the Linux CI job installs. Saving a connection needs a running Secret Service, such as GNOME Keyring or KWallet.
+
+Then run:
 
 ```sh
 npm ci
