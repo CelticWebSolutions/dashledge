@@ -17,14 +17,18 @@ use std::{
 const SERVICE: &str = "Edge Workbench Connections";
 const ACCOUNT: &str = "Local vault";
 const HEADER: &[u8] = b"EWCV1";
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 const LOCKED: &str =
     "Keychain access was declined or is unavailable. Use Unlock connections in Settings to retry.";
+#[cfg(target_os = "windows")]
+const LOCKED: &str = "Windows Credential Manager declined access or is unavailable. Use Unlock connections in Settings to retry.";
 #[cfg(target_os = "linux")]
 const LOCKED: &str = "The system keyring declined access or isn't running. Start GNOME Keyring or KWallet, then use Unlock connections in Settings to retry.";
 const UNSUPPORTED: &str = "Saved connections aren't available on this system yet.";
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 const MISSING_KEY: &str = "The Keychain key for the existing Dashledge vault is missing.";
+#[cfg(target_os = "windows")]
+const MISSING_KEY: &str = "The Credential Manager key for the existing Dashledge vault is missing.";
 #[cfg(target_os = "linux")]
 const MISSING_KEY: &str = "The keyring key for the existing Dashledge vault is missing.";
 #[cfg(target_os = "macos")]
@@ -476,6 +480,18 @@ mod tests {
         let mut session = Session::New;
         assert!(session.unlock(|| Err(LOCKED.into())).is_err());
         assert!(session.unlock(|| panic!("unexpected retry")).is_err());
+    }
+    #[test]
+    fn a_locked_vault_names_the_system_s_own_credential_store() {
+        let store = if cfg!(target_os = "windows") {
+            "Credential Manager"
+        } else if cfg!(target_os = "linux") {
+            "keyring"
+        } else {
+            "Keychain"
+        };
+        assert!(LOCKED.contains(store), "{LOCKED}");
+        assert!(MISSING_KEY.contains(store), "{MISSING_KEY}");
     }
     #[test]
     fn vault_roundtrip_keeps_certificates_and_detects_tampering() {

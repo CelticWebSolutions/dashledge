@@ -2,6 +2,7 @@ import {el,button,select,field} from '../common.js';
 import {settings,saveSettings,groupOf,labelOf,enabled,importCard,timeText} from './model.js';
 import {boardMenu} from './board.js';
 import {styles} from './display.js';
+import {onMac} from '../platform.js';
 
 const pairs=items=>items.map(i=>Array.isArray(i)?i:[i,i[0].toUpperCase()+i.slice(1)]);
 const tabs=['Playback','Animations','Clock','Messages','Display'];
@@ -99,7 +100,7 @@ export function openMenu(api){
       choose('Clock face','style',styles),choose('Separator','dots',[['blink','Blink'],['on','Steady'],['off','Hidden']]),
       choose('Clock shade','shade',Array.from({length:16},(_,i)=>[String(i),String(i)])),
       choose('Clock transition','transition',[['random','Random'],['up-up','Up / up'],['down-down','Down / down'],['up-down','Up / down'],['down-up','Down / up'],['fade','Fade'],['none','None']]),
-      field('Set clock time',custom)),button('Use Mac time',()=>{saveSettings({offset:0});render()}));
+      field('Set clock time',custom)),button(onMac?'Use Mac time':'Use this computer’s time',()=>{saveSettings({offset:0});render()}));
   }
   function messages(){
     const text=input('Scrolling message · {time} inserts the clock','text');

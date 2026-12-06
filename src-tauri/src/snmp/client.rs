@@ -80,7 +80,10 @@ pub enum Op {
     Walk { oid: Vec<u32>, limit: usize },
 }
 
+#[cfg(target_os = "macos")]
 const NO_ANSWER: &str = "The device didn’t answer. Check its address, that SNMP is on, and that it allows this Mac.";
+#[cfg(not(target_os = "macos"))]
+const NO_ANSWER: &str = "The device didn’t answer. Check its address, that SNMP is on, and that it allows this computer.";
 
 fn status_text(status: i64) -> &'static str {
     match status {
@@ -383,6 +386,7 @@ mod tests {
         let started = Instant::now();
         let err = run(&agent(port, "s3cret-community"), Op::Get(vec![oid("1.3.6.1.2.1.1.5.0")]), Options { timeout: Duration::from_millis(200), retries: 2 }).unwrap_err();
         assert_eq!(err, NO_ANSWER);
+        assert!(err.ends_with(if cfg!(target_os = "macos") { "allows this Mac." } else { "allows this computer." }));
         assert!(!err.contains("127.0.0.1") && !err.contains("s3cret"));
         assert_eq!(tries.load(Ordering::SeqCst), 3, "one try and two retries");
         assert!(started.elapsed() < Duration::from_secs(2));

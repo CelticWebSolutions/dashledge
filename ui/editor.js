@@ -1553,7 +1553,7 @@ function studioCard(kind){
   // Built-in widgets update with Dashledge, so their own version means nothing here.
   if(info.version&&trust.key!=='builtin')badges.append(el('small','card-meta','v'+info.version));
   badges.append(badge(state));
-  const description=info.description||(info.apiVersion===2?'':info.feed==='json'?'Reads '+info.field+' from a JSON connection.':'Reads '+info.field+' from this Mac.');
+  const description=info.description||(info.apiVersion===2?'':info.feed==='json'?'Reads '+info.field+' from a JSON connection.':'Reads '+info.field+' from '+thisComputerLower+'.');
   card.append(title,el('p','card-description',description),badges);
   const primary=button(state.action,()=>fixState(kind,state),state.key==='ready'?'':'primary');
   primary.setAttribute('aria-label',state.action+': '+info.title);
@@ -1578,7 +1578,7 @@ function authorTools(){
       if(manifest.apiVersion===2)return installV2(manifest,bytes);
       const pkg=plugin(manifest),old=config.plugins.find(p=>p.id===pkg.id);
       if(pkg.iconData){const image=new Image();image.src=pkg.iconData;await image.decode()}
-      formDialog((old?'Update ':'Install ')+pkg.title,[el('p','',pkg.description||(pkg.feed==='mac'?'Reads local Mac metrics.':'Reads from a JSON endpoint.'))],()=>{
+      formDialog((old?'Update ':'Install ')+pkg.title,[el('p','',pkg.description||(pkg.feed==='mac'?(onMac?'Reads local Mac metrics.':'Reads this computer’s metrics.'):'Reads from a JSON endpoint.'))],()=>{
         const saved=change(()=>{
           if(old){
             config.plugins[config.plugins.findIndex(p=>p.id===pkg.id)]=pkg;
@@ -2335,6 +2335,8 @@ function updatesTab(){
     line.append(tag(plugin.id),info,review);widgets.append(line);
   }
   about.append(document.querySelector('#about-page').content.cloneNode(true));
+  // settings.html says Mac; other systems name themselves.
+  if(!onMac)about.querySelector('[data-about-system]').textContent=system==='windows'?'Windows':system==='linux'?'Linux':'your computer';
   for(const link of about.querySelectorAll('a[href]')){
     link.addEventListener('click',event=>{
       event.preventDefault();

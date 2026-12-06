@@ -22,7 +22,7 @@
     "setup": {
       "intro": "Shows live decode speed, loaded models and usage, with controls to load and unload models.",
       "steps": [
-        "Enter the address oMLX serves on, usually http://localhost:8000 on this Mac.",
+        "Enter the address oMLX serves on: usually http://localhost:8000 when Dashledge runs on the same Mac, otherwise the address of the Mac running oMLX.",
         "Copy oMLX’s main API key: the one you set with omlx serve --api-key or in its Security settings."
       ],
       "link": {
