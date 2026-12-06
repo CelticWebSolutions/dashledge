@@ -34,6 +34,7 @@ import {ROUTE_KEY,takeSettingsRoute,settingsTarget} from './settings-route.js';
 import {appendPage,assignWidget,pickWidget} from './page-actions.js';
 import {presets,titles,id,resize,resizePlan,resizeMoving,freeSections,split,removeSection,layout,plugin,movePage,duplicatePage} from './model.js';
 import {dismissMenus} from './menus.js';
+import {pageWallpaper,wallpaperUrl,tileAlpha,TILE_STYLES,DEFAULT_DIM,DEFAULT_TILES} from './page-wallpaper.js';
 import {addBundledDmdPage,ensure,state,current,activate,save,invoke,el,button,field,select} from './common.js';
 import {loadPackages,packageInfo,installedPackages} from './packages.js';
 await loadPackages();
@@ -279,6 +280,7 @@ function pageControls(p){
     button('Rename',()=>nameDialog('Rename page',p.name,name=>change(()=>p.name=name))),
     button('Move left',()=>move(-1)),button('Move right',()=>move(1)),
     button('Duplicate',()=>change(()=>{const copy=duplicatePage(config,p);chosen=copy.id;index=0;activate(copy)})),
+    button('Wallpaper…',()=>editWallpaper(p.id)),
     button('Pin to desktop…',()=>pinFrom({page:p.id,slot:''})),
     button('Delete',()=>{if(config.pages.length===1)return notice('Keep at least one page.');formDialog('Delete '+p.name+'?',[el('p','sub','Undo can restore this page.')],()=>change(()=>{config.pages.splice(config.pages.indexOf(p),1);chosen=config.pages[0].id;index=0;activate(page())}))}),
     ));
@@ -290,6 +292,49 @@ function pageControls(p){
   const r=row(options,undoButton);
   if(pinned){const b=button(pinned,()=>go('Desktop'),'market-badge ok layouts-pinned');b.title='Manage in Desktop';r.append(b)}
   return r;
+}
+// A page's wallpaper: a picture, how dark it sits behind the page, and how much of it shows
+// through the tiles. The sample shows the draft; Save applies it, so Undo can take it back.
+function editWallpaper(pageId){
+  const p=config.pages.find(v=>v.id===pageId);if(!p)return;
+  const saved=pageWallpaper(p);
+  const draft={image:saved?.image||'',dim:saved?.dim??DEFAULT_DIM,tiles:saved?.tiles||DEFAULT_TILES};
+  const sample=el('div','wallpaper-sample');sample.setAttribute('aria-hidden','true');
+  sample.append(el('i'),el('i'),el('i'),el('span','wallpaper-empty','No picture chosen'));
+  const status=el('small','sub wallpaper-status');status.setAttribute('role','status');
+  const choose=button('Choose picture…',async()=>{
+    choose.disabled=true;status.textContent='';
+    try{const image=await invoke('wallpaper_import');if(image){draft.image=image;paint()}}
+    catch(e){status.textContent=String(e?.message||e)}
+    finally{choose.disabled=false}
+  });
+  const actions=row(choose);
+  if(saved)actions.append(button('Remove wallpaper',()=>{d.close();change(()=>{const target=config.pages.find(v=>v.id===pageId);if(target)delete target.wallpaper})}));
+  const dim=el('input');dim.type='range';dim.min=0;dim.max=80;dim.step=5;dim.id='wallpaper-dim';dim.value=Math.round(draft.dim*100);
+  const dimValue=el('span','wallpaper-value');
+  dim.oninput=()=>{draft.dim=dim.valueAsNumber/100;paint()};
+  const dimRow=el('div','wallpaper-dim-row');dimRow.append(dim,dimValue);
+  const tiles=el('div','swatches text wallpaper-tiles');tiles.setAttribute('role','radiogroup');tiles.setAttribute('aria-label','Tiles');
+  for(const [key,label] of TILE_STYLES){const b=button(label,()=>{draft.tiles=key;paint()},'swatch-choice');b.setAttribute('role','radio');b.dataset.key=key;tiles.append(b)}
+  const tilesField=el('div','field');tilesField.append(el('span','','Tiles'),tiles);
+  function paint(){
+    sample.classList.toggle('has-image',!!draft.image);
+    sample.style.setProperty('--wallpaper',draft.image?'url("'+wallpaperUrl(draft.image)+'")':'none');
+    sample.style.setProperty('--wallpaper-dim',String(draft.dim));
+    sample.style.setProperty('--tile-alpha',String(tileAlpha(draft.tiles)));
+    choose.textContent=draft.image?'Choose another picture…':'Choose picture…';
+    dimValue.textContent=Math.round(draft.dim*100)+'%';
+    dim.disabled=!draft.image;
+    for(const b of tiles.children){b.setAttribute('aria-checked',String(b.dataset.key===draft.tiles));b.disabled=!draft.image}
+  }
+  paint();
+  const d=formDialog('Wallpaper · '+p.name,[sample,actions,status,field('Dim the picture',dimRow),tilesField,
+    el('small','sub','The picture shows around the tiles and through Tinted and See-through tiles. A widget that fills its whole section, or the whole page, draws its own background over it.')],
+  ()=>{
+    if(!draft.image)throw Error('Choose a picture first.');
+    if(!change(()=>{const target=config.pages.find(v=>v.id===pageId);if(!target)throw Error('That page is gone.');target.wallpaper={...draft}}))throw Error('The wallpaper wasn’t saved.');
+  });
+  d.classList.add('wallpaper-dialog');
 }
 let pinsLoaded=false;
 // Pin a page or section from Pages & layouts: the same sheet as Display & touch.

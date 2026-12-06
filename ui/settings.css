@@ -830,3 +830,16 @@ body.box-moving,body.box-moving * {cursor:grabbing!important}
 .settings .drag-layer .drag-ghost {position:absolute;left:0;top:0;opacity:.94;box-shadow:0 14px 34px #000b;border-color:var(--lime)}
 .tray .tray-tile {touch-action:none;user-select:none;-webkit-user-select:none}
 .tray .tray-tile img {-webkit-user-drag:none}
+
+/* Pages & layouts › Page options › Wallpaper: a small Edge with the picture, its dim and three tiles. */
+.admin-dialog.wallpaper-dialog {width:min(560px,92vw)}
+.wallpaper-sample {position:relative;isolation:isolate;display:grid;grid-template-columns:2fr 1fr 1fr;gap:6px;padding:6px;aspect-ratio:1920/540;border:1px solid var(--line);border-radius:10px;background:#000;overflow:hidden}
+.wallpaper-sample::before {content:"";position:absolute;inset:0;z-index:-1;background:var(--wallpaper) center/cover no-repeat;opacity:calc(1 - var(--wallpaper-dim,0))}
+.wallpaper-sample i {border:1px solid rgb(255 255 255/.12);border-radius:6px;background:rgb(16 19 18/var(--tile-alpha,1))}
+.wallpaper-sample:not(.has-image) i {background:#191b1a}
+.wallpaper-empty {position:absolute;inset:0;display:grid;place-items:center;color:var(--sub);font-size:var(--text-caption)}
+.wallpaper-sample.has-image .wallpaper-empty {display:none}
+.wallpaper-status:empty {display:none}
+.wallpaper-dim-row {display:flex;align-items:center;gap:var(--space-m)}
+#wallpaper-dim {flex:1;accent-color:var(--lime)}
+.wallpaper-value {min-width:4ch;text-align:right;font-variant-numeric:tabular-nums;color:var(--sub);font-size:var(--text-caption)}

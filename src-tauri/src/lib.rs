@@ -36,6 +36,7 @@ mod touch;
 mod tray;
 mod widget_host;
 mod widget_package;
+mod wallpaper;
 /// The validator lives in the `package-core` crate so the registry's CLI runs the same rules.
 mod package_manifest {
     pub use dashledge_package_core::manifest::*;
@@ -326,6 +327,7 @@ pub fn run() {
             general::preview_control, general::open_preview, general::general_settings, general::save_general, updater::check_and_install, updater::update_status, updater::update_offer, updater::update_choice,
             open_project_link, retry_touch, move_to_display,
             rundmd::rundmd_catalog, rundmd::rundmd_import, rundmd::rundmd_clip, rundmd::rundmd_has_default,
+            wallpaper::wallpaper_import, wallpaper::wallpaper_prune,
             widget_package::save_widget_example,
             package_store::inspect_widget_package, package_store::install_widget_package,
             package_store::list_packages, package_store::remove_widget_package, package_store::open_setup_link, package_connector::package_open_link, smapi::package_music_link, smapi::package_music_linked, smapi::music_sign_ins, smapi::music_sign_out,

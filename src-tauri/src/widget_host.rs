@@ -444,6 +444,15 @@ pub fn serve(req: Request<Vec<u8>>, res: &mut Response<Cow<'static, [u8]>>) {
         };
         return;
     }
+    // A page's wallpaper, by the ID Pages & layouts saved (`wallpaper.rs`).
+    if let Some(id) = req.uri().path().strip_prefix("/page-wallpaper/") {
+        *res = match crate::wallpaper::serve(id) {
+            Some((bytes, mime)) => Response::builder().header("Content-Type", mime)
+                .header("X-Content-Type-Options", "nosniff").body(Cow::Owned(bytes)).unwrap(),
+            None => Response::builder().status(404).body(Cow::Borrowed(&[][..])).unwrap(),
+        };
+        return;
+    }
     // A view's audio or video file (the `media` capability), from disk in byte ranges.
     if let Some(token) = req.uri().path().strip_prefix("/widget-media/") {
         let range = req.headers().get("range").and_then(|v| v.to_str().ok());

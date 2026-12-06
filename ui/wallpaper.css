@@ -1,0 +1,19 @@
+/* A page's wallpaper (ui/page-wallpaper.js). It sits on a layer of its own under the tiles.
+   No gradient or backdrop filter here: tiles above redraw every second, and either would
+   repaint with them (docs/widget-packages.md → Rendering performance). */
+.tile-grid.has-wallpaper {position:relative;isolation:isolate;padding:.6em;background:#000}
+.full-widget .tile-grid.has-wallpaper {padding:0}
+.tile-grid.has-wallpaper::before {content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:var(--wallpaper) center/cover no-repeat;opacity:calc(1 - var(--wallpaper-dim,0));will-change:opacity}
+/* Tinted and see-through tiles trade their own surface for a flat, partly clear one. Widgets
+   with a palette of their own (Run-DMD, Spotify and Apple Music, Mail & Calendar, Slack, Photos,
+   Market Watch, Shortcuts) keep theirs. */
+.dashboard .tile-grid.has-wallpaper:not([data-wallpaper-tiles=solid])>article.tile:not(.dmd-tile,.sp-tile,.gd-tile,.sw-tile,.slack-tile,.ph-widget,.market-watch,.sc-widget) {
+  background:rgb(16 19 18/var(--tile-alpha,1));border-color:rgb(255 255 255/.12)}
+/* A rule of its own: an engine without :has() drops only this one, not the rule above
+   (WebKitGTK on Linux, WebView2 on Windows, WebKit on the Mac all read this file). */
+.dashboard .tile-grid.has-wallpaper:not([data-wallpaper-tiles=solid])>article.tile.instrument:has(>.sysw) {
+  background:rgb(16 19 18/var(--tile-alpha,1));border-color:rgb(255 255 255/.12)}
+/* The page selector's card shows the page's wallpaper behind its map. */
+.page-card-map.has-wallpaper {background:var(--wallpaper) center/cover no-repeat #0c0f12}
+.page-card-map.has-wallpaper i {border-color:transparent;background-color:#0c0f12b0}

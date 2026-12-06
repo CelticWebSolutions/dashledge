@@ -4,6 +4,7 @@
 // whole set fits on one screen when it can.
 import {el} from './common.js';
 import {regions} from './model.js';
+import {pageWallpaper,wallpaperUrl} from './page-wallpaper.js';
 import {widgetInfo} from './widget-catalog.js';
 
 // Choose columns and rows for `count` cards in a width × height area. The winner gives
@@ -53,6 +54,9 @@ function iconRow(config,page){
 function layoutMap(config,page,vertical){
   const map=el('span','page-card-map');
   map.style.setProperty('--ratio',vertical?String(540/1920):String(1920/540));
+  // The page's wallpaper behind its map, undimmed, so a page is easy to recognise.
+  const wallpaper=pageWallpaper(page);
+  if(wallpaper){map.classList.add('has-wallpaper');map.style.setProperty('--wallpaper','url("'+wallpaperUrl(wallpaper.image)+'")')}
   const boxes=regions(page);
   page.slots.forEach((slot,i)=>{
     const r=boxes[i];if(!r)return;

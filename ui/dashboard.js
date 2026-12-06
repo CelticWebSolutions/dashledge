@@ -21,6 +21,7 @@ import {blurFrames,deliverMetrics} from './package-bridge.js';
 import {editPackageSettings,settingValues} from './package-settings.js';
 import {applyTileColors,readPreview,PREVIEW_KEY} from './placement-colors.js';
 import {openSettingsAt} from './settings-route.js';
+import {applyWallpaper,wallpaperIds} from './page-wallpaper.js';
 import {desktopParams,desktopTarget,MISSING} from './desktop-host.js';
 import {TOUCH_TEST_KEY,TOUCH_RESULT_KEY,readRequest,placeTarget,judge} from './touch-test.js';
 const $=s=>document.querySelector(s);
@@ -261,6 +262,9 @@ function mount(){
       for(const tile of instances)if(originalKinds.includes(tile.slot.kind)||config.plugins.some(v=>v.id===tile.slot.kind)||['spotify','applemusic'].includes(tile.slot.kind))renderTile(tile);
     }
     layout(view.grid,p.preset,p.regions,prefs.vertical);
+    // A page-level change such as its wallpaper doesn't rebuild the page, so apply it here.
+    // A section pinned on its own fills its window at the size it has on the Edge: no frame.
+    applyWallpaper(view.grid,target?.single?null:p);
     if(p.id===page.id){view.grid.hidden=false;tiles=view.tiles;tiles.forEach(renderTile)}
     else if(!view.grid.hidden){conceal(view.grid);view.grid.hidden=true}
   }
@@ -380,3 +384,5 @@ async function tick(){
 window.addEventListener('pagehide',()=>{clearTimeout(timer);for(const view of mountedPages.values())removePage(view);mountedPages.clear()});
 
 addBundledDmdPage().then(added=>{if(added)mount()});
+// Dashledge keeps the wallpapers pages name and, once a launch, forgets the rest.
+invoke('wallpaper_prune',{keep:wallpaperIds(config)}).catch(()=>{});
