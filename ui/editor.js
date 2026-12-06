@@ -2368,9 +2368,9 @@ function updatesTab(){
   login.onchange=()=>invoke('set_open_at_login',{on:login.checked}).then(on=>{login.checked=on})
     .catch(e=>{login.checked=!login.checked;notice(String(e))});
   const loginLabel=onMac?'Open at Login':system==='windows'?'Start with Windows':'Start at Login';
-  const waits=onMac?'the menu bar':system==='windows'?'the system tray, beside the clock':'the system tray';
+  const icon=onMac?'in the menu bar':system==='windows'?'beside the clock':'in the system tray';
   app.append(el('div','setting-row update-row'),updateAuto,updateSub,
-    settingRow(loginLabel,login),el('small','sub','Dashledge opens when you sign in and waits in '+waits+' for the Edge. Open Dashledge again at any time to bring back Settings.'));
+    settingRow(loginLabel,login),el('small','sub','Dashledge opens when you sign in and waits for the Edge, with its icon '+icon+'. Open Dashledge again at any time to bring back Settings.'));
   app.querySelector('.update-row').append(version,check);
   const widgetAuto=el('input');widgetAuto.type='checkbox';widgetAuto.id='pref-marketAutoUpdate';widgetAuto.disabled=true;
   invoke('marketplace_auto_update').then(on=>{widgetAuto.checked=on;widgetAuto.disabled=false}).catch(e=>notice(String(e)));
