@@ -67,6 +67,9 @@ test('on a Wayland layer surface the page moves and resizes its own window', asy
   assert.match(page, /stale\?\{dx:0,dy:0,done\}:\{dx:e\.clientX-from\.x,dy:e\.clientY-from\.y,done\}/);
   // One move at a time, two frames apart, so each distance is measured after the last landed.
   assert.match(page, /\.then\(frames\)\.finally\(\(\)=>\{busy=false;pump\(\)\}\)/);
+  // A release at the last move's position only saves: KDE sends no new position when the
+  // window moves under a still pointer, so it would count that move twice.
+  assert.match(page, /const repeat=sent&&ev\.clientX===sent\.clientX&&ev\.clientY===sent\.clientY;\s*invoke\(\.\.\.step\(from,ev,true,busy\|\|repeat\)\)/);
   assert.match(page, /'desktop_window_resize',/);
   assert.match(css, /\.desktop-output \.pin-corner\{position:fixed;right:0;bottom:0;width:28px;height:28px;z-index:2/);
 });

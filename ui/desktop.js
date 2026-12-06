@@ -45,18 +45,22 @@ if(!onMac){
     e.preventDefault();
     if(!own){if(el===grip)invoke('desktop_window_drag').catch(()=>{});return}
     el.setPointerCapture(e.pointerId);
-    const from=start(e);let busy=false,latest=null;
+    const from=start(e);let busy=false,latest=null,sent=null;
     const pump=()=>{
       if(busy||!latest)return;
-      const ev=latest;latest=null;busy=true;
+      const ev=latest;latest=null;busy=true;sent=ev;
       invoke(...step(from,ev,false,false)).catch(()=>{}).then(frames).finally(()=>{busy=false;pump()});
     };
     const move=ev=>{latest=ev;pump()};
     const up=ev=>{
       el.removeEventListener('pointermove',move);el.removeEventListener('pointerup',up);el.removeEventListener('pointercancel',up);
       latest=null;
-      // A move still landing makes this one's distance stale; then it only saves.
-      invoke(...step(from,ev,true,busy)).catch(()=>{});
+      // A move still landing makes this one's distance stale; then it only saves. So does
+      // a release where the last move was: the system sends no new position when the
+      // window moves under a still pointer, so the release repeats that move's position,
+      // measured before it, and would count it twice.
+      const repeat=sent&&ev.clientX===sent.clientX&&ev.clientY===sent.clientY;
+      invoke(...step(from,ev,true,busy||repeat)).catch(()=>{});
     };
     el.addEventListener('pointermove',move);el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
   });
