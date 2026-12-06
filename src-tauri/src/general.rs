@@ -376,7 +376,35 @@ pub async fn check_release() -> Result<Value, String> {
         .await
         .map_err(|_| "Could not read the release details.")?;
     let system = crate::self_update::Install::detect().system();
-    release_answer(&release, &current_version(), system, std::env::consts::ARCH)
+    release_answer(&release, &current_version(), system, machine_arch())
+}
+
+/// This computer's own architecture, which picks the release asset. An x64 Dashledge on
+/// Windows on Arm runs emulated, where `consts::ARCH` says x86_64; the native machine says
+/// aarch64, so its next update is the Arm installer, which replaces it in place.
+fn machine_arch() -> &'static str {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, IsWow64Process2};
+        let (mut process, mut native) = (0u16, 0u16);
+        // SAFETY: GetCurrentProcess is a pseudo-handle, and both out-pointers are valid.
+        if unsafe { IsWow64Process2(GetCurrentProcess(), &mut process, &mut native) } != 0 {
+            if let Some(arch) = native_arch(native) {
+                return arch;
+            }
+        }
+    }
+    std::env::consts::ARCH
+}
+
+/// Maps IsWow64Process2's native machine to the names `release_asset` takes.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn native_arch(machine: u16) -> Option<&'static str> {
+    match machine {
+        0xAA64 => Some("aarch64"), // IMAGE_FILE_MACHINE_ARM64
+        0x8664 => Some("x86_64"),  // IMAGE_FILE_MACHINE_AMD64
+        _ => None,
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -394,6 +422,13 @@ mod tests {
     fn release(tag: &str, assets: &[(&str, u64)]) -> Value {
         let assets: Vec<Value> = assets.iter().map(|(name, size)| serde_json::json!({"name": name, "size": size})).collect();
         serde_json::json!({"tag_name": tag, "assets": assets})
+    }
+
+    #[test]
+    fn the_native_machine_names_the_architecture() {
+        assert_eq!(native_arch(0xAA64), Some("aarch64"), "an emulated x64 copy on Arm moves to the Arm build");
+        assert_eq!(native_arch(0x8664), Some("x86_64"));
+        assert_eq!(native_arch(0), None, "an unknown machine falls back to the build's own architecture");
     }
 
     #[test]

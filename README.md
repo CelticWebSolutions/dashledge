@@ -127,7 +127,7 @@ shasum -a 256 -c Dashledge-v<version>-macOS-arm64.zip.sha256
 
 Each release also has a Windows installer and Linux packages, beside the Mac build, on the [latest release](https://github.com/dgruhin-hrizn/dashledge/releases/latest) page. Some widgets, such as Reminders and Parallels, need a Mac and don't appear there. Some Mac features are left out on purpose: Voice, macOS permissions and the **Mac access** list in Connections, and the **Dock** card. Touch works on both: on Windows the EDGE's touch panel stays the system's own touchscreen, and Linux has direct touch.
 
-- **Windows:** download `Dashledge-v<version>-windows-x64-setup.exe` and run it. The installer isn't code-signed yet, so the first time Windows says **Windows protected your PC**. Choose **More info**, then **Run anyway**. On a PC with **Smart App Control** turned on, Windows blocks unsigned apps without offering that choice. Windows on Arm runs this x64 build too.
+- **Windows:** download `Dashledge-v<version>-windows-x64-setup.exe`, or `Dashledge-v<version>-windows-arm64-setup.exe` on a Windows on Arm PC, and run it. The installer isn't code-signed yet, so the first time Windows says **Windows protected your PC**. Choose **More info**, then **Run anyway**. On a PC with **Smart App Control** turned on, Windows blocks unsigned apps without offering that choice. Releases before 0.42.0 have only the x64 installer, which Windows on Arm runs too.
 - **Linux:** pick the package for your system:
   - **Debian, Ubuntu and Mint:** download `Dashledge-v<version>-linux-x64.deb` and run `sudo apt install ./Dashledge-v<version>-linux-x64.deb`.
   - **Fedora and RHEL:** download `Dashledge-v<version>-linux-x64.rpm` and run `sudo dnf install ./Dashledge-v<version>-linux-x64.rpm`. On openSUSE, run `sudo zypper install ./Dashledge-v<version>-linux-x64.rpm`.
@@ -385,7 +385,7 @@ For widget authors, **Studio** in the **Dashledge** menu has the example package
 
 **Dashledge menu → Updates & about → Install Dashledge updates automatically** checks GitHub at launch and every 24 hours while Dashledge is running. A newer release downloads, verifies its checksum and HORIZN INC signature, replaces the app, and reopens it. Use **Check for updates** to run the same process manually: a progress bar follows the check, download and verification, and Settings tells you when you’re already up to date. Install version 0.6.1 once to receive future updates this way. Windows and Linux update the same way, and check each download against a signature from Dashledge's release key before installing it:
 
-- **Windows:** the installer runs with a progress bar, then Dashledge reopens.
+- **Windows:** the installer runs with a progress bar, then Dashledge reopens. On Windows on Arm, an x64 copy updates to the Arm build.
 - **AppImage:** the new AppImage replaces the old one in its folder, then opens. The folder must be one you can write to.
 - **.deb and .rpm:** the system's package manager installs the new package (`apt-get`, `dnf` or `zypper`), so your system asks for your password, then Dashledge reopens.
 
