@@ -422,6 +422,9 @@ static SEEN: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::d
 /// Menu bar › Desktop widgets › Hide all. Not saved: the next launch shows them again.
 static HIDDEN: AtomicBool = AtomicBool::new(false);
 static PENDING: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Default::default);
+/// Windows `sync` closed to make again (a new layer, Every Space or page). The label stays
+/// taken until the window is gone, so the new one is made when it reports Destroyed.
+static REMAKE: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 const SAVE_AFTER: Duration = Duration::from_millis(500);
 
 fn fnv(s: &str) -> String {
@@ -511,6 +514,9 @@ fn on_window_event(label: String, event: &tauri::WindowEvent) {
         tauri::WindowEvent::Destroyed => {
             OPEN.lock().unwrap().remove(&label);
             crate::desktop_layer::forget(&label);
+            if REMAKE.lock().unwrap().remove(&label) {
+                sync();
+            }
         }
         _ => {}
     }
@@ -622,6 +628,9 @@ fn sync_now(app: &tauri::AppHandle) {
     for label in &stale {
         OPEN.lock().unwrap().remove(label);
         if let Some(win) = app.get_webview_window(label) {
+            if want.contains_key(label) {
+                REMAKE.lock().unwrap().insert(label.clone());
+            }
             let _ = win.destroy();
         }
     }
@@ -632,6 +641,8 @@ fn sync_now(app: &tauri::AppHandle) {
         let connected = frame.display.is_empty() || monitors.iter().any(|m| m.id == frame.display);
         let show = connected && !hidden && !(o.layer == Layer::Above && crate::desktop_layer::full_screen());
         match app.get_webview_window(&label) {
+            // Closing; its Destroyed makes the new one.
+            Some(_) if REMAKE.lock().unwrap().contains(&label) => {}
             Some(win) => {
                 let _ = if show { win.show() } else { win.hide() };
             }
