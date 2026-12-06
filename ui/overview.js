@@ -67,7 +67,13 @@ export function needsYou(config, {stateOf, titleOf = kind => kind, bundledNeedsS
   // The display and touch. Turning the Edge off is a choice, not a problem.
   if (display?.enabled && !display.connected) items.push({id: 'display', why: 'Display', title: 'The Edge isn’t connected',
     detail: 'Dashledge is set to show on the Edge, but ' + systemName(os) + ' doesn’t see the display.', action: {label: 'Display & touch', route: {tab: 'Display'}}});
-  if (touching && display.touch?.state === 'needsPermission' && os === 'linux')
+  // Windows keeps the panel as its own touchscreen and has no direct touch to turn off, but its
+  // taps reach Dashledge only once Windows maps the panel to the Edge.
+  if (os === 'windows') {
+    if (display?.enabled && display.connected && display.touch?.state === 'needsMapping')
+      items.push({id: 'touch', why: 'Display', title: 'Windows sends the Edge’s taps to ' + (display.touch.detail === 'no display' ? 'no display' : display.touch.detail),
+        detail: 'Set up touch in Display & touch tells Windows the panel belongs to the Edge.', action: {label: 'Display & touch', route: {tab: 'Display'}}});
+  } else if (touching && display.touch?.state === 'needsPermission' && os === 'linux')
     items.push({id: 'touch', why: 'Display', title: 'Dashledge can’t read the Edge’s touch panel',
       detail: 'Linux needs a rule that lets Dashledge read it. Display & touch shows the command.', action: {label: 'Display & touch', route: {tab: 'Display'}}});
   else if (touching && display.touch?.state === 'needsPermission' && !items.some(item => item.id === 'access:inputMonitoring'))

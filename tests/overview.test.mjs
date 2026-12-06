@@ -115,6 +115,23 @@ test('on Linux, touch without access points at Display & touch, not System Setti
   assert.doesNotMatch(rows[0].title + rows[0].detail, /macOS|System Settings|Input Monitoring/);
 });
 
+test('on Windows, a touchscreen mapped elsewhere points at Set up touch; no touchscreen is no problem', () => {
+  const config = quiet();
+  const rows = touch => needsYou(config, options(config, {access: {}, os: 'windows', directTouch: true,
+    display: {enabled: true, connected: true, touch}}));
+  const elsewhere = rows({state: 'needsMapping', detail: 'Display 1'});
+  assert.deepEqual(elsewhere.map(row => row.id), ['touch']);
+  assert.match(elsewhere[0].title, /Display 1/);
+  assert.deepEqual(elsewhere[0].action, {label: 'Display & touch', route: {tab: 'Display'}});
+  assert.doesNotMatch(elsewhere[0].title + elsewhere[0].detail, /macOS|System Settings|Input Monitoring|Direct touch/);
+  // A plain display with no touchscreen, or touch that works, isn't something to fix.
+  assert.deepEqual(rows({state: 'failed', detail: 'Windows doesn’t see the Edge’s touchscreen.'}), []);
+  assert.deepEqual(rows({state: 'on'}), []);
+  // Nor while Dashledge isn't on the Edge.
+  assert.deepEqual(needsYou(config, options(config, {access: {}, os: 'windows',
+    display: {enabled: false, connected: true, touch: {state: 'needsMapping', detail: 'Display 1'}}})), []);
+});
+
 test('the Dock lock’s permission is listed only while the lock is on', () => {
   const config = quiet();
   const access = {dockControl: 'denied', inputMonitoring: 'denied'};

@@ -125,7 +125,7 @@ shasum -a 256 -c Dashledge-v<version>-macOS-arm64.zip.sha256
 
 #### Windows and Linux
 
-Each release also has a Windows installer and Linux packages, beside the Mac build, on the [latest release](https://github.com/dgruhin-hrizn/dashledge/releases/latest) page. Some widgets, such as Reminders and Parallels, need a Mac and don't appear there. Some Mac features are left out on purpose: Voice, macOS permissions and the **Mac access** list in Connections, the **Dock** card, and direct touch on Windows, where the EDGE's touch panel stays the system's own touchscreen. Linux has direct touch.
+Each release also has a Windows installer and Linux packages, beside the Mac build, on the [latest release](https://github.com/dgruhin-hrizn/dashledge/releases/latest) page. Some widgets, such as Reminders and Parallels, need a Mac and don't appear there. Some Mac features are left out on purpose: Voice, macOS permissions and the **Mac access** list in Connections, and the **Dock** card. Touch works on both: on Windows the EDGE's touch panel stays the system's own touchscreen, and Linux has direct touch.
 
 - **Windows:** download `Dashledge-v<version>-windows-x64-setup.exe` and run it. The installer isn't code-signed yet, so the first time Windows says **Windows protected your PC**. Choose **More info**, then **Run anyway**. On a PC with **Smart App Control** turned on, Windows blocks unsigned apps without offering that choice. Windows on Arm runs this x64 build too.
 - **Linux:** download `Dashledge-v<version>-linux-x64.AppImage`, make it executable and run it, or install `Dashledge-v<version>-linux-x64.deb` with `sudo apt install ./Dashledge-v<version>-linux-x64.deb`.
@@ -140,7 +140,7 @@ In **Settings → This Mac → Display & touch**, turn **Show on the Edge** on w
 
 On Windows and Linux, **Settings → This computer → Display & touch** lists your displays the same way, and Dashledge fills the EDGE full screen, which should cover the taskbar or panel there. On Wayland too, Dashledge names the display and your desktop puts the window on it.
 
-- **Windows:** the system drives the touch panel itself, so there's no direct touch to set. If a tap lands on another screen, open **Tablet PC Settings** from the Start menu and choose **Setup** to tell Windows which screen the touch panel is on. If your taskbar shows on the EDGE, turn off **Show my taskbar on all displays** under **Settings → Personalization → Taskbar → Taskbar behaviors**.
+- **Windows:** the system drives the touch panel itself, so there's no direct touch to turn on. Taps, swipes and scrolling work on the EDGE without taking the keyboard from the app you're typing in; tapping a text field in a widget brings Dashledge forward so you can type. **Touch** in **Display & touch** says which screen Windows sends the panel's taps to. If it's another screen, choose **Set up touch**: Windows asks for permission, then shows its Digitizer Calibration Tool. Tap the EDGE when it asks, and Dashledge comes back when you close the tool. **Test touch** shows where a tap lands. If your taskbar shows on the EDGE, turn off **Show my taskbar on all displays** under **Settings → Personalization → Taskbar → Taskbar behaviors**.
 - **Linux:** direct touch works as on the Mac. Dashledge takes the panel over, so taps go to its window wherever your desktop maps the panel, and nothing else sees them. Reading the panel needs access to its input device:
   - the `.deb` installs a udev rule that gives the signed-in user that access for the EDGE;
   - with the AppImage, or another panel, **Display & touch** shows a one-line command that installs the same rule. Run it once; Dashledge picks the panel up within a few seconds.
@@ -151,7 +151,7 @@ If the macOS Dock keeps jumping onto the EDGE, turn on **Keep the Dock off the E
 
 #### Use another touch monitor
 
-Dashledge can drive a touch monitor other than the EDGE, such as a portable USB-C panel, if its touch panel connects over USB as a standard HID touchscreen. Taking over its touch panel, as the steps below do, works on the Mac and Linux. On Linux, run the command **Display & touch** shows for it once. On Windows, choose its screen under **Display** in **Settings → This computer → Display & touch**, and map its touch panel to that screen as described in [3. Put it on the EDGE](#3-put-it-on-the-edge).
+Dashledge can drive a touch monitor other than the EDGE, such as a portable USB-C panel, if its touch panel connects over USB as a standard HID touchscreen. Taking over its touch panel, as the steps below do, works on the Mac and Linux. On Linux, run the command **Display & touch** shows for it once. On Windows, choose its screen under **Display** in **Settings → This computer → Display & touch**, and if **Touch** says its taps go to another screen, choose **Set up touch** as described in [3. Put it on the EDGE](#3-put-it-on-the-edge).
 
 On the Mac:
 
@@ -323,7 +323,7 @@ Windows and Linux have none of these for Dashledge to ask for, so Connections ha
 
 ## Settings at a glance
 
-Click the menu-bar icon to open Settings. Four tabs run across the top, with **Overview** and the **Dashledge** menu at the right. On Windows and Linux, open it from the Dashledge icon in the system tray; there **This Mac** is called **This computer**, and it has no **Voice**, Dock card or touchscreen choice.
+Click the menu-bar icon to open Settings. Four tabs run across the top, with **Overview** and the **Dashledge** menu at the right. On Windows and Linux, open it from the Dashledge icon in the system tray; there **This Mac** is called **This computer**, and it has no **Voice** or Dock card.
 
 | Where | What it’s for |
 | --- | --- |
@@ -400,7 +400,7 @@ Yes, on 64-bit Intel or AMD PCs, and Windows on Arm runs the x64 build. Widgets 
 No. **Show Window Preview** runs the dashboard in a resizable window, and [dashledge.com](https://dashledge.com) runs a live demo in your browser.
 
 **Does Dashledge work with other touch monitors?**
-Yes, with a touch monitor whose touch panel connects over USB as a standard HID touchscreen. On the Mac, choose its screen and its panel in **Settings → This Mac → Display & touch**. On Windows and Linux, choose its screen there and let the system map its touch panel. Pages are designed for the EDGE’s 32:9 shape, so on another shape they show smaller, with empty bands. See [Use another touch monitor](#use-another-touch-monitor).
+Yes, with a touch monitor whose touch panel connects over USB as a standard HID touchscreen. On the Mac, choose its screen and its panel in **Settings → This Mac → Display & touch**. On Windows and Linux, choose its screen there too. Linux takes its panel over as the Mac does; on Windows, **Set up touch** maps its panel to its screen if taps land elsewhere. Pages are designed for the EDGE’s 32:9 shape, so on another shape they show smaller, with empty bands. See [Use another touch monitor](#use-another-touch-monitor).
 
 **Can the EDGE stand vertically?**
 Portrait runs, but widgets are designed for the wide landscape panel.

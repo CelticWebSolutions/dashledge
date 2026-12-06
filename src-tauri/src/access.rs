@@ -31,7 +31,7 @@ pub fn input_monitoring(status: &TouchStatus) -> &'static str {
         TouchStatus::On => "allowed",
         TouchStatus::NeedsPermission => "denied",
         TouchStatus::Unsupported => "unsupported",
-        TouchStatus::Starting | TouchStatus::Off | TouchStatus::Failed(_) => "unknown",
+        TouchStatus::Starting | TouchStatus::Off | TouchStatus::NeedsMapping(_) | TouchStatus::Failed(_) => "unknown",
     }
 }
 

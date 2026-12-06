@@ -211,9 +211,26 @@
     }
     return [x,y];
   }
+  // Where the system itself delivers touch (Windows, and Linux without direct touch), the
+  // browser would claim a drag as its own pan and cancel it, so a swipe would never turn
+  // the page. It gets no pan or zoom here; the content follows the finger the way it does
+  // under direct touch, and a tap still clicks.
+  const NO_PAN='*,*::before,*::after{touch-action:none!important}';
+  function noPan(doc){
+    if(!doc.createElement||doc.querySelector?.('style[data-edge-touch]'))return;
+    const style=doc.createElement('style');style.dataset.edgeTouch='';style.textContent=NO_PAN;
+    (doc.head||doc.documentElement)?.append(style);
+  }
+  // Windows reports where each finger comes down on the Edge, in root page coordinates.
+  // A package frame there was really touched, which the bridge needs to know.
+  window.__edgeTouched=(x,y)=>{
+    const point=hit(x,y);
+    if(point.remote)point.remote.__lastTouch=Date.now();
+  };
   let browserGesture;
   window.__bindPageSwipe=doc=>{
     let suppressClick=false;
+    noPan(doc);
     doc.addEventListener('pointerdown',e=>{
       if(!e.isTrusted||!e.isPrimary||e.button!==0)return;
       suppressClick=false;
@@ -221,8 +238,16 @@
       browserGesture=begin({target:e.target,doc},x,y);browserGesture.id=e.pointerId;
     },true);
     doc.addEventListener('pointermove',e=>{
-      if(!e.isTrusted||browserGesture?.id!==e.pointerId)return;
-      track(browserGesture,...rootPoint(doc,e.clientX,e.clientY));
+      const g=browserGesture;
+      if(!e.isTrusted||g?.id!==e.pointerId)return;
+      const [x,y]=rootPoint(doc,e.clientX,e.clientY);
+      track(g,x,y);
+      // A finger scrolls the content itself, as under direct touch; a mouse leaves it to the wheel.
+      if(e.pointerType==='touch'){
+        if(g.axis==='x'&&!g.page)g.scrollX?.scrollBy({left:g.lastX-x,behavior:'instant'});
+        if(g.axis==='y'&&!g.lift)g.scrollY?.scrollBy({top:g.lastY-y,behavior:'instant'});
+        g.lastX=x;g.lastY=y;
+      }
     },true);
     doc.addEventListener('pointerup',e=>{
       const g=browserGesture;
@@ -232,6 +257,11 @@
       const step=direction(g,x,y);
       if(step){suppressClick=true;turn(step)}
       else if(lifted(g,x,y)){suppressClick=true;openSelector()}
+      else if(e.pointerType==='touch'&&!g.axis&&e.target?.closest?.('input,textarea,[contenteditable=true]')){
+        // A tapped text field brings the window forward, so a keyboard types into it.
+        const bridge=window.__TAURI__||window.parent?.__TAURI__;
+        bridge?.core?.invoke('focus_window').catch(()=>{});
+      }
     },true);
     doc.addEventListener('pointercancel',e=>{if(e.isTrusted)browserGesture=null},true);
     doc.addEventListener('click',e=>{

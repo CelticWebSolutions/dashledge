@@ -8,13 +8,16 @@ import {readFile} from 'node:fs/promises';
 const editor = await readFile(new URL('../ui/editor.js', import.meta.url), 'utf8');
 const displayTab = editor.slice(editor.indexOf('function displayTab('), editor.indexOf('function appearanceTab('));
 
-test('off the Mac, the Display tab leaves out the Dock, and Windows the touch controls', () => {
+test('off the Mac, the Display tab leaves out the Dock, and Windows the direct touch controls', () => {
   assert.ok(displayTab.length > 1000, 'found the Display tab');
   assert.match(displayTab, /cards\.append\(touch,\.\.\.\(onMac\?\[dock\]:\[\]\),preview\)/);
   assert.match(displayTab, /if\(onMac\|\|system==='linux'\)touch\.append\(cardHead\('Touch',touchBadge\),\s*line\('Direct touch'/);
   assert.match(displayTab, /if\(onMac\)\{\s*drawDock\(d\);\s*permission\.replaceChildren\(permissionRow\('Input Monitoring'/);
   assert.match(displayTab, /\}else if\(system==='linux'\)drawLinuxAccess\(d,prefs\);/, 'Linux shows the udev rule instead');
-  assert.match(displayTab, /Tablet PC Settings/, 'Windows is told how to point its touchscreen at the Edge');
+  assert.match(displayTab, /else if\(system==='windows'\)drawWindowsMapping\(d\);/, 'Windows checks where its touchscreen goes');
+  assert.match(displayTab, /else if\(system==='windows'\)touch\.append\(cardHead\('Touch',touchBadge\),[^;]*permission,touchPick,testRow,another\)/,
+    'Windows has no Direct touch switch, but its own setup, the touchscreen and the test tap');
+  assert.match(displayTab, /button\('Set up touch',async\(\)=>\{try\{await invoke\('open_touch_setup'\)/);
 });
 
 test('touch the system handles reads as such, not as a failure', () => {
