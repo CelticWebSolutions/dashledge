@@ -9,16 +9,19 @@ frame.src='index.html'+location.search;
 const stop=fitDashboard(screen,frame,true);
 loadGeneral().catch(()=>{});
 // Keep the window at the canvas's shape, so resizing it scales the widget with no bars.
-let locked='';
+// Only once the dashboard has drawn what this window shows (it says so with
+// `dashboardfit`): before that a pinned section has no canvas yet, and the Edge's own
+// shape would squash the window, and could leave it squashed.
+let locked='',drawn=false;
 function lockShape(){
+  if(!drawn)return;
   const canvas=frame.dataset.canvas?.split('x').map(Number);
   const [w,h]=canvas?.length===2&&canvas.every(v=>v>0)?canvas:dimensions(general().vertical);
   if(locked===w+'x'+h)return;
   locked=w+'x'+h;
   invoke('desktop_window_aspect',{w,h}).catch(()=>{locked=''});
 }
-frame.addEventListener('dashboardfit',lockShape);
-frame.addEventListener('load',lockShape);
+frame.addEventListener('dashboardfit',()=>{drawn=true;lockShape()});
 const offGeneral=onGeneral(lockShape);
 // Off the Mac: a grip at the top that moves the window (the Mac moves it with ⌥-drag).
 // It sits in this page, above the dashboard, so a widget's sandboxed frame can't hide it.

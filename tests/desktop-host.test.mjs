@@ -39,3 +39,17 @@ test('a removed page or section is reported, not shown', () => {
   assert.deepEqual(desktopTarget({page: 'p1', slot: 'gone'}, config), {missing: 'section'});
   assert.deepEqual(desktopTarget({page: 'p1', slot: 's3'}, config), {missing: 'section'});
 });
+
+// A pinned section's canvas is known only once the dashboard draws it. Locking the window's
+// shape before that (on the frame's load) used the Edge's 32:9 and squashed the window; on
+// Wayland and X11 the next lock could read the size before the squash landed and leave it.
+test('a desktop window locks its shape only once the dashboard has drawn', async () => {
+  const {readFile} = await import('node:fs/promises');
+  const desktop = await readFile(new URL('../ui/desktop.js', import.meta.url), 'utf8');
+  const dashboard = await readFile(new URL('../ui/dashboard.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(desktop, /addEventListener\('load',lockShape\)/);
+  assert.match(desktop, /function lockShape\(\)\{\s*if\(!drawn\)return;/);
+  assert.match(desktop, /addEventListener\('dashboardfit',\(\)=>\{drawn=true;lockShape\(\)\}\)/);
+  // A whole page has no data-canvas, so the dashboard still says when it first draws.
+  assert.match(dashboard, /\|\|!fitted\)\{fitted=true;/);
+});
