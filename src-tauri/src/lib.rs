@@ -305,6 +305,8 @@ fn display_info(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({
         "enabled": output_file(&app)?.exists(),
         "connected": rect.is_some(),
+        // Off the Mac: "main" or "only" when Settings names a display Dashledge won't fill.
+        "refused": touch::refused(),
         "size": rect.map(|r| format!("{} × {}", r.w, r.h)),
         // The display Dashledge shows on, by where macOS places it (matches a display's x, y).
         "edgeAt": rect.map(|r| [r.x, r.y]),
@@ -374,7 +376,12 @@ fn retry_touch(app:tauri::AppHandle){sync_touch(&app);touch::retry();}
 // Async for the same reason as `set_edge_output`.
 #[tauri::command]
 async fn move_to_display(app:tauri::AppHandle,window:WebviewWindow)->Result<(),String>{
-    if touch::edge_rect().is_none(){return Err("The selected display is disconnected.".into());}
+    if touch::edge_rect().is_none(){
+        return Err(match touch::refused(){
+            Some(why)=>format!("Dashledge doesn’t fill your {why} display, so you can always get back to the desktop. Choose the Edge, or Automatic."),
+            None=>"The selected display is disconnected.".into(),
+        });
+    }
     edge_output(window,app,true)
 }
 #[tauri::command]
@@ -547,6 +554,12 @@ pub fn run() {
     // A copy an update opened waits for the old one to quit (Windows and Linux).
     self_update::wait_for_previous();
     tauri::Builder::default()
+        // One Dashledge at a time. Opening it again, from the Start menu, a launcher or
+        // the app's icon, brings up Settings: the way back when the tray icon is hidden.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            log("opened again: showing Settings");
+            let _ = show_settings(app.clone());
+        }))
         .plugin(no_browser_keys())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -555,6 +568,8 @@ pub fn run() {
         // Long-form audio a package plays (`package_audio`), streamed to the hidden player.
         .register_asynchronous_uri_scheme_protocol(package_audio::SCHEME, package_audio::handle)
         .invoke_handler(tauri::generate_handler![
+            tray::open_at_login,
+            tray::set_open_at_login,
             general::preview_control, general::open_preview, general::general_settings, general::save_general, updater::check_and_install, updater::update_status, updater::update_offer, updater::update_choice, updater::update_method,
             open_project_link, retry_touch, move_to_display,
             rundmd::rundmd_catalog, rundmd::rundmd_import, rundmd::rundmd_clip, rundmd::rundmd_has_default,
@@ -659,6 +674,8 @@ pub fn run() {
                 tray::default_open_at_login(app.handle());
             }
             tray::build(app.handle())?;
+            #[cfg(windows)]
+            tray::show_beside_clock();
             updater::start(app.handle().clone());
 
             sync_touch(app.handle());
@@ -725,7 +742,15 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building Dashledge")
-        .run(|_, event| {
+        .run(|app, event| {
+            // macOS: opening Dashledge again from Finder, Launchpad or Spotlight while it
+            // runs, as the way back when its menu bar icon is hidden.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                let _ = show_settings(app.clone());
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = app;
             if matches!(event, tauri::RunEvent::Exit) {
                 widget_host::shutdown();
                 package_connector::shutdown();

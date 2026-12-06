@@ -141,7 +141,7 @@ Saved connections need the system's credential store, which holds the key to Das
 
 In **Settings → This Mac → Display & touch**, turn **Show on the Edge** on with the switch beside the map of your displays. If Dashledge picks another screen, click the EDGE on the map or choose it under **Display**. Turn on direct touch and grant **Input Monitoring** when macOS asks: that’s how Dashledge hears the touch panel. **Test touch** shows a circle on the EDGE and reports where your tap landed. Turn **Show on the Edge** off to release the panel. The window preview keeps working either way.
 
-On Windows and Linux, **Settings → This computer → Display & touch** lists your displays the same way, and Dashledge fills the EDGE full screen, which should cover the taskbar or panel there. On Wayland too, Dashledge names the display and your desktop puts the window on it.
+On Windows and Linux, **Settings → This computer → Display & touch** lists your displays the same way, and Dashledge fills the EDGE full screen, which should cover the taskbar or panel there. Dashledge never fills your main display, where the taskbar or panel is, or a computer's only display, since nothing would be left to get back to the desktop from: those show greyed out under **Display**. On Wayland too, Dashledge names the display and your desktop puts the window on it.
 
 - **Windows:** the system drives the touch panel itself, so there's no direct touch to turn on. Taps, swipes and scrolling work on the EDGE without taking the keyboard from the app you're typing in; tapping a text field in a widget brings Dashledge forward so you can type. **Touch** in **Display & touch** says which screen Windows sends the panel's taps to. If it's another screen, choose **Set up touch**: Windows shows its Digitizer Calibration Tool, and may ask for permission first. Tap the EDGE when it asks, and Dashledge comes back when you close the tool. **Test touch** shows where a tap lands. If your taskbar shows on the EDGE, turn off **Show my taskbar on all displays** under **Settings → Personalization → Taskbar → Taskbar behaviors**.
 - **Linux:** direct touch works as on the Mac. Dashledge takes the panel over, so taps go to its window wherever your desktop maps the panel, and nothing else sees them. Reading the panel needs access to its input device:
@@ -195,7 +195,7 @@ Each CPU, GPU, Memory, Disk and Network placement has two choices in its card un
 | Open the page selector | Swipe up from the bottom middle, tap the middle of the left edge, or press **Option-P**. |
 | Edit the current page | Open the page selector and choose **Edit on Mac** (**Edit on this computer** on Windows and Linux). It opens that page in **Settings → Edge**. |
 | Change one placement | Tap the widget’s gear. It edits the same placement as **Settings → Edge**. |
-| Reopen Settings | Click the Dashledge icon in the menu bar, or in the system tray on Windows and Linux. |
+| Reopen Settings | Click the Dashledge icon in the menu bar, or in the system tray on Windows and Linux. If you’ve hidden the icon, open Dashledge again from Applications, the Start menu or your app launcher: it brings back Settings. |
 
 ### 6. Pin widgets to your desktop
 
@@ -326,7 +326,7 @@ Windows and Linux have none of these for Dashledge to ask for, so Connections ha
 
 ## Settings at a glance
 
-Click the menu-bar icon to open Settings. Four tabs run across the top, with **Overview** and the **Dashledge** menu at the right. On Windows and Linux, open it from the Dashledge icon in the system tray; there **This Mac** is called **This computer**, and it has no **Voice** or Dock card.
+Click the menu-bar icon to open Settings. Four tabs run across the top, with **Overview** and the **Dashledge** menu at the right. On Windows and Linux, open it from the Dashledge icon in the system tray; there **This Mac** is called **This computer**, and it has no **Voice** or Dock card. Windows 11 keeps Dashledge’s icon beside the clock rather than in the hidden icons, unless you’ve moved it yourself. On GNOME, the tray icon needs the **AppIndicator and KStatusNotifierItem Support** extension; KDE Plasma and most other desktops show it as they are.
 
 | Where | What it’s for |
 | --- | --- |
@@ -339,7 +339,7 @@ Click the menu-bar icon to open Settings. Four tabs run across the top, with **O
 | **This Mac → Appearance** | Dashledge’s highlight and text colors, from swatches or your own. A placement can override them in its card. |
 | **This Mac → Voice** | Mac only. Spoken reminders and widget speech with Kokoro, a natural voice that runs entirely on this Mac. Download the voices, pick one, set the volume and quiet hours. Nothing is spoken until you install the voices, and nothing said is sent anywhere. |
 | **Overview** | Anything that needs you, each with the button that fixes it. The button shows a count when something does. |
-| **Dashledge menu → Updates & about** | Automatic updates, **Check for updates** with a progress bar, version and project links. |
+| **Dashledge menu → Updates & about** | Automatic updates, **Check for updates** with a progress bar, **Open at Login** (**Start with Windows**, **Start at Login** on Linux), version and project links. The tray menu has the same switch. |
 | **Dashledge menu → Studio** | Tools for widget authors: the example package, **Load unpacked package** and **Install package…**. |
 
 ## Add your own widget
