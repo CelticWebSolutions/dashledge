@@ -2223,7 +2223,7 @@ function displayTab(){
     if(selected&&!options.some(([id])=>id===selected))options.push([selected,'Disconnected display']);
     // Choosing another display while Dashledge is on it moves there.
     const target=select(options,selected,v=>choose(v,d));target.id='output-screen';
-    state.replaceChildren(head,line('Display',target),line('Orientation',orient),el('small','sub','Rotated the Edge? Also set its rotation in '+(onMac?'macOS Displays settings':systemName+'’s display settings')+'.'));
+    state.replaceChildren(head,line('Display',target),line('Orientation',orient),el('small','sub','Rotated the Edge? Also set its rotation in '+(onMac?'macOS Displays settings':system==='windows'?'Windows display settings':systemName+'’s display settings')+'.'));
   };
   const refresh=()=>Promise.all([invoke('display_info'),(onMac?invoke('mac_access').catch(()=>signals.access):null),reloadPins().catch(()=>desktopPins)])
     .then(([d,access])=>{signals.display=d;signals.access=access;draw(d)}).catch(e=>{status.textContent=String(e)});
