@@ -1070,6 +1070,7 @@ dependencies = [
  "dashledge-package-core",
  "dirs 6.0.0",
  "futures-util",
+ "gtk",
  "hmac 0.12.1",
  "libc",
  "md-5",

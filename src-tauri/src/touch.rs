@@ -141,11 +141,129 @@ impl Tracker {
 
 /// The Edge's bounds in global screen points (macOS's own coordinates, which
 /// already account for each display's scaling). None if it isn't connected.
+/// Off the Mac, each display's position and size divided by its own scale, as
+/// `monitors()` reports them, so Settings finds the Edge among them.
 pub fn edge_rect() -> Option<Rect> {
     #[cfg(target_os = "macos")]
     return mac::edge_rect();
     #[cfg(not(target_os = "macos"))]
-    None
+    {
+        let d = other::edge()?;
+        Some(Rect { x: d.x, y: d.y, w: d.w, h: d.h, rotation: 0 })
+    }
+}
+
+/// Whether a display this shape is an Edge: at least `EDGE_MIN_ASPECT` wide to tall,
+/// either way round.
+pub fn edge_shaped(w: f64, h: f64) -> bool {
+    w.min(h) > 0. && w.max(h) / w.min(h) >= crate::EDGE_MIN_ASPECT
+}
+
+/// One display as Windows or Linux reports it through Tauri: the system's own name
+/// for it (Windows' `\\.\DISPLAY2`, the model on Linux), and its bounds in pixels.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Screen {
+    pub raw: Option<String>,
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+    pub scale: f64,
+    pub main: bool,
+}
+
+/// A display as Settings lists it, off the Mac.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[derive(Clone, Debug, PartialEq)]
+pub struct Display {
+    /// What Settings saves to choose it: the system's name, numbered when two match.
+    pub id: String,
+    pub name: String,
+    /// Bounds divided by the display's own scale, like the Mac's points.
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub main: bool,
+    /// Its place in the system's list, which GTK numbers monitors by.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub index: usize,
+    /// Its top-left corner and size in pixels, where Windows puts the window before
+    /// full screen, so it fills this display and no other.
+    pub px: i32,
+    pub py: i32,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub pw: u32,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub ph: u32,
+}
+
+/// Names and IDs for the displays, in the order the system lists them. Windows names
+/// them `\\.\DISPLAYn`, which Settings shows as Display n; Linux gives the model.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn displays(screens: &[Screen]) -> Vec<Display> {
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    screens.iter().enumerate().map(|(i, s)| {
+        let raw = s.raw.as_deref().map(str::trim).filter(|r| !r.is_empty() && r.len() <= 128);
+        let number = raw.and_then(|r| r.strip_prefix(r"\\.\DISPLAY")).filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+        let base_id = raw.map(str::to_string).unwrap_or_else(|| format!("display-{}", i + 1));
+        let base_name = match (number, raw) {
+            (Some(n), _) => format!("Display {n}"),
+            (None, Some(r)) => r.to_string(),
+            (None, None) => format!("Display {}", i + 1),
+        };
+        let count = seen.entry(base_id.clone()).or_insert(0);
+        *count += 1;
+        let (id, name) = if *count == 1 { (base_id, base_name) } else { (format!("{base_id}#{count}"), format!("{base_name} ({count})")) };
+        let scale = if s.scale.is_finite() && s.scale > 0. { s.scale } else { 1. };
+        let at = |v: f64| (v / scale).round();
+        Display { id, name, x: at(s.x as f64), y: at(s.y as f64), w: at(s.w as f64), h: at(s.h as f64), main: s.main, index: i, px: s.x, py: s.y, pw: s.w, ph: s.h }
+    }).collect()
+}
+
+/// The display to show on: the one chosen in Settings (none while it's disconnected),
+/// else the largest Edge-shaped one. The same rule as the Mac's.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn pick_edge<'a>(list: &'a [Display], selected: &str) -> Option<&'a Display> {
+    list.iter()
+        .filter(|d| if selected.is_empty() { edge_shaped(d.w, d.h) } else { d.id == selected })
+        .max_by(|a, b| (a.w * a.h).total_cmp(&(b.w * b.h)))
+}
+
+/// Off the Mac: the displays, from Tauri. Read on the main thread, which GTK needs;
+/// Tauri runs the read at once when this is already the main thread.
+#[cfg(not(target_os = "macos"))]
+pub(crate) mod other {
+    use super::{displays, pick_edge, Display, Screen};
+
+    pub fn screens() -> Vec<Screen> {
+        let Some(handle) = crate::APP.get().cloned() else { return Vec::new() };
+        crate::on_main_thread(move || {
+            let main = handle.primary_monitor().ok().flatten().map(|m| (*m.position(), *m.size()));
+            handle.available_monitors().unwrap_or_default().iter().map(|m| Screen {
+                raw: m.name().cloned(),
+                x: m.position().x,
+                y: m.position().y,
+                w: m.size().width,
+                h: m.size().height,
+                scale: m.scale_factor(),
+                main: main == Some((*m.position(), *m.size())),
+            }).collect::<Vec<_>>()
+        })
+        .unwrap_or_default()
+    }
+    pub fn list() -> Vec<Display> {
+        displays(&screens())
+    }
+    pub fn edge() -> Option<Display> {
+        let list = list();
+        pick_edge(&list, &crate::general::general_settings().display).cloned()
+    }
+    pub fn monitors() -> Vec<serde_json::Value> {
+        list().into_iter().map(|d| serde_json::json!({"id": d.id, "name": d.name,
+            "width": d.w, "height": d.h, "x": d.x, "y": d.y, "main": d.main})).collect()
+    }
 }
 
 /// Whether touch takeover is working, for the UI and the log.
@@ -186,7 +304,7 @@ pub fn monitors()->Vec<serde_json::Value>{
     #[cfg(target_os = "macos")]
     return mac::monitors();
     #[cfg(not(target_os = "macos"))]
-    Vec::new()
+    other::monitors()
 }
 
 /// The touchscreens connected now, one per vendor and product, for the
@@ -295,7 +413,7 @@ mod mac {
             .filter(|display|{
                 if !selected.is_empty(){return unsafe{owned(ew_display_uuid(display.id))}==selected;}
                 let s=display.bounds().size;
-                s.width.min(s.height)>0. && s.width.max(s.height)/s.width.min(s.height)>=crate::EDGE_MIN_ASPECT
+                super::edge_shaped(s.width,s.height)
             }).map(|display|{
                 let b=display.bounds();
                 Rect{x:b.origin.x,y:b.origin.y,w:b.size.width,h:b.size.height,rotation:display.rotation().round() as i32}
@@ -641,5 +759,60 @@ mod tests {
         assert_eq!(t.flush(1000.0, 100.0), Some(TouchEvent::Move(100.0, 80.0)));
         t.update(1, Field::Pressed(false));
         assert_eq!(t.flush(1000.0, 100.0), Some(TouchEvent::Up(100.0, 80.0)));
+    }
+
+    fn screen(raw: Option<&str>, x: i32, y: i32, w: u32, h: u32, scale: f64) -> Screen {
+        Screen { raw: raw.map(str::to_string), x, y, w, h, scale, main: x == 0 && y == 0 }
+    }
+
+    #[test]
+    fn windows_displays_are_numbered_like_windows_numbers_them() {
+        let list = displays(&[
+            screen(Some(r"\\.\DISPLAY1"), 0, 0, 3840, 2160, 1.5),
+            screen(Some(r"\\.\DISPLAY2"), -2560, 2160, 2560, 720, 1.0),
+        ]);
+        let got: Vec<_> = list.iter().map(|d| (d.id.as_str(), d.name.as_str(), d.x, d.y, d.w, d.h, d.main)).collect();
+        assert_eq!(got, vec![
+            (r"\\.\DISPLAY1", "Display 1", 0., 0., 2560., 1440., true),
+            (r"\\.\DISPLAY2", "Display 2", -2560., 2160., 2560., 720., false),
+        ]);
+        assert_eq!((list[1].px, list[1].py, list[1].index), (-2560, 2160, 1));
+    }
+
+    #[test]
+    fn linux_displays_use_the_model_and_twins_get_numbers() {
+        let list = displays(&[
+            screen(Some("XENEON EDGE"), 0, 0, 2560, 720, 1.),
+            screen(Some("DELL U2720Q"), 2560, 0, 3840, 2160, 2.),
+            screen(Some("DELL U2720Q"), 6400, 0, 3840, 2160, 2.),
+            screen(None, 0, 720, 1920, 1080, 1.),
+            screen(Some("  "), 0, 1800, 1920, 1080, 0.),
+        ]);
+        let got: Vec<_> = list.iter().map(|d| (d.id.as_str(), d.name.as_str())).collect();
+        assert_eq!(got, vec![
+            ("XENEON EDGE", "XENEON EDGE"),
+            ("DELL U2720Q", "DELL U2720Q"),
+            ("DELL U2720Q#2", "DELL U2720Q (2)"),
+            ("display-4", "Display 4"),
+            ("display-5", "Display 5"),
+        ]);
+        assert_eq!((list[1].x, list[1].w), (1280., 1920.));
+        assert_eq!(list[4].w, 1920., "a missing scale counts as 1");
+    }
+
+    #[test]
+    fn the_edge_is_the_chosen_display_or_the_widest_edge_shaped_one() {
+        let list = displays(&[
+            screen(Some(r"\\.\DISPLAY1"), 0, 0, 2560, 1440, 1.),
+            screen(Some(r"\\.\DISPLAY2"), 0, 1440, 1920, 540, 1.),
+            screen(Some(r"\\.\DISPLAY3"), 2560, 0, 2560, 720, 1.),
+            screen(Some(r"\\.\DISPLAY4"), 5120, 0, 600, 2400, 1.),
+        ]);
+        assert_eq!(pick_edge(&list, "").map(|d| d.name.as_str()), Some("Display 3"));
+        assert_eq!(pick_edge(&list, r"\\.\DISPLAY1").map(|d| d.name.as_str()), Some("Display 1"));
+        assert_eq!(pick_edge(&list, r"\\.\DISPLAY9"), None, "the chosen display is unplugged");
+        assert_eq!(pick_edge(&list[..1], ""), None, "no Edge-shaped display");
+        assert!(edge_shaped(720., 2560.), "an Edge stood on its end");
+        assert!(!edge_shaped(0., 2560.));
     }
 }

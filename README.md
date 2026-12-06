@@ -133,6 +133,11 @@ Each has a `.sha256` file beside it. On Linux, check a download with `sha256sum 
 
 In **Settings → This Mac → Display & touch**, turn **Show on the Edge** on with the switch beside the map of your displays. If Dashledge picks another screen, click the EDGE on the map or choose it under **Display**. Turn on direct touch and grant **Input Monitoring** when macOS asks: that’s how Dashledge hears the touch panel. **Test touch** shows a circle on the EDGE and reports where your tap landed. Turn **Show on the Edge** off to release the panel. The window preview keeps working either way.
 
+On Windows and Linux, **Settings → This computer → Display & touch** lists your displays the same way, and Dashledge fills the EDGE full screen, which should cover the taskbar or panel there. On Wayland too, Dashledge names the display and your desktop puts the window on it. The system drives the touch panel itself, so there's no direct touch or **Input Monitoring** to set:
+
+- **Windows:** if a tap lands on another screen, open **Tablet PC Settings** from the Start menu and choose **Setup** to tell Windows which screen the touch panel is on. If your taskbar shows on the EDGE, turn off **Show my taskbar on all displays** under **Settings → Personalization → Taskbar → Taskbar behaviors**.
+- **Linux:** your desktop maps the touch panel to its screen. On X11, `xinput map-to-output` does it by hand.
+
 If the macOS Dock keeps jumping onto the EDGE, turn on **Keep the Dock off the Edge** in the **Dock** card of the same tab. While it works, the map outlines the EDGE with a dashed line where the pointer is held back. It holds the pointer a few points short of the EDGE’s Dock-side edge, so the Dock stays on your main display. It needs Accessibility (Device Control and Data Access on macOS 27), and it only works when part of your main display’s Dock-side edge has no display beyond it. The panel explains your arrangement and how to fix it.
 
 #### Use another touch monitor

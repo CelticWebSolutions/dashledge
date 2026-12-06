@@ -2132,7 +2132,7 @@ function displayTab(){
 
   preview.append(cardHead('Window preview',el('span')),el('p','sub','A floating 32:9 window on '+thisComputerLower+'. It works whether the Edge is on or off, so you can try pages without the display.'),previewButton());
 
-  // The map: every display where macOS places it. The one Dashledge shows on is dark;
+  // The map: every display where the system places it. The one Dashledge shows on is dark;
   // clicking another moves Dashledge there.
   const output=async on=>{try{await invoke('set_edge_output',{enabled:on});refresh()}catch(e){notice(String(e))}};
   const choose=async(id,d)=>{try{await updateGeneral({display:id});if(d.enabled)await invoke('move_to_display')}catch(e){notice(String(e))}refresh()};
