@@ -55,8 +55,10 @@ jobs:
           restore-keys: package-${{ runner.os }}-${{ runner.arch }}-
       - run: npm ci --ignore-scripts
       # The cache keeps the last run's installers, and the checks below expect only this build's.
-      - run: rm -rf src-tauri/target/release/bundle && npx tauri build
+      - run: rm -rf src-tauri/target/release/bundle
         shell: bash
+      # On Windows this stays on PowerShell: under Git's bash, GNU tar reads D:\ as a remote host.
+      - run: npx tauri build
       # A clean Windows has no Visual C++ Redistributable, so the app must not need one
       # (src-tauri/.cargo/config.toml links the C runtime in).
       - name: Check Dashledge needs no Visual C++ runtime
@@ -114,8 +116,9 @@ jobs:
           restore-keys: package-${{ runner.os }}-${{ runner.arch }}-
       - run: npm ci --ignore-scripts
       # The cache keeps the last run's installers, and the checks below expect only this build's.
-      - run: rm -rf src-tauri/target/release/bundle && npx tauri build
+      - run: rm -rf src-tauri/target/release/bundle
         shell: bash
+      - run: npx tauri build
       - name: Check the packages' contents
         run: |
           deb=$(ls src-tauri/target/release/bundle/deb/*.deb)
