@@ -1,7 +1,8 @@
-// A page or section pinned to the Mac desktop (desktop-host.js). The dashboard inside
+// A page or section pinned to the desktop (desktop-host.js). The dashboard inside
 // says which canvas to fit through data-canvas; the window's size is the user's.
 import {fitDashboard,loadGeneral,general,onGeneral,dimensions} from './general.js';
 import {invoke} from './common.js';
+import {onMac} from './platform.js';
 const screen=document.querySelector('.preview-screen');
 const frame=screen.firstElementChild;
 frame.src='index.html'+location.search;
@@ -19,4 +20,23 @@ function lockShape(){
 frame.addEventListener('dashboardfit',lockShape);
 frame.addEventListener('load',lockShape);
 const offGeneral=onGeneral(lockShape);
-window.addEventListener('pagehide',()=>{stop();offGeneral()},{once:true});
+// Off the Mac: a grip at the top that moves the window (the Mac moves it with ⌥-drag).
+// It sits in this page, above the dashboard, so a widget's sandboxed frame can't hide it.
+// It shows while the pointer moves over the window, then fades.
+let offGrip=()=>{};
+if(!onMac){
+  const grip=document.createElement('div');
+  grip.className='pin-grip';grip.title='Drag to move';
+  grip.setAttribute('role','button');grip.setAttribute('aria-label','Move this widget');
+  document.body.append(grip);
+  grip.addEventListener('pointerdown',e=>{if(e.button===0){e.preventDefault();invoke('desktop_window_drag').catch(()=>{})}});
+  let timer=0;
+  const wake=()=>{grip.classList.add('awake');clearTimeout(timer);timer=setTimeout(()=>grip.classList.remove('awake'),2000)};
+  // The dashboard is this page's own; widget frames inside it are sandboxed and say
+  // nothing, so the grip also wakes as the pointer crosses into one.
+  const watch=()=>{try{frame.contentDocument?.addEventListener('pointermove',wake,{passive:true});frame.contentDocument?.addEventListener('pointerover',wake,{passive:true})}catch{}};
+  frame.addEventListener('load',watch);watch();
+  document.addEventListener('pointermove',wake,{passive:true});
+  offGrip=()=>clearTimeout(timer);
+}
+window.addEventListener('pagehide',()=>{stop();offGeneral();offGrip()},{once:true});

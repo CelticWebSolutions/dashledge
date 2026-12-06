@@ -104,7 +104,11 @@ pub fn watch(f: fn()) {
 
 /// Puts a pinned window on the desktop layer (or above windows), out of the window cycle,
 /// on every Space or only the one it's first shown on, with ⌥ Option-drag to move it.
+/// Off the Mac the builder already set its layer, and `desktop_layer` does the rest.
 pub fn place_window(win: &tauri::WebviewWindow, every_space: bool, above: bool) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return crate::desktop_layer::place(win);
+    }
     let native = win.clone();
     win.run_on_main_thread(move || {
         if let Some(ptr) = crate::ns_window(&native) {
@@ -116,6 +120,9 @@ pub fn place_window(win: &tauri::WebviewWindow, every_space: bool, above: bool) 
 
 /// Locks a pinned window to its widget's shape (`w` by `h`) and fixes its size now.
 pub fn lock_aspect(win: &tauri::WebviewWindow, w: f64, h: f64) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return crate::desktop_layer::lock_aspect(win, w, h);
+    }
     let native = win.clone();
     win.run_on_main_thread(move || {
         if let Some(ptr) = crate::ns_window(&native) {

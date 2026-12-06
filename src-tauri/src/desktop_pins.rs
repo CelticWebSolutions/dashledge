@@ -301,10 +301,11 @@ pub fn pin_of(label: &str) -> Option<&str> {
 }
 
 /// The pins and the Mac's Desktops, for Settings. `spaces` is null when this macOS
-/// doesn't let Dashledge read them, and only Every Space can be offered.
+/// doesn't let Dashledge read them, and only Every Space can be offered; off the Mac it's
+/// always null. `abilities` says what this system lets a pin's window do.
 #[tauri::command]
 pub fn desktop_pins() -> serde_json::Value {
-    serde_json::json!({"pins": pins(), "spaces": crate::spaces::read()})
+    serde_json::json!({"pins": pins(), "spaces": crate::spaces::read(), "abilities": crate::desktop_layer::abilities()})
 }
 #[tauri::command]
 pub fn desktop_pin_save(window: WebviewWindow, pin: PinEdit) -> Result<String, String> {
@@ -372,6 +373,13 @@ pub fn desktop_window_aspect(window: WebviewWindow, w: f64, h: f64) -> Result<()
         return Err("Invalid size".into());
     }
     crate::spaces::lock_aspect(&window, w, h)
+}
+/// From a desktop window's move grip, off the Mac: the system's own move loop, which
+/// works on Wayland too. The Mac moves pins with ⌥ Option-drag instead.
+#[tauri::command]
+pub fn desktop_window_drag(window: WebviewWindow) -> Result<(), String> {
+    pin_of(window.label()).ok_or("Only a desktop window can be moved this way")?;
+    window.start_dragging().map_err(|e| e.to_string())
 }
 /// From a desktop window whose page or section is gone from the layout.
 #[tauri::command]
@@ -502,6 +510,7 @@ fn on_window_event(label: String, event: &tauri::WindowEvent) {
         }
         tauri::WindowEvent::Destroyed => {
             OPEN.lock().unwrap().remove(&label);
+            crate::desktop_layer::forget(&label);
         }
         _ => {}
     }
@@ -515,13 +524,39 @@ fn save_frame(label: &str) {
     let scale = win.scale_factor().unwrap_or(1.0);
     let (Ok(p), Ok(s)) = (win.outer_position(), win.outer_size()) else { return };
     let (p, s) = (p.to_logical::<f64>(scale), s.to_logical::<f64>(scale));
-    let display = display_at(&monitors(), p.x + s.width / 2., p.y + s.height / 2.);
-    let frame = Frame { x: p.x.round(), y: p.y.round(), w: s.width.round(), h: s.height.round(), display };
+    let saved = pins().into_iter().find(|pin| pin.id == open.pin).and_then(|pin| pin.frames.get(pin.frame_key(&open.space)).cloned());
+    // Off the Mac a resize ends here, so the window snaps to its widget's shape; the
+    // Resized that follows saves it.
+    if let Some((w, h)) = crate::desktop_layer::settle(label, saved.as_ref().map(|f| (f.w, f.h)), (s.width, s.height)) {
+        let _ = win.set_size(tauri::LogicalSize::new(w, h));
+        return;
+    }
+    let frame = placed(saved.as_ref(), (p.x, p.y, s.width, s.height), crate::desktop_layer::abilities().position, &monitors());
     let _ = update(|store| Ok(store.set_frame(&open.pin, &open.space, frame)));
 }
 
+/// The frame to save for a window at `now` (x, y, w, h). Where the system doesn't let
+/// Dashledge place windows (Wayland), the position it reports means nothing, so the saved
+/// spot stays.
+fn placed(saved: Option<&Frame>, now: (f64, f64, f64, f64), positioned: bool, monitors: &[Monitor]) -> Frame {
+    let (x, y, w, h) = now;
+    let (x, y, display) = match saved {
+        Some(f) if !positioned => (f.x, f.y, f.display.clone()),
+        _ => (x.round(), y.round(), display_at(monitors, x + w / 2., y + h / 2.)),
+    };
+    Frame { x, y, w: w.round(), h: h.round(), display }
+}
+
 fn open_window(app: &tauri::AppHandle, label: &str, open: &Open, frame: &Frame, show: bool) -> Result<(), String> {
-    let win = WebviewWindowBuilder::new(app, label, WebviewUrl::App(open.url.clone().into()))
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(open.url.clone().into()));
+    // Off the Mac the window's layer is set before it exists, so it never shows on the
+    // wrong one; the Mac's native code sets its level once it's built.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder
+        .always_on_top(open.layer == Layer::Above)
+        .always_on_bottom(open.layer == Layer::Behind)
+        .visible_on_all_workspaces(open.every);
+    let win = builder
         .on_web_resource_request(crate::widget_host::serve)
         .title("Dashledge")
         .decorations(false)
@@ -595,7 +630,7 @@ fn sync_now(app: &tauri::AppHandle) {
         let Some(pin) = pins.iter().find(|p| p.id == o.pin) else { continue };
         let frame = start_frame(pin, pin.frame_key(&o.space), &monitors, step);
         let connected = frame.display.is_empty() || monitors.iter().any(|m| m.id == frame.display);
-        let show = connected && !hidden;
+        let show = connected && !hidden && !(o.layer == Layer::Above && crate::desktop_layer::full_screen());
         match app.get_webview_window(&label) {
             Some(win) => {
                 let _ = if show { win.show() } else { win.hide() };
@@ -634,7 +669,17 @@ fn forget_deleted(spaces: &crate::spaces::Spaces) {
 /// Starts the windows at launch and keeps them in line with Spaces and displays.
 pub fn start() {
     crate::spaces::watch(sync);
+    crate::desktop_layer::refresh_full_screen();
     sync();
+    // Windows: Above windows pins step aside while a full-screen app or presentation is in
+    // front, and come back when it's gone.
+    #[cfg(windows)]
+    std::thread::spawn(|| loop {
+        std::thread::sleep(Duration::from_secs(1));
+        if crate::desktop_layer::refresh_full_screen() {
+            sync();
+        }
+    });
     std::thread::spawn(|| {
         let mut last = String::new();
         loop {
@@ -850,6 +895,19 @@ mod tests {
         let f = moved_frame(&base, 2700.4, 99.6, &monitors);
         assert_eq!((f.x, f.y, f.w, f.h, f.display.as_str()), (2700., 100., 400., 225., "R"));
         assert_eq!(moved_frame(&base, 100., 100., &monitors).display, "M");
+    }
+
+    #[test]
+    fn a_saved_spot_stays_where_windows_cant_be_placed() {
+        let monitors = vec![Monitor { id: "M".into(), x: 0., y: 0., w: 2560., h: 1440., main: true }];
+        let saved = Frame { x: 300., y: 400., w: 480., h: 270., display: "M".into() };
+        // Wayland reports 0,0 for every window: only the new size is kept.
+        let f = placed(Some(&saved), (0., 0., 640.4, 360.), false, &monitors);
+        assert_eq!((f.x, f.y, f.w, f.h, f.display.as_str()), (300., 400., 640., 360., "M"));
+        // Elsewhere the window's own spot and display are saved.
+        let f = placed(Some(&saved), (100.4, 99.6, 480., 270.), true, &monitors);
+        assert_eq!((f.x, f.y, f.display.as_str()), (100., 100., "M"));
+        assert_eq!(placed(None, (10., 10., 480., 270.), false, &monitors).x, 10.);
     }
 
     #[test]
