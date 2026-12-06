@@ -2129,7 +2129,7 @@ function displayTab(){
     if(limitList.childElementCount!==items.length||limitList.firstChild?.textContent!==items[0])limitList.replaceChildren(...items.map(t=>el('li','',t)));
   };
 
-  preview.append(cardHead('Window preview',el('span')),el('p','sub','A floating 32:9 window on '+(onMac?'this Mac':'this computer')+'. It works whether the Edge is on or off, so you can try pages without the display.'),previewButton());
+  preview.append(cardHead('Window preview',el('span')),el('p','sub','A floating 32:9 window on '+thisComputerLower+'. It works whether the Edge is on or off, so you can try pages without the display.'),previewButton());
 
   // The map: every display where macOS places it. The one Dashledge shows on is dark;
   // clicking another moves Dashledge there.
