@@ -50,7 +50,7 @@ static TOKENS: LazyLock<Mutex<HashMap<String, Token>>> = LazyLock::new(Default::
 static LOADING: LazyLock<Mutex<(HashSet<String>, HashMap<String, usize>)>> = LazyLock::new(Default::default);
 
 fn root(app: &tauri::AppHandle) -> Option<PathBuf> {
-    app.path().app_data_dir().ok().map(|d| d.join("media-cache"))
+    app.path().app_local_data_dir().ok().map(|d| d.join("media-cache"))
 }
 
 fn hash(key: &str) -> String {
