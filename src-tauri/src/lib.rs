@@ -33,6 +33,7 @@ mod kokoro;
 mod pronounce;
 mod general;
 mod updater;
+mod self_update;
 mod touch;
 mod tray;
 mod widget_host;
@@ -543,6 +544,8 @@ fn no_browser_keys<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // A copy an update opened waits for the old one to quit (Windows and Linux).
+    self_update::wait_for_previous();
     tauri::Builder::default()
         .plugin(no_browser_keys())
         .plugin(tauri_plugin_autostart::init(
@@ -552,7 +555,7 @@ pub fn run() {
         // Long-form audio a package plays (`package_audio`), streamed to the hidden player.
         .register_asynchronous_uri_scheme_protocol(package_audio::SCHEME, package_audio::handle)
         .invoke_handler(tauri::generate_handler![
-            general::preview_control, general::open_preview, general::general_settings, general::save_general, updater::check_and_install, updater::update_status, updater::update_offer, updater::update_choice,
+            general::preview_control, general::open_preview, general::general_settings, general::save_general, updater::check_and_install, updater::update_status, updater::update_offer, updater::update_choice, updater::update_method,
             open_project_link, retry_touch, move_to_display,
             rundmd::rundmd_catalog, rundmd::rundmd_import, rundmd::rundmd_clip, rundmd::rundmd_has_default,
             wallpaper::wallpaper_import, wallpaper::wallpaper_prune,

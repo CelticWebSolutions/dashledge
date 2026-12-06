@@ -2353,9 +2353,16 @@ function updatesTab(){
   });
   show(updateState);poll();
   const version=el('div','update-version');version.append(el('strong','',appVersion?'Version '+appVersion:'Dashledge'),updateText,bar);
-  // Off the Mac an update downloads from its release page; only the Mac installs it in place.
-  app.append(el('div','setting-row update-row'),settingRow(onMac?'Install Dashledge updates automatically':'Check for Dashledge updates automatically',preference('autoUpdates','checkbox')),
-    el('small','sub',onMac?'Checks at launch and daily. Dashledge reopens after installing an update.':'Checks at launch and daily. A new version downloads from its release page.'));
+  // updater.rs `update_method`: most copies install an update in place; a .deb or .rpm asks
+  // for the password; a copy run from a folder downloads it from its release page.
+  const updateCopy={
+    replace:['Install Dashledge updates automatically','Checks at launch and daily. Dashledge reopens after installing an update.'],
+    package:['Install Dashledge updates automatically','Checks at launch and daily. Installing asks for your password, then Dashledge reopens.'],
+    page:['Check for Dashledge updates automatically','Checks at launch and daily. A new version downloads from its release page.'],
+  };
+  const updateAuto=settingRow(updateCopy.replace[0],preference('autoUpdates','checkbox')),updateSub=el('small','sub',updateCopy.replace[1]);
+  invoke('update_method').then(method=>{const [label,sub]=updateCopy[method]||updateCopy.page;updateAuto.querySelector('label').textContent=label;updateSub.textContent=sub}).catch(()=>{});
+  app.append(el('div','setting-row update-row'),updateAuto,updateSub);
   app.querySelector('.update-row').append(version,check);
   const widgetAuto=el('input');widgetAuto.type='checkbox';widgetAuto.id='pref-marketAutoUpdate';widgetAuto.disabled=true;
   invoke('marketplace_auto_update').then(on=>{widgetAuto.checked=on;widgetAuto.disabled=false}).catch(e=>notice(String(e)));

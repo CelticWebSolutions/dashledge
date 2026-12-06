@@ -303,11 +303,13 @@ pub(crate) fn current_version() -> semver::Version {
     }
     semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap()
 }
-/// The release assets that carry Dashledge for `os` and `arch` (`std::env::consts` names),
-/// best first. The Mac's is the ZIP the updater installs; Windows and Linux download theirs
-/// from the release page. Windows on Arm runs x64 apps by emulation, so it falls back to the
-/// x64 installer; an x64 AppImage can't run on Arm Linux, so Linux has no fallback. A system
-/// with none of its assets in the release is never offered an update.
+/// The release assets that carry Dashledge for `os` and `arch`, best first. `os` is a
+/// `std::env::consts::OS` name, or for Linux how this copy was installed
+/// (`self_update::Install::system`): `linux` for the AppImage, `linux-deb` or `linux-rpm`.
+/// The Mac's is the ZIP its updater helper installs; the others are what `self_update`
+/// installs. Windows on Arm runs x64 apps by emulation, so it falls back to the x64
+/// installer; an x64 package can't run on Arm Linux, so Linux has no fallback. A system with
+/// none of its assets in the release is never offered an update.
 pub(crate) fn release_asset(os: &str, arch: &str, tag: &str) -> Vec<String> {
     let arch = match arch {
         "aarch64" => "arm64",
@@ -322,6 +324,8 @@ pub(crate) fn release_asset(os: &str, arch: &str, tag: &str) -> Vec<String> {
         ],
         "windows" => vec![format!("Dashledge-{tag}-windows-{arch}-setup.exe")],
         "linux" => vec![format!("Dashledge-{tag}-linux-{arch}.AppImage")],
+        "linux-deb" => vec![format!("Dashledge-{tag}-linux-{arch}.deb")],
+        "linux-rpm" => vec![format!("Dashledge-{tag}-linux-{arch}.rpm")],
         _ => Vec::new(),
     }
 }
@@ -344,8 +348,9 @@ pub(crate) fn release_answer(release: &Value, current: &semver::Version, os: &st
     if asset.is_none() && os != "macos" {
         return Ok(serde_json::json!({"message":format!("Dashledge {latest} isn’t available for this system yet.")}));
     }
-    let size = asset.and_then(|a| a["size"].as_u64()).unwrap_or(0);
-    Ok(serde_json::json!({"message":format!("Version {latest} is available."),"available":true,"tag":tag,"size":size}))
+    let size = asset.as_ref().and_then(|a| a["size"].as_u64()).unwrap_or(0);
+    let name = asset.as_ref().and_then(|a| a["name"].as_str()).unwrap_or_default();
+    Ok(serde_json::json!({"message":format!("Version {latest} is available."),"available":true,"tag":tag,"size":size,"asset":name}))
 }
 
 pub async fn check_release() -> Result<Value, String> {
@@ -370,7 +375,8 @@ pub async fn check_release() -> Result<Value, String> {
         .json()
         .await
         .map_err(|_| "Could not read the release details.")?;
-    release_answer(&release, &current_version(), std::env::consts::OS, std::env::consts::ARCH)
+    let system = crate::self_update::Install::detect().system();
+    release_answer(&release, &current_version(), system, std::env::consts::ARCH)
 }
 #[cfg(test)]
 mod tests {
@@ -401,6 +407,8 @@ mod tests {
         );
         assert_eq!(release_asset("linux", "x86_64", "v1.2.0"), ["Dashledge-v1.2.0-linux-x64.AppImage"]);
         assert_eq!(release_asset("linux", "aarch64", "v1.2.0"), ["Dashledge-v1.2.0-linux-arm64.AppImage"], "an x64 AppImage can't run on Arm");
+        assert_eq!(release_asset("linux-deb", "x86_64", "v1.2.0"), ["Dashledge-v1.2.0-linux-x64.deb"]);
+        assert_eq!(release_asset("linux-rpm", "x86_64", "v1.2.0"), ["Dashledge-v1.2.0-linux-x64.rpm"]);
         assert!(release_asset("macos", "x86_64", "v1.2.0").is_empty(), "no Intel Mac build");
         assert!(release_asset("freebsd", "x86_64", "v1.2.0").is_empty());
         assert!(release_asset("linux", "riscv64", "v1.2.0").is_empty());
@@ -437,6 +445,12 @@ mod tests {
         let both = release("v1.2.0", &[("Dashledge-v1.2.0-macOS-arm64.zip", 42), ("Dashledge-v1.2.0-windows-x64-setup.exe", 7)]);
         let windows = release_answer(&both, &current, "windows", "x86_64").unwrap();
         assert_eq!((windows["available"].as_bool(), windows["size"].as_u64()), (Some(true), Some(7)));
+        assert_eq!(windows["asset"], "Dashledge-v1.2.0-windows-x64-setup.exe");
+        let linux = release("v1.2.0", &[("Dashledge-v1.2.0-linux-x64.AppImage", 9), ("Dashledge-v1.2.0-linux-x64.deb", 8)]);
+        let deb = release_answer(&linux, &semver::Version::new(1, 1, 0), "linux-deb", "x86_64").unwrap();
+        assert_eq!((deb["size"].as_u64(), deb["asset"].as_str()), (Some(8), Some("Dashledge-v1.2.0-linux-x64.deb")));
+        let rpm = release_answer(&linux, &semver::Version::new(1, 1, 0), "linux-rpm", "x86_64").unwrap();
+        assert_eq!(rpm["available"], Value::Null, "a release without the .rpm isn't offered to an .rpm install");
         let current = release_answer(&both, &semver::Version::new(1, 2, 0), "windows", "x86_64").unwrap();
         assert_eq!(current["current"], true);
         assert!(release_answer(&release("nightly", &[]), &semver::Version::new(1, 2, 0), "linux", "x86_64").is_err());

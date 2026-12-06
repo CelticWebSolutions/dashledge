@@ -61,13 +61,12 @@ pub fn update_status() -> Status {
     STATUS.lock().unwrap().clone()
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn megabytes(bytes: u64) -> String {
     format!("{:.0} MB", bytes as f64 / 1_000_000.0)
 }
 
-/// Turns one line the updater helper prints into the status Settings shows.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+/// Turns one progress line into the status Settings shows. The Mac's updater helper prints
+/// these lines; `self_update` reports the same ones on Windows and Linux.
 fn helper_line(line: &str, version: &str, size: u64) -> Option<Status> {
     let mut words = line.split_whitespace();
     match (words.next()?, words.next()) {
@@ -90,6 +89,10 @@ fn helper_line(line: &str, version: &str, size: u64) -> Option<Status> {
             "installing",
             &format!("Installing Dashledge {version}. Dashledge will quit and reopen."),
         )),
+        ("install-package", None) => Some(Status::new(
+            "installing",
+            &format!("Installing Dashledge {version}. Enter your password when your system asks, then Dashledge reopens."),
+        )),
         _ => None,
     }
 }
@@ -101,6 +104,10 @@ pub struct Offer {
     current: String,
     version: String,
     size: u64,
+    /// How the update installs: `replace`, `package` or `page` ([`method`]).
+    method: &'static str,
+    #[serde(skip)]
+    asset: String,
     releases: Vec<Release>,
 }
 
@@ -227,20 +234,52 @@ fn open_dialog() {
     });
 }
 
-/// Off the Mac there is no updater helper: the release page opens, where the user downloads
-/// the installer or AppImage for their system.
+/// How this copy installs an update: `replace` (the Mac, Windows and the AppImage put the
+/// new version in place and reopen it), `package` (a .deb or .rpm, through the system's
+/// package manager and the user's password) or `page` (the release page opens).
+#[tauri::command]
+pub fn update_method() -> &'static str {
+    method()
+}
+
+fn method() -> &'static str {
+    if cfg!(target_os = "macos") {
+        return "replace";
+    }
+    static METHOD: OnceLock<&'static str> = OnceLock::new();
+    METHOD.get_or_init(|| crate::self_update::Install::detect().method())
+}
+
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn app() -> Option<AppHandle> {
+    APP.get().cloned()
+}
+
+/// Off the Mac, `self_update` downloads, verifies and installs `asset`, then reopens
+/// Dashledge. A copy it can't update opens the release page instead.
 #[cfg(not(target_os = "macos"))]
-fn install(version: &str, _size: u64) -> Result<(), String> {
+fn install(version: &str, asset: &str, size: u64) -> Result<(), String> {
     let version = semver::Version::parse(version).map_err(|_| "Unrecognized release version.")?;
-    crate::open_link::open(&format!("https://github.com/dgruhin-hrizn/dashledge/releases/tag/v{version}"))?;
-    set(Status::new("available", &format!("Download Dashledge {version} from the page that opened, then install it.")));
-    Ok(())
+    let tag = format!("v{version}");
+    let kind = crate::self_update::Install::detect();
+    if kind.method() == "page" || asset.is_empty() {
+        crate::open_link::open(&format!("https://github.com/dgruhin-hrizn/dashledge/releases/tag/{tag}"))?;
+        set(Status::new("available", &format!("Download Dashledge {version} from the page that opened, then install it.")));
+        return Ok(());
+    }
+    let shown = version.to_string();
+    let report = |line: &str| {
+        if let Some(status) = helper_line(line, &shown, size) {
+            set(status);
+        }
+    };
+    crate::self_update::install(&kind, &tag, asset, size, &report)
 }
 
 /// Downloads, verifies and installs `version` with the updater helper, which quits Dashledge
 /// and opens the new one. Call it holding `RUNNING`.
 #[cfg(target_os = "macos")]
-fn install(version: &str, size: u64) -> Result<(), String> {
+fn install(version: &str, _asset: &str, size: u64) -> Result<(), String> {
     let helper = std::env::current_exe()
         .map_err(|e| e.to_string())?
         .parent()
@@ -300,8 +339,9 @@ fn check(automatic: bool) {
             .strip_prefix('v')
             .ok_or("Expected a versioned release tag.")?;
         let size = release["size"].as_u64().unwrap_or(0);
+        let asset = release["asset"].as_str().unwrap_or_default().to_owned();
         if !automatic {
-            return install(version, size);
+            return install(version, &asset, size);
         }
         set(Status::new("available", message));
         if !should_offer(version, skipped().as_deref()) {
@@ -316,6 +356,8 @@ fn check(automatic: bool) {
             current: crate::general::current_version().to_string(),
             version: version.to_owned(),
             size,
+            method: method(),
+            asset,
             releases,
         });
         open_dialog();
@@ -352,13 +394,12 @@ pub async fn update_choice(window: WebviewWindow, choice: String) -> Result<(), 
                 let Ok(_guard) = RUNNING.try_lock() else {
                     return Err("Dashledge is already checking for or installing an update.".to_owned());
                 };
-                install(&offer.version, offer.size).map_err(failed)
+                install(&offer.version, &offer.asset, offer.size).map_err(failed)
             })
             .await
             .map_err(|e| e.to_string())?;
-            // Off the Mac the download page has opened, so the dialog has nothing left to do.
-            #[cfg(not(target_os = "macos"))]
-            if installed.is_ok() {
+            // Where the download page opened instead, the dialog has nothing left to do.
+            if installed.is_ok() && offer.method == "page" {
                 let _ = window.close();
             }
             installed

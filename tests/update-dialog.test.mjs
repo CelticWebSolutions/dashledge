@@ -67,20 +67,24 @@ test('the automatic check offers the update in the dialog instead of installing 
   assert.ok(caps.windows.includes('update'), 'the dialog can call its commands');
 });
 
-test('only the Mac’s dialog says it installs and relaunches; elsewhere it opens the download page', () => {
-  const mac = installCopy('macos');
-  assert.equal(mac.button, 'Install and Relaunch');
-  assert.match(mac.note, /quits Dashledge and opens the new version/);
-  for (const os of ['windows', 'linux']) {
-    const copy = installCopy(os);
-    assert.equal(copy.button, 'Open Download Page', os);
-    assert.match(copy.note, /download page opens/, os);
-    assert.doesNotMatch(copy.note + copy.starting + copy.button, /quit|relaunch|reopen/i, os);
-    assert.match(copy.starting, /download page/, os);
-  }
-  // updater.rs opens the release page off the Mac, which is what the dialog promises.
+test('the dialog promises only what this copy does: replace, install with a password, or open the page', () => {
+  const replace = installCopy('replace');
+  assert.equal(replace.button, 'Install and Relaunch');
+  assert.match(replace.note, /quits Dashledge and opens the new version/);
+  const pkg = installCopy('package');
+  assert.equal(pkg.button, 'Install and Relaunch');
+  assert.match(pkg.note, /asks for your password/);
+  const page = installCopy('page');
+  assert.equal(page.button, 'Open Download Page');
+  assert.match(page.note, /download page opens/);
+  assert.doesNotMatch(page.note + page.starting + page.button, /quit|relaunch|reopen/i);
+  assert.match(page.starting, /download page/);
+  assert.deepEqual(installCopy('anything else'), replace);
+  // updater.rs opens the release page only for a copy that can't update itself.
   const rust = readFileSync(new URL('../src-tauri/src/updater.rs', import.meta.url), 'utf8');
-  assert.match(rust, /#\[cfg\(not\(target_os = "macos"\)\)\]\s*fn install\([^)]*\)[^{]*\{[^}]*open_link::open\(/);
+  const off = rust.slice(rust.search(/#\[cfg\(not\(target_os = "macos"\)\)\]\s*fn install\(/), rust.indexOf('/// Downloads, verifies and installs `version` with the updater helper'));
+  assert.ok(off.indexOf('if kind.method() == "page"') < off.indexOf('open_link::open('));
+  assert.ok(off.indexOf('open_link::open(') < off.indexOf('crate::self_update::install(&kind'));
 });
 
 test('the dialog words its button and note for this system before the offer arrives', () => {
@@ -88,5 +92,5 @@ test('the dialog words its button and note for this system before the offer arri
   const start = page.slice(page.indexOf('if (globalThis.document)'));
   assert.ok(start.indexOf("$('update-install').textContent = copy.button") < start.indexOf("invoke('update_offer')"));
   assert.ok(start.indexOf("$('update-warning').textContent = copy.note") < start.indexOf("invoke('update_offer')"));
-  assert.match(page, /import \{system\} from '\.\/platform\.js'/);
+  assert.ok(start.indexOf("invoke('update_method')") < start.indexOf("invoke('update_offer')"), 'worded for this copy first');
 });

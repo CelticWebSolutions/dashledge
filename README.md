@@ -383,7 +383,13 @@ For widget authors, **Studio** in the **Dashledge** menu has the example package
 
 ## Updates
 
-**Dashledge menu → Updates & about → Install Dashledge updates automatically** checks GitHub at launch and every 24 hours while Dashledge is running. A newer release downloads, verifies its checksum and HORIZN INC signature, replaces the app, and reopens it. Use **Check for updates** to run the same process manually: a progress bar follows the check, download and verification, and Settings tells you when you’re already up to date. Install version 0.6.1 once to receive future updates this way. On Windows and Linux the setting reads **Check for Dashledge updates automatically**. When a newer version is out, Dashledge offers it, and installing it opens the release's page, where you download the new installer or package.
+**Dashledge menu → Updates & about → Install Dashledge updates automatically** checks GitHub at launch and every 24 hours while Dashledge is running. A newer release downloads, verifies its checksum and HORIZN INC signature, replaces the app, and reopens it. Use **Check for updates** to run the same process manually: a progress bar follows the check, download and verification, and Settings tells you when you’re already up to date. Install version 0.6.1 once to receive future updates this way. Windows and Linux update the same way, and check each download against a signature from Dashledge's release key before installing it:
+
+- **Windows:** the installer runs with a progress bar, then Dashledge reopens.
+- **AppImage:** the new AppImage replaces the old one in its folder, then opens. The folder must be one you can write to.
+- **.deb and .rpm:** the system's package manager installs the new package (`apt-get`, `dnf` or `zypper`), so your system asks for your password, then Dashledge reopens.
+
+Versions before 0.41.0 can't install updates themselves on Windows and Linux: they open the release page, where you download the new version once by hand.
 
 ## FAQ
 
