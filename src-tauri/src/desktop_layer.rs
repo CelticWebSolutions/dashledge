@@ -217,7 +217,11 @@ pub fn make_layer(win: &tauri::WebviewWindow, above: bool, frame: (f64, f64, f64
     let ptr = gtk_win.upcast_ref::<gtk::Window>().as_ptr().cast();
     unsafe {
         (s.init_for_window)(ptr);
-        (s.set_namespace)(ptr, c"dashledge-pin".as_ptr());
+        // KWin reads the namespace as a window type, and Show Desktop (Meta+D) hides
+        // every surface whose name it doesn't know. A dock stays, as the Mac's desktop
+        // widgets do, and clicking one doesn't end Show Desktop. Other compositors only
+        // match rules against the name.
+        (s.set_namespace)(ptr, c"dock".as_ptr());
         (s.set_layer)(ptr, if above { layer::TOP } else { layer::BOTTOM });
         (s.set_anchor)(ptr, layer::LEFT, 1);
         (s.set_anchor)(ptr, layer::EDGE_TOP, 1);
