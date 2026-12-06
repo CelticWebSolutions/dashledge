@@ -6,9 +6,9 @@
 //! - **Above windows** is `always_on_top`. On Windows it hides while a full-screen app,
 //!   game or presentation is in front (`SHQueryUserNotificationState`), borderless
 //!   full screen included.
-//! - **Out of the way:** on Windows the window is a tool window, so it's in neither the
-//!   taskbar nor Alt+Tab, and Windows shows it on every virtual desktop. On X11 it's
-//!   sticky, on every workspace.
+//! - **Out of the way:** on Windows every pin is owned by one hidden window (`owner`), so
+//!   it's in neither the taskbar nor Alt+Tab, and Windows shows it on every virtual
+//!   desktop. On X11 it's sticky, on every workspace.
 //! - **Moving:** the pinned page's own grip (`desktop.js`) starts the system's move loop;
 //!   Tauri resizes undecorated windows from their edges. Neither needs the Mac's ⌥-drag.
 //! - **Shape:** the Mac locks a window's aspect natively. Here a resize settles, then the
@@ -121,27 +121,44 @@ fn read_full_screen() -> bool {
 
 // ---- Window ----------------------------------------------------------------------------
 
-/// After the window is built: on Windows, a tool window, out of the taskbar and Alt+Tab.
-/// Tauri's `skip_taskbar` alone leaves it in Alt+Tab.
+/// On Windows, the hidden window that owns every pin. An owned window without
+/// `WS_EX_APPWINDOW` is in neither the taskbar nor Alt+Tab, which is how WinWidgets keeps
+/// its widgets out of the way. Setting `WS_EX_TOOLWINDOW` on the pin itself doesn't last:
+/// tao rebuilds a window's extended style from its own flags whenever one changes (showing
+/// it, changing its layer), and a window with no owner gets `WS_EX_APPWINDOW` back. With
+/// an owner, tao makes it a popup and never adds that style.
+///
+/// The owner is never shown, so it's never minimized and never hides its pins. It's made
+/// once, on the main thread, which runs its messages; `None` if Windows refuses it, and
+/// pins then open as ordinary windows.
 #[cfg(windows)]
-pub fn place(win: &tauri::WebviewWindow) -> Result<(), String> {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
-    };
-    let hwnd = win.hwnd().map_err(|e| e.to_string())?.0 as windows_sys::Win32::Foundation::HWND;
-    unsafe {
-        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let tool = (style | WS_EX_TOOLWINDOW as isize) & !(WS_EX_APPWINDOW as isize);
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, tool);
-        let flags = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
-        SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, flags);
-    }
-    Ok(())
-}
-#[cfg(not(windows))]
-pub fn place(_win: &tauri::WebviewWindow) -> Result<(), String> {
-    Ok(())
+pub fn owner() -> Option<windows::Win32::Foundation::HWND> {
+    use std::sync::OnceLock;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP};
+    static OWNER: OnceLock<isize> = OnceLock::new();
+    let hwnd = *OWNER.get_or_init(|| {
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        // SAFETY: a predefined class, no parent, menu or creation data; the window lives
+        // as long as the app.
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                class.as_ptr(),
+                std::ptr::null(),
+                WS_POPUP,
+                0,
+                0,
+                0,
+                0,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        hwnd as isize
+    });
+    (hwnd != 0).then(|| windows::Win32::Foundation::HWND(hwnd as *mut std::ffi::c_void))
 }
 
 // ---- Wayland layer shell (Linux) -------------------------------------------------------
