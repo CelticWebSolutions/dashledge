@@ -147,8 +147,6 @@ On Windows and Linux, **Settings → This computer → Display & touch** lists y
 
   Turn direct touch off and the panel goes back to your desktop, which maps it to its screen. On X11, `xinput map-to-output` does that by hand.
 
-  Because nothing else sees the taps, Dashledge tells your desktop you're still there while you touch the EDGE, so your displays don't dim or sleep mid-use. KDE Plasma answers that call. Once the displays have dimmed or turned off, a tap doesn't wake them; move the mouse or press a key.
-
 If the macOS Dock keeps jumping onto the EDGE, turn on **Keep the Dock off the Edge** in the **Dock** card of the same tab. While it works, the map outlines the EDGE with a dashed line where the pointer is held back. It holds the pointer a few points short of the EDGE’s Dock-side edge, so the Dock stays on your main display. It needs Accessibility (Device Control and Data Access on macOS 27), and it only works when part of your main display’s Dock-side edge has no display beyond it. The panel explains your arrangement and how to fix it.
 
 #### Use another touch monitor
