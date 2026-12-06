@@ -355,6 +355,28 @@ pub fn pick_edge<'a>(list: &'a [Display], selected: &str) -> Option<&'a Display>
         .max_by(|a, b| (a.w * a.h).total_cmp(&(b.w * b.h)))
 }
 
+/// Why `pick_edge` refuses the display chosen in Settings, when it does: `"main"` or
+/// `"only"`. None for Automatic, a display that isn't connected, or one it accepts.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub fn refusal(list: &[Display], selected: &str) -> Option<&'static str> {
+    let chosen = list.iter().find(|d| !selected.is_empty() && d.id == selected)?;
+    if list.len() < 2 {
+        Some("only")
+    } else if chosen.main {
+        Some("main")
+    } else {
+        None
+    }
+}
+
+/// Off the Mac, `refusal` for the display chosen in Settings. Always None on the Mac.
+pub fn refused() -> Option<&'static str> {
+    #[cfg(target_os = "macos")]
+    return None;
+    #[cfg(not(target_os = "macos"))]
+    refusal(&other::list(), &crate::general::general_settings().display)
+}
+
 /// Off the Mac: the displays, from Tauri. Read on the main thread, which GTK needs;
 /// Tauri runs the read at once when this is already the main thread.
 #[cfg(not(target_os = "macos"))]
@@ -1531,6 +1553,11 @@ mod tests {
         assert!(!only[0].main, "Wayland may name no main display");
         assert_eq!(pick_edge(&only, "Virtual-1"), None, "a computer's only display is never covered");
         assert_eq!(pick_edge(&only, ""), None, "not even when it's Edge-shaped");
+        assert_eq!(refusal(&list, r"\\.\DISPLAY1"), Some("main"));
+        assert_eq!(refusal(&list, r"\\.\DISPLAY2"), None, "a second display is used");
+        assert_eq!(refusal(&list, r"\\.\DISPLAY9"), None, "unplugged, not refused");
+        assert_eq!(refusal(&list, ""), None, "Automatic");
+        assert_eq!(refusal(&only, "Virtual-1"), Some("only"));
         assert!(edge_shaped(720., 2560.), "an Edge stood on its end");
         assert!(!edge_shaped(0., 2560.));
     }
