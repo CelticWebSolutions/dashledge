@@ -116,10 +116,12 @@ fn run(program: &str, args: &[&str], env_remove: &[&str], limit: Duration) -> Re
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             return match status.code() {
                 Some(0) => Ok(()),
-                // pkexec: the password prompt was dismissed or refused.
-                Some(126) | Some(127) if program.ends_with("pkexec") => {
-                    Err("The update needs your password to install. Try again when you’re ready.".into())
-                }
+                // pkexec: no permission. The prompt was cancelled or refused, or nothing could
+                // show one (a desktop with no polkit agent), so the text doesn't assume which.
+                Some(126) | Some(127) if program.ends_with("pkexec") => Err(
+                    "Dashledge didn’t get permission to install the update. Try again, or download it from Dashledge’s releases on GitHub."
+                        .into(),
+                ),
                 _ => Err(format!("{program} could not finish the update.")),
             };
         }
