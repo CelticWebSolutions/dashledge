@@ -14,8 +14,14 @@
 //! - **Shape:** the Mac locks a window's aspect natively. Here a resize settles, then the
 //!   window snaps to its widget's shape, led by the side the user changed more.
 //!
-//! Wayland lets no client place its own windows or keep them below others, so there pins
-//! are ordinary windows that Wayland places, and Settings says so.
+//! Wayland lets no ordinary window place itself or stay below others. Desktops that offer
+//! wlr-layer-shell (KDE Plasma, Sway, Hyprland, niri and most others but GNOME) let a
+//! window be a *layer surface* instead, the way panels and docks are: on the bottom layer
+//! (behind windows) or the top one (above them, below full-screen apps), anchored to a
+//! display's top-left corner at margins Dashledge sets. Dashledge loads gtk-layer-shell
+//! when it's installed, and the pinned page moves and resizes its window itself, because
+//! the system's move and resize loops are for ordinary windows. Without it, pins are
+//! ordinary windows that Wayland places, and Settings says so.
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -34,16 +40,21 @@ pub struct Abilities {
     pub every_desktop: bool,
     /// The pinned page shows its own move grip (the Mac moves with ⌥-drag).
     pub grip: bool,
+    /// The page moves and resizes its window itself (a Wayland layer surface).
+    pub own_moves: bool,
 }
 
 pub fn abilities() -> Abilities {
-    if cfg!(target_os = "macos") {
-        return Abilities { layers: true, position: true, every_desktop: true, grip: false };
+    wayland_abilities(cfg!(target_os = "macos"), cfg!(target_os = "linux") && on_wayland(), layer_shell())
+}
+fn wayland_abilities(mac: bool, wayland: bool, layer_shell: bool) -> Abilities {
+    if mac {
+        return Abilities { layers: true, position: true, every_desktop: true, grip: false, own_moves: false };
     }
-    if cfg!(target_os = "linux") && on_wayland() {
-        return Abilities { layers: false, position: false, every_desktop: false, grip: true };
+    if wayland && !layer_shell {
+        return Abilities { layers: false, position: false, every_desktop: false, grip: true, own_moves: false };
     }
-    Abilities { layers: true, position: true, every_desktop: true, grip: true }
+    Abilities { layers: true, position: true, every_desktop: true, grip: true, own_moves: wayland }
 }
 
 /// Whether GTK talks Wayland, from `WAYLAND_DISPLAY` and `GDK_BACKEND`. GTK prefers
@@ -133,6 +144,202 @@ pub fn place(_win: &tauri::WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
+// ---- Wayland layer shell (Linux) -------------------------------------------------------
+
+/// gtk-layer-shell's numbers for wlr-layer-shell's layers, edges and keyboard modes.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod layer {
+    pub const BOTTOM: i32 = 1;
+    pub const TOP: i32 = 2;
+    pub const LEFT: i32 = 0;
+    pub const EDGE_TOP: i32 = 2;
+    pub const KEYBOARD_ON_DEMAND: i32 = 2;
+}
+
+static LAYER_SHELL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+/// Pinned windows are layer surfaces: Wayland, with gtk-layer-shell installed and a
+/// desktop that offers the protocol. Decided once, on the main thread, by `init`.
+pub fn layer_shell() -> bool {
+    LAYER_SHELL.get().copied().unwrap_or(false)
+}
+/// At launch, on the main thread: whether pins can be layer surfaces here.
+pub fn init() {
+    #[cfg(target_os = "linux")]
+    let _ = LAYER_SHELL.set(on_wayland() && shell::get().is_some_and(|s| s.supported()));
+}
+
+/// Window label → where a layer surface's top-left sits, in the displays' coordinates.
+/// Wayland reports no position for any window, so Dashledge keeps it.
+static AT: LazyLock<Mutex<HashMap<String, (f64, f64)>>> = LazyLock::new(Default::default);
+/// Where a layer surface is, when the window is one.
+pub fn position(label: &str) -> Option<(f64, f64)> {
+    AT.lock().unwrap().get(label).copied()
+}
+/// Whether the position this window reports, or Dashledge keeps for it, is where it is:
+/// everywhere but an ordinary window on Wayland, which reports 0,0.
+pub fn placed_here(label: &str) -> bool {
+    position(label).is_some() || !(cfg!(target_os = "linux") && on_wayland())
+}
+/// What one pinned window's page does itself: it moves and resizes the window only
+/// when that window became a layer surface.
+pub fn window_abilities(label: &str) -> Abilities {
+    Abilities { own_moves: position(label).is_some(), ..abilities() }
+}
+
+/// For a window of `w` by `h` at `x`, `y`: the display it belongs on (the one under its
+/// middle, else the nearest) and its margins from that display's top-left, kept inside it.
+/// `displays` are (x, y, w, h).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn anchor(x: f64, y: f64, w: f64, h: f64, displays: &[(f64, f64, f64, f64)]) -> Option<(usize, f64, f64)> {
+    let (cx, cy) = (x + w / 2., y + h / 2.);
+    let gap = |d: &(f64, f64, f64, f64)| {
+        let dx = (d.0 - cx).max(cx - (d.0 + d.2)).max(0.);
+        let dy = (d.1 - cy).max(cy - (d.1 + d.3)).max(0.);
+        dx * dx + dy * dy
+    };
+    let (i, d) = displays.iter().enumerate().min_by(|a, b| gap(a.1).total_cmp(&gap(b.1)))?;
+    let left = (x - d.0).min(d.2 - w).max(0.).round();
+    let top = (y - d.1).min(d.3 - h).max(0.).round();
+    Some((i, left, top))
+}
+
+/// After the window is built, before it shows: makes it a layer surface at `frame`
+/// (x, y, w, h), behind or above windows. False when pins aren't layer surfaces here.
+#[cfg(target_os = "linux")]
+pub fn make_layer(win: &tauri::WebviewWindow, above: bool, frame: (f64, f64, f64, f64)) -> bool {
+    use gtk::glib::object::{Cast, ObjectType};
+    let (Some(s), true) = (shell::get(), layer_shell()) else { return false };
+    let Ok(gtk_win) = win.gtk_window() else { return false };
+    let ptr = gtk_win.upcast_ref::<gtk::Window>().as_ptr().cast();
+    unsafe {
+        (s.init_for_window)(ptr);
+        (s.set_namespace)(ptr, c"dashledge-pin".as_ptr());
+        (s.set_layer)(ptr, if above { layer::TOP } else { layer::BOTTOM });
+        (s.set_anchor)(ptr, layer::LEFT, 1);
+        (s.set_anchor)(ptr, layer::EDGE_TOP, 1);
+        if let Some(keyboard) = s.set_keyboard_mode {
+            // Text fields in a widget can take the keyboard when clicked.
+            keyboard(ptr, layer::KEYBOARD_ON_DEMAND);
+        }
+        // Init refuses a window GTK already realized; that one stays an ordinary window
+        // that the system's own drag moves.
+        if (s.is_layer_window)(ptr) == 0 {
+            return false;
+        }
+    }
+    AT.lock().unwrap().insert(win.label().to_string(), (frame.0, frame.1));
+    put(win, frame.0, frame.1, Some((frame.2, frame.3)))
+}
+#[cfg(not(target_os = "linux"))]
+pub fn make_layer(_win: &tauri::WebviewWindow, _above: bool, _frame: (f64, f64, f64, f64)) -> bool {
+    false
+}
+
+/// Moves a layer surface to `x`, `y`: onto the display there, at margins from its corner.
+/// False when the window isn't a layer surface. On the main thread.
+#[cfg(target_os = "linux")]
+fn put(win: &tauri::WebviewWindow, x: f64, y: f64, size: Option<(f64, f64)>) -> bool {
+    use gtk::gdk::prelude::MonitorExt;
+    use gtk::glib::object::{Cast, ObjectType};
+    use gtk::prelude::*;
+    let label = win.label().to_string();
+    if !AT.lock().unwrap().contains_key(&label) {
+        return false;
+    }
+    let (Some(s), Ok(gtk_win)) = (shell::get(), win.gtk_window()) else { return false };
+    let display = gtk_win.display();
+    let monitors: Vec<_> = (0..display.n_monitors()).filter_map(|i| display.monitor(i)).collect();
+    let bounds: Vec<_> = monitors.iter().map(|m| {
+        let g = m.geometry();
+        (g.x() as f64, g.y() as f64, g.width() as f64, g.height() as f64)
+    }).collect();
+    let (w, h) = size.unwrap_or_else(|| {
+        let (w, h) = gtk_win.size();
+        (w as f64, h as f64)
+    });
+    let Some((i, left, top)) = anchor(x, y, w, h, &bounds) else { return true };
+    let ptr = gtk_win.upcast_ref::<gtk::Window>().as_ptr().cast();
+    unsafe {
+        (s.set_monitor)(ptr, monitors[i].as_ptr().cast());
+        (s.set_margin)(ptr, layer::LEFT, left as i32);
+        (s.set_margin)(ptr, layer::EDGE_TOP, top as i32);
+    }
+    AT.lock().unwrap().insert(label, (bounds[i].0 + left, bounds[i].1 + top));
+    true
+}
+#[cfg(not(target_os = "linux"))]
+fn put(_win: &tauri::WebviewWindow, _x: f64, _y: f64, _size: Option<(f64, f64)>) -> bool {
+    false
+}
+
+/// Moves a pinned window to `x`, `y`: by its margins when it's a layer surface, else
+/// by its position. On the main thread.
+pub fn move_to(win: &tauri::WebviewWindow, x: f64, y: f64) {
+    if !put(win, x, y, None) {
+        let _ = win.set_position(tauri::LogicalPosition::new(x, y));
+    }
+}
+/// From the pinned page's grip: moves a layer surface by `dx`, `dy`.
+pub fn nudge(win: &tauri::WebviewWindow, dx: f64, dy: f64) -> Result<(), String> {
+    let (x, y) = position(win.label()).ok_or("This window moves with the system's own drag")?;
+    put(win, x + dx, y + dy, None);
+    Ok(())
+}
+
+/// gtk-layer-shell, loaded when it's installed, so Dashledge starts without it.
+#[cfg(target_os = "linux")]
+mod shell {
+    use std::ffi::{c_char, c_int, c_void};
+    use std::sync::OnceLock;
+
+    type Win = *mut c_void;
+    pub struct Shell {
+        _lib: libloading::Library,
+        is_supported: unsafe extern "C" fn() -> c_int,
+        pub is_layer_window: unsafe extern "C" fn(Win) -> c_int,
+        pub init_for_window: unsafe extern "C" fn(Win),
+        pub set_namespace: unsafe extern "C" fn(Win, *const c_char),
+        pub set_layer: unsafe extern "C" fn(Win, c_int),
+        pub set_monitor: unsafe extern "C" fn(Win, *mut c_void),
+        pub set_anchor: unsafe extern "C" fn(Win, c_int, c_int),
+        pub set_margin: unsafe extern "C" fn(Win, c_int, c_int),
+        pub set_keyboard_mode: Option<unsafe extern "C" fn(Win, c_int)>,
+    }
+    // The function pointers are plain C functions; GTK calls stay on the main thread.
+    unsafe impl Send for Shell {}
+    unsafe impl Sync for Shell {}
+
+    impl Shell {
+        /// Whether the desktop offers wlr-layer-shell. gtk-layer-shell before 0.6 can't
+        /// say, so it isn't loaded at all.
+        pub fn supported(&self) -> bool {
+            unsafe { (self.is_supported)() != 0 }
+        }
+    }
+
+    static SHELL: OnceLock<Option<Shell>> = OnceLock::new();
+    pub fn get() -> Option<&'static Shell> {
+        SHELL.get_or_init(load).as_ref()
+    }
+    fn load() -> Option<Shell> {
+        // Each pointer is copied out before the library moves into the Shell that keeps
+        // it loaded.
+        unsafe {
+            let lib = libloading::Library::new("libgtk-layer-shell.so.0").ok()?;
+            let is_supported: unsafe extern "C" fn() -> c_int = *lib.get(b"gtk_layer_is_supported\0").ok()?;
+            let is_layer_window: unsafe extern "C" fn(Win) -> c_int = *lib.get(b"gtk_layer_is_layer_window\0").ok()?;
+            let init_for_window: unsafe extern "C" fn(Win) = *lib.get(b"gtk_layer_init_for_window\0").ok()?;
+            let set_namespace: unsafe extern "C" fn(Win, *const c_char) = *lib.get(b"gtk_layer_set_namespace\0").ok()?;
+            let set_layer: unsafe extern "C" fn(Win, c_int) = *lib.get(b"gtk_layer_set_layer\0").ok()?;
+            let set_monitor: unsafe extern "C" fn(Win, *mut c_void) = *lib.get(b"gtk_layer_set_monitor\0").ok()?;
+            let set_anchor: unsafe extern "C" fn(Win, c_int, c_int) = *lib.get(b"gtk_layer_set_anchor\0").ok()?;
+            let set_margin: unsafe extern "C" fn(Win, c_int, c_int) = *lib.get(b"gtk_layer_set_margin\0").ok()?;
+            let set_keyboard_mode: Option<unsafe extern "C" fn(Win, c_int)> = lib.get(b"gtk_layer_set_keyboard_mode\0").ok().map(|f| *f);
+            Some(Shell { _lib: lib, is_supported, is_layer_window, init_for_window, set_namespace, set_layer, set_monitor, set_anchor, set_margin, set_keyboard_mode })
+        }
+    }
+}
+
 // ---- Shape ----------------------------------------------------------------------------
 
 /// Window label → the width-to-height ratio its widget draws at.
@@ -152,6 +359,7 @@ pub fn lock_aspect(win: &tauri::WebviewWindow, w: f64, h: f64) -> Result<(), Str
 }
 pub fn forget(label: &str) {
     ASPECT.lock().unwrap().remove(label);
+    AT.lock().unwrap().remove(label);
 }
 
 /// The size a window resized from `before` to `after` takes to keep `aspect`: the side
@@ -189,6 +397,31 @@ mod tests {
         assert!(!wayland(Some("wayland-0"), Some(" x11 , wayland")));
         assert!(!wayland(None, None));
         assert!(!wayland(Some(""), Some("wayland")));
+    }
+
+    #[test]
+    fn wayland_pins_get_layers_and_spots_from_the_layer_shell() {
+        let without = wayland_abilities(false, true, false);
+        assert_eq!((without.layers, without.position, without.own_moves), (false, false, false));
+        let with = wayland_abilities(false, true, true);
+        assert_eq!((with.layers, with.position, with.every_desktop, with.grip, with.own_moves), (true, true, true, true, true));
+        let x11 = wayland_abilities(false, false, false);
+        assert_eq!((x11.layers, x11.own_moves), (true, false));
+        assert!(!wayland_abilities(true, false, false).grip, "the Mac moves with ⌥-drag");
+    }
+
+    #[test]
+    fn a_layer_surface_anchors_to_the_display_under_its_middle() {
+        let displays = [(0., 0., 2560., 1440.), (2560., 0., 2560., 720.)];
+        // On the second display, 100 in from its corner.
+        assert_eq!(anchor(2660., 50., 400., 200., &displays), Some((1, 100., 50.)));
+        // Dragged past the right edge: kept inside.
+        assert_eq!(anchor(4900., 600., 400., 200., &displays), Some((1, 2160., 520.)));
+        // Off every display, above the first: the nearest, at its top.
+        assert_eq!(anchor(100., -900., 400., 200., &displays), Some((0, 100., 0.)));
+        // Bigger than its display: pinned to the corner.
+        assert_eq!(anchor(2600., 10., 3000., 900., &displays), Some((1, 0., 0.)));
+        assert_eq!(anchor(0., 0., 10., 10., &[]), None);
     }
 
     #[test]

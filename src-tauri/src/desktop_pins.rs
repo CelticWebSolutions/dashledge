@@ -353,7 +353,7 @@ pub fn desktop_pin_move(window: WebviewWindow, id: String, space: String, x: f64
     let base = pin.frames.get(&key).cloned().unwrap_or_else(|| start_frame(&pin, &key, &monitors, 0));
     let frame = moved_frame(&base, x, y, &monitors);
     if let Some(win) = crate::APP.get().and_then(|a| a.get_webview_window(&label(&id, &key))) {
-        let _ = win.set_position(tauri::LogicalPosition::new(frame.x, frame.y));
+        crate::desktop_layer::move_to(&win, frame.x, frame.y);
     }
     if done {
         update(|s| Ok(s.set_frame(&id, &key, frame)))?;
@@ -380,6 +380,44 @@ pub fn desktop_window_aspect(window: WebviewWindow, w: f64, h: f64) -> Result<()
 pub fn desktop_window_drag(window: WebviewWindow) -> Result<(), String> {
     pin_of(window.label()).ok_or("Only a desktop window can be moved this way")?;
     window.start_dragging().map_err(|e| e.to_string())
+}
+/// From a desktop window: what its page does itself. A Wayland layer surface can't use
+/// the system's move or resize loops, so its page moves and resizes it.
+#[tauri::command]
+pub fn desktop_window_abilities(window: WebviewWindow) -> Result<crate::desktop_layer::Abilities, String> {
+    pin_of(window.label()).ok_or("Only a desktop window can ask this")?;
+    Ok(crate::desktop_layer::window_abilities(window.label()))
+}
+/// From a layer surface's grip: moves the window by `dx`, `dy`, saving the spot once the
+/// drag is `done`.
+#[tauri::command]
+pub fn desktop_window_nudge(window: WebviewWindow, dx: f64, dy: f64, done: bool) -> Result<(), String> {
+    pin_of(window.label()).ok_or("Only a desktop window can be moved this way")?;
+    if !dx.is_finite() || !dy.is_finite() || dx.abs() > MAX_COORD || dy.abs() > MAX_COORD {
+        return Err("Invalid position".into());
+    }
+    crate::desktop_layer::nudge(&window, dx, dy)?;
+    if done {
+        save_frame(window.label());
+    }
+    Ok(())
+}
+/// From a layer surface's resize corner: sizes the window, then snaps it to its widget's
+/// shape and saves it once the drag is `done`.
+#[tauri::command]
+pub fn desktop_window_resize(window: WebviewWindow, w: f64, h: f64, done: bool) -> Result<(), String> {
+    pin_of(window.label()).ok_or("Only a desktop window can be resized this way")?;
+    if crate::desktop_layer::position(window.label()).is_none() {
+        return Err("This window resizes from its edges".into());
+    }
+    if !size_ok(w, h) {
+        return Err("Invalid size".into());
+    }
+    window.set_size(tauri::LogicalSize::new(w.round(), h.round())).map_err(|e| e.to_string())?;
+    if done {
+        save_frame(window.label());
+    }
+    Ok(())
 }
 /// From a desktop window whose page or section is gone from the layout.
 #[tauri::command]
@@ -523,7 +561,11 @@ fn save_frame(label: &str) {
     }
     let scale = win.scale_factor().unwrap_or(1.0);
     let (Ok(p), Ok(s)) = (win.outer_position(), win.outer_size()) else { return };
-    let (p, s) = (p.to_logical::<f64>(scale), s.to_logical::<f64>(scale));
+    let (mut p, s) = (p.to_logical::<f64>(scale), s.to_logical::<f64>(scale));
+    // A layer surface reports no position; Dashledge keeps it.
+    if let Some((x, y)) = crate::desktop_layer::position(label) {
+        (p.x, p.y) = (x, y);
+    }
     let saved = pins().into_iter().find(|pin| pin.id == open.pin).and_then(|pin| pin.frames.get(pin.frame_key(&open.space)).cloned());
     // Off the Mac a resize ends here, so the window snaps to its widget's shape; the
     // Resized that follows saves it.
@@ -531,7 +573,7 @@ fn save_frame(label: &str) {
         let _ = win.set_size(tauri::LogicalSize::new(w, h));
         return;
     }
-    let frame = placed(saved.as_ref(), (p.x, p.y, s.width, s.height), crate::desktop_layer::abilities().position, &monitors());
+    let frame = placed(saved.as_ref(), (p.x, p.y, s.width, s.height), crate::desktop_layer::placed_here(label), &monitors());
     let _ = update(|store| Ok(store.set_frame(&open.pin, &open.space, frame)));
 }
 
@@ -571,6 +613,9 @@ fn open_window(app: &tauri::AppHandle, label: &str, open: &Open, frame: &Frame, 
         .map_err(|e| e.to_string())?;
     let name = label.to_string();
     win.on_window_event(move |event| on_window_event(name.clone(), event));
+    // Wayland, before the window shows: a layer surface, which can stay behind windows
+    // and sit where it was left.
+    crate::desktop_layer::make_layer(&win, open.layer == Layer::Above, (frame.x, frame.y, frame.w, frame.h));
     crate::spaces::place_window(&win, open.every, open.layer == Layer::Above)?;
     if show {
         win.show().map_err(|e| e.to_string())?;
@@ -591,7 +636,7 @@ fn reset_windows(id: &str) {
             let Some(win) = app.get_webview_window(&label) else { continue };
             let f = start_frame(&pin, pin.frame_key(&o.space), &monitors, 0);
             let _ = win.set_size(tauri::LogicalSize::new(f.w, f.h));
-            let _ = win.set_position(tauri::LogicalPosition::new(f.x, f.y));
+            crate::desktop_layer::move_to(&win, f.x, f.y);
         }
     });
 }
@@ -668,6 +713,7 @@ fn forget_deleted(spaces: &crate::spaces::Spaces) {
 
 /// Starts the windows at launch and keeps them in line with Spaces and displays.
 pub fn start() {
+    crate::desktop_layer::init();
     crate::spaces::watch(sync);
     crate::desktop_layer::refresh_full_screen();
     sync();
