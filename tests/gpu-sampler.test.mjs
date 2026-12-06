@@ -64,21 +64,24 @@ test('Windows uses its own ssh and opens a connection per reading', async () => 
 });
 
 test('this computer’s GPU is read with its own tools, from argument lists', async () => {
-  assert.deepEqual(Object.keys(localProbes).sort(), ['darwin', 'linux', 'win32']);
-  for (const tools of Object.values(localProbes))
-    for (const {file, args} of tools) assert.ok(typeof file === 'string' && Array.isArray(args) && !/\s/.test(file), file);
-  const counters = localProbes.win32.at(-1);
-  assert.deepEqual(counters.args, ['-NoProfile', '-NonInteractive', '-Command', windowsCounters]);
+  for (const platform of ['darwin', 'linux', 'win32'])
+    for (const {file, args} of localProbes(platform)) assert.ok(typeof file === 'string' && Array.isArray(args), file);
+  assert.deepEqual(localProbes('freebsd'), []);
+  const env = {SystemRoot: 'C:\\WINDOWS', ProgramFiles: 'D:\\Programs'};
+  const windows = localProbes('win32', env);
+  assert.deepEqual(windows.map(p => p.file), ['C:\\WINDOWS\\System32\\nvidia-smi.exe', 'D:\\Programs\\NVIDIA Corporation\\NVSMI\\nvidia-smi.exe',
+    'C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'], 'Windows never looks a tool up by bare name');
+  assert.deepEqual(windows.at(-1).args, ['-NoProfile', '-NonInteractive', '-Command', windowsCounters]);
 
   const tried = [];
-  const exec = async (file, args) => {
-    tried.push(file);
-    if (file === 'powershell.exe') return {stdout: '\r\n23\r\n'};
-    throw Object.assign(Error('spawn nvidia-smi ENOENT'), {code: 'ENOENT'});
+  const exec = async file => {
+    tried.push(file.split('\\').pop());
+    if (file.endsWith('powershell.exe')) return {stdout: '\r\n23\r\n'};
+    throw Object.assign(Error('spawn ENOENT'), {code: 'ENOENT'});
   };
-  const sample = localSampler('win32', exec);
+  const sample = localSampler('win32', exec, env);
   assert.deepEqual(await sample(), {tool: 'Windows counters', devices: [{name: 'GPU', load: 23}]});
-  assert.deepEqual(tried, ['nvidia-smi', 'powershell.exe']);
+  assert.deepEqual(tried, ['nvidia-smi.exe', 'nvidia-smi.exe', 'powershell.exe']);
   tried.length = 0;
   await sample();
   assert.deepEqual(tried, ['powershell.exe'], 'the tool that answered is asked first');

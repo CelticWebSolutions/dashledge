@@ -141,21 +141,28 @@ export function remoteSampler(execRemote) {
 }
 
 // GPU tools on this computer, each started from an argument list, in the order they're tried.
-const nvidiaLocal = {tool: "nvidia-smi", file: "nvidia-smi", args: nvidiaQuery.split(" ").slice(1), parse: parseNvidia};
-export const localProbes = {
-  // Read the way the Mac's own instruments read it.
-  darwin: [{tool: "ioreg", file: "/usr/sbin/ioreg", args: ["-r", "-c", "IOAccelerator", "-d", "1"], parse: parseIoreg}],
-  linux: [nvidiaLocal,
+// Windows starts each from its full path: a bare name is looked for in the current folder first.
+export function localProbes(platform = process.platform, env = process.env) {
+  const nvidia = file => ({tool: "nvidia-smi", file, args: nvidiaQuery.split(" ").slice(1), parse: parseNvidia});
+  if (platform === "darwin") // Read the way the Mac's own instruments read it.
+    return [{tool: "ioreg", file: "/usr/sbin/ioreg", args: ["-r", "-c", "IOAccelerator", "-d", "1"], parse: parseIoreg}];
+  if (platform === "linux") return [nvidia("nvidia-smi"),
     {tool: "amd-smi", file: "amd-smi", args: ["metric", "--usage", "--json"], parse: parseAmdSmi},
     {tool: "rocm-smi", file: "rocm-smi", args: ["--showuse", "--json"], parse: parseRocm},
-    {tool: "xpu-smi", file: "xpu-smi", args: ["stats", "-d", "0", "-j"], parse: parseXpu}],
-  win32: [nvidiaLocal,
-    {tool: "Windows counters", file: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command", windowsCounters], parse: parseWindows}],
-};
+    {tool: "xpu-smi", file: "xpu-smi", args: ["stats", "-d", "0", "-j"], parse: parseXpu}];
+  if (platform === "win32") {
+    const system32 = win32.join(env.SystemRoot || "C:\\Windows", "System32");
+    return [nvidia(win32.join(system32, "nvidia-smi.exe")),
+      nvidia(win32.join(env.ProgramFiles || "C:\\Program Files", "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe")),
+      {tool: "Windows counters", file: win32.join(system32, "WindowsPowerShell", "v1.0", "powershell.exe"),
+        args: ["-NoProfile", "-NonInteractive", "-Command", windowsCounters], parse: parseWindows}];
+  }
+  return [];
+}
 
 // Sample this computer's GPU, detecting which tool it has. Returns {tool, devices}.
-export function localSampler(platform = process.platform, exec = run) {
-  const tools = localProbes[platform] ?? [];
+export function localSampler(platform = process.platform, exec = run, env = process.env) {
+  const tools = localProbes(platform, env);
   let known = null; // index of the tool that answered
   return async function sample() {
     const order = known == null ? tools.map((_, i) => i) : [known, ...tools.map((_, i) => i).filter(i => i !== known)];
