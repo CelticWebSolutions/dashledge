@@ -1791,6 +1791,11 @@ window.addEventListener('storage',e=>{
 // Display & touch › On the desktop: pages and widgets pinned to the Mac's desktop, one
 // column per Desktop (desktop-pins-view.js, src-tauri/src/desktop_pins.rs).
 let desktopPins={pins:[],spaces:null};
+// What this system lets a pin's window do (desktop_layer.rs). Off the Mac there are no
+// Spaces: every pin is on the desktop, and Wayland can't keep one behind windows or in a spot.
+const MAC_ABILITIES={layers:true,position:true,everyDesktop:true,grip:false};
+const pinAbilities=()=>desktopPins.abilities||MAC_ABILITIES;
+const everyWhere=onMac?'every Space':'the desktop';
 // The Desktop tab's chosen column, tray category and search, kept across redraws.
 let deskTarget='',deskCategory='All',deskQuery='';
 const edgeDisplay=d=>d?.enabled&&d.edgeAt?(d.displays||[]).find(x=>x.x===d.edgeAt[0]&&x.y===d.edgeAt[1])?.id||null:null;
@@ -1814,6 +1819,7 @@ function openPinSheet(preset={},after=()=>{}){
     const b=button(label,()=>{pinning=value;for(const x of what.children)x.classList.toggle('selected',x===b);paintWhich()},value===pinning?'selected':'');
     what.append(b);
   }
+  if(!pinAbilities().layers)above=false;
   for(const [value,label] of [[false,'Behind windows'],[true,'Above windows']]){
     const b=button(label,()=>{above=value;for(const x of layer.children)x.classList.toggle('selected',x===b)},value===above?'selected':'');
     layer.append(b);
@@ -1835,7 +1841,7 @@ function openPinSheet(preset={},after=()=>{}){
   const paintSpaces=()=>{
     for(const b of boxes.values())b.disabled=every.checked;
     const n=count();
-    if(ok())ok().textContent=editing?'Save':every.checked?'Pin to every Space':'Pin to '+n+(n===1?' Space':' Spaces');
+    if(ok())ok().textContent=editing?'Save':!onMac?'Pin':every.checked?'Pin to every Space':'Pin to '+n+(n===1?' Space':' Spaces');
   };
   spaces.addEventListener('change',paintSpaces);
   const note=el('p','pin-note',readable?'It starts in the same spot on each Space. Move it with ⌥ Option-drag on any Space, and only that Space changes. Full-screen apps’ Spaces can’t show it.'
@@ -1847,7 +1853,9 @@ function openPinSheet(preset={},after=()=>{}){
   const fields=[];
   if(!editing)fields.push(group('What',what),field('Which',which));
   else fields.push(el('p','sub',pinName(editing,config,kindTitle).title+' · '+subtitle(editing,config,kindTitle,list)));
-  fields.push(spacesField,group('Layer',layer));
+  // Off the Mac there are no Spaces to choose; Wayland has no layers.
+  if(onMac)fields.push(spacesField);
+  if(pinAbilities().layers)fields.push(group('Layer',layer));
   if(!editing)fields.push(field('Size to start',size));
   const dialog=formDialog(editing?'Choose Desktops':'Pin to the desktop',fields,async()=>{
     const keys=[...boxes].filter(([,b])=>b.checked).map(([k])=>k);
@@ -1872,11 +1880,19 @@ function desktopCard(){
   section.append(unreadable,grid);
   // A slim strip on top: what this is, and the move gesture, large.
   const hero=el('section','pins-strip'),about=el('div','pins-about'),move=el('div','pins-move');
-  about.append(el('strong','','Your Edge widgets, on your Mac’s desktop.'),
-    el('span','',' Live and clickable behind your windows, even with the Edge off. Each Desktop keeps its own set.'));
-  const keys=el('div','pins-keys');keys.setAttribute('aria-label','Hold Option and drag to move');
-  keys.append(el('kbd','pins-key','⌥ Option'),el('span','pins-plus','+'),el('span','pins-drag','drag'));
-  move.append(keys,el('span','pins-move-text','to move. Drag an edge to resize.'));
+  const layers=pinAbilities().layers;
+  about.append(el('strong','',onMac?'Your Edge widgets, on your Mac’s desktop.':'Your Edge widgets, on your desktop.'),
+    el('span','',' Live and clickable '+(layers?'behind your windows, ':'')+'even with the Edge off.'+(onMac?' Each Desktop keeps its own set.':'')));
+  if(onMac){
+    const keys=el('div','pins-keys');keys.setAttribute('aria-label','Hold Option and drag to move');
+    keys.append(el('kbd','pins-key','⌥ Option'),el('span','pins-plus','+'),el('span','pins-drag','drag'));
+    move.append(keys,el('span','pins-move-text','to move. Drag an edge to resize.'));
+  }else{
+    // Each pinned window has a grip at its top that shows while the pointer is over it.
+    const keys=el('div','pins-keys');keys.setAttribute('aria-label','Drag the bar at the top to move');
+    keys.append(el('span','pins-drag','Drag the bar at the top'));
+    move.append(keys,el('span','pins-move-text','to move. Drag an edge to resize.'));
+  }
   hero.append(about,move);
   let signature='';
   const act=async(work)=>{try{await work();await reloadPins();draw(true)}catch(e){notice(String(e.message||e))}};
@@ -1887,15 +1903,15 @@ function desktopCard(){
     label.append(el('strong','',name.title),el('small','sub',subtitle(pin,config,kindTitle,list)));
     const glyph=el('span','desk-pin-icon'+(name.widget?'':' page'),name.title.slice(0,1).toUpperCase());glyph.setAttribute('aria-hidden','true');
     const remove=button('×',()=>unpin(pin,column.key),'desk-pin-remove');
-    const where=column.key==='every'?'every Space':column.label||'the desktop';
+    const where=column.key==='every'?everyWhere:column.label||'the desktop';
     remove.setAttribute('aria-label','Remove '+name.title+' from '+where);remove.title='Remove from '+where;
     const menu=el('details','desk-pin-menu');menu.dataset.menu='';
     const summary=el('summary','','⋯');summary.setAttribute('aria-label','More for '+name.title);
     const items=el('div','pin-menu');
     if(!name.missing)items.append(
-      button('Choose Desktops…',()=>openPinSheet(pin,()=>draw(true))),
-      button(pin.layer==='above'?'Show behind windows':'Show above windows',()=>act(()=>save(pinEdit({id:pin.id,page:pin.page,slot:pin.slot,every:pin.spaces==='every',keys:pin.spaces==='every'?[]:pin.spaces.only,above:pin.layer!=='above',size:pin.size})))),
-      button('Reset position',()=>act(()=>invoke('desktop_pin_reset',{id:pin.id}))),
+      ...(onMac?[button('Choose Desktops…',()=>openPinSheet(pin,()=>draw(true)))]:[]),
+      ...(pinAbilities().layers?[button(pin.layer==='above'?'Show behind windows':'Show above windows',()=>act(()=>save(pinEdit({id:pin.id,page:pin.page,slot:pin.slot,every:pin.spaces==='every',keys:pin.spaces==='every'?[]:pin.spaces.only,above:pin.layer!=='above',size:pin.size}))))]:[]),
+      button(pinAbilities().position?'Reset position':'Reset size',()=>act(()=>invoke('desktop_pin_reset',{id:pin.id}))),
       button('Edit in Pages & layouts',()=>{const p=config.pages.find(x=>x.id===pin.page);if(!p)return;chosen=p.id;index=Math.max(0,p.slots.findIndex(s=>s.id===pin.slot));activate(p);go('Layouts')}));
     if(pin.spaces!=='every'&&pin.spaces.only.length>1){if(items.childElementCount)items.append(el('hr'));items.append(button('Remove from every Desktop',()=>act(()=>invoke('desktop_pin_remove',{id:pin.id}))))}
     menu.append(summary,items);
@@ -1913,13 +1929,14 @@ function desktopCard(){
     const wrap=el('div','desk-thumb-wrap'),t=el('div','desk-thumb'+(column.key==='every'?' every':''));
     if(monitor)t.style.setProperty('--ar',String(monitor.width/monitor.height));
     wrap.append(t);
-    if(!monitor||column.key==='')return wrap;
+    // Where the system places windows itself (Wayland), a spot here would mean nothing.
+    if(!monitor||column.key===''||!pinAbilities().position)return wrap;
     for(const b of thumbBoxes(column.pins,column.key,monitor)){
       const pin=column.pins.find(p=>p.id===b.id),name=pinName(pin,config,kindTitle).title,kind=kindOf(pin);
       const box=button('',()=>{},'desk-box'+(b.page?' page':''));
       box.append(kind?tag(kind):icon('pages'));
-      box.title=name+' · drag to move it on '+(column.key==='every'?'every Space':column.label);
-      box.setAttribute('aria-label','Move '+name+' on '+(column.key==='every'?'every Space':column.label)+'. Drag, or use the arrow keys.');
+      box.title=name+' · drag to move it on '+(column.key==='every'?everyWhere:column.label);
+      box.setAttribute('aria-label','Move '+name+' on '+(column.key==='every'?everyWhere:column.label)+'. Drag, or use the arrow keys.');
       let fx=b.x,fy=b.y;
       const place=()=>Object.assign(box.style,{left:fx*100+'%',top:fy*100+'%',width:b.w*100+'%',height:b.h*100+'%'});
       place();
@@ -1957,7 +1974,8 @@ function desktopCard(){
     if(next===signature&&!force)return;
     signature=next;
     badge.textContent=badgeText(pins,list);badge.className='market-badge'+(pins.length?' ok':'');
-    unreadable.textContent=desktopPins.spaces?'':'This Mac doesn’t let Dashledge read its Spaces, so pins show on every Space.';
+    unreadable.textContent=onMac?(desktopPins.spaces?'':'This Mac doesn’t let Dashledge read its Spaces, so pins show on every Space.')
+      :pinAbilities().position?'':'Your desktop runs on Wayland, which places every window itself: pins sit among your other windows, and each opens where Wayland puts it.';
     const cols=columns(pins,list).filter(c=>(desktopPins.spaces||c.key==='every'||c.pins.length)&&(c.key!==''||c.pins.length));
     // The Desktop the tray adds to: the one chosen, else the one in front.
     if(!cols.some(c=>c.key===deskTarget&&c.key!==''))deskTarget=(cols.find(c=>c.current)||cols.find(c=>c.key!==''))?.key||'every';
@@ -1971,7 +1989,7 @@ function desktopCard(){
         // Choosing a Desktop is like selecting a section on the Edge: the tray adds there.
         const pick=button(chosen?'Adding here':'Add here',()=>{deskTarget=column.key;draw(true)},'desk-space-pick'+(chosen?' selected':''));
         pick.setAttribute('aria-pressed',String(chosen));
-        pick.setAttribute('aria-label',(chosen?'Adding to ':'Add to ')+(column.key==='every'?'every Space':column.label));
+        pick.setAttribute('aria-label',(chosen?'Adding to ':'Add to ')+(column.key==='every'?everyWhere:column.label));
         name.append(pick);
         col.addEventListener('click',e=>{if(!e.target.closest('button,summary,details')&&deskTarget!==column.key){deskTarget=column.key;draw(true)}});
         // A drop target for tray tiles (trayDrag).
@@ -1982,12 +2000,12 @@ function desktopCard(){
       col.append(name,thumb(column,monitors),rows);return col;
     }));
     // The tray: the same one as Pages & layouts, adding to the chosen Desktop.
-    const where=deskTarget==='every'?'every Space':target?.label||'the desktop';
+    const where=deskTarget==='every'?everyWhere:target?.label||'the desktop';
     trayItems=new Map();
     const iconOf=item=>{if(item.slot)return tag(item.kind);const first=config.pages.find(p=>p.id===item.page)?.slots.find(x=>x.kind!=='empty');return first?tag(first.kind):icon('pages')};
     const noteOf=item=>{
-      if(item.state==='added')return {text:deskTarget==='every'?'On every Space':'On '+where,tone:'ok'};
-      if(item.state==='everywhere')return {text:'On every Space',tone:'ok'};
+      if(item.state==='added')return {text:'On '+where,tone:'ok'};
+      if(item.state==='everywhere')return {text:'On '+everyWhere,tone:'ok'};
       if(item.state==='elsewhere')return {text:'Also on '+whereText(item.pin,list)};
       return {text:item.slot?item.pageName+' page':'Whole page'};
     };
@@ -2004,7 +2022,7 @@ function desktopCard(){
       drop:{at:(x,y)=>document.elementFromPoint(x,y)?.closest?.('.desk-space[data-key]')||null,
         place:(item,col)=>{const entry=trayItems.get(item.key);if(entry){deskTarget=col.dataset.key;addItem(entry,col.dataset.key)}},
         start:()=>dragging=true,end:()=>dragging=false},
-      hint:'Click a widget to add it to the chosen Desktop, or drag it onto any Desktop.'});
+      hint:onMac?'Click a widget to add it to the chosen Desktop, or drag it onto any Desktop.':'Click a widget, or drag it onto your desktop, to pin it.'});
     t.onQuery(q=>deskQuery=q);
     // Keep the user's place in the list across a redraw.
     const scrolled=traySlot.querySelector('.library-list')?.scrollTop||0;

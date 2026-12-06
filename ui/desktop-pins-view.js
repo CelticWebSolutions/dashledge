@@ -2,8 +2,12 @@
 // (src-tauri/src/desktop_pins.rs) look like as columns of Desktops, rows and
 // thumbnails. Pure, so it can be tested without Settings.
 import {desktopTarget} from './desktop-host.js';
+import {onMac} from './platform.js';
 
 export const EVERY = 'every';
+// Off the Mac there are no Spaces to choose: every pin is on the desktop, so the
+// functions below take `mac` (this system, by default) and say less there.
+
 // Starting sizes, as a share of the size a page or section has on the Edge's canvas.
 export const SIZES = [['small', 1 / 3, 'Small'], ['medium', 1 / 2, 'Medium'], ['large', 2 / 3, 'Large']];
 const MIN = 120;
@@ -30,8 +34,8 @@ export function pinName(pin, config, titleOf = k => k) {
   return {title: slot ? titleOf(slot.kind) : page.name, page: page.name, widget: !!slot, missing: false};
 }
 
-export function whereText(pin, list) {
-  if (pin.spaces === EVERY) return 'Every Space';
+export function whereText(pin, list, mac = onMac) {
+  if (pin.spaces === EVERY) return mac ? 'Every Space' : '';
   const chosen = list.filter(d => pin.spaces.only.includes(d.key));
   if (!chosen.length) return 'No Space yet';
   const oneDisplay = new Set(chosen.map(d => d.display)).size === 1;
@@ -39,17 +43,19 @@ export function whereText(pin, list) {
   return chosen.map(d => d.long).join(', ');
 }
 
-export function subtitle(pin, config, titleOf, list) {
+export function subtitle(pin, config, titleOf, list, mac = onMac) {
   const name = pinName(pin, config, titleOf);
   if (name.missing) return 'Removed from your layout';
-  return (name.widget ? name.page + ' page' : 'Whole page') + ' · ' + whereText(pin, list);
+  const where = whereText(pin, list, mac);
+  return (name.widget ? name.page + ' page' : 'Whole page') + (where ? ' · ' + where : '');
 }
 
-// One column per Desktop, then Every Space, then any pin left with no Space.
-export function columns(pins, list) {
+// One column per Desktop, then Every Space, then any pin left with no Space. Off the
+// Mac, the one column is the desktop.
+export function columns(pins, list, mac = onMac) {
   const out = list.map(d => ({key: d.key, label: d.label, sub: d.current ? 'This Space' : d.displayName, current: d.current, display: d.display,
     pins: pins.filter(p => p.spaces !== EVERY && p.spaces.only.includes(d.key))}));
-  out.push({key: EVERY, label: 'Every Space', sub: 'Follows you', current: false, display: null, pins: pins.filter(p => p.spaces === EVERY)});
+  out.push({key: EVERY, label: mac ? 'Every Space' : 'Your desktop', sub: mac ? 'Follows you' : '', current: false, display: null, pins: pins.filter(p => p.spaces === EVERY)});
   const homeless = pins.filter(p => p.spaces !== EVERY && !p.spaces.only.some(k => list.some(d => d.key === k)));
   if (homeless.length) out.push({key: '', label: 'No Space', sub: 'Choose Spaces again', current: false, display: null, pins: homeless});
   return out;
@@ -69,8 +75,9 @@ export function thumbBoxes(pins, key, monitor) {
   return out;
 }
 
-export function badgeText(pins, list) {
+export function badgeText(pins, list, mac = onMac) {
   if (!pins.length) return 'Nothing pinned';
+  if (!mac) return pins.length + ' pinned';
   const used = new Set();
   for (const p of pins) {
     if (p.spaces === EVERY) used.add(EVERY);
@@ -99,11 +106,12 @@ export function pinChoices(config, titleOf = k => k) {
 }
 
 // For Pages & layouts: where this page, or a section on it, is pinned.
-export function pagePinned(page, pins, list) {
+export function pagePinned(page, pins, list, mac = onMac) {
   const mine = pins.filter(p => p.page === page.id && !p.orphaned);
   if (!mine.length) return '';
   const whole = mine.find(p => !p.slot);
-  if (whole) return 'On the desktop · ' + whereText(whole, list);
+  const where = whole && whereText(whole, list, mac);
+  if (whole) return 'On the desktop' + (where ? ' · ' + where : '');
   return mine.length === 1 ? '1 widget on the desktop' : mine.length + ' widgets on the desktop';
 }
 

@@ -178,7 +178,7 @@ Each CPU, GPU, Memory, Disk and Network placement has two choices in its card un
 | Change one placement | Tap the widget’s gear. It edits the same placement as **Settings → Edge**. |
 | Reopen Settings | Click the Dashledge icon in the menu bar. |
 
-### 6. Pin widgets to your Mac’s desktop
+### 6. Pin widgets to your desktop
 
 Any widget, or a whole page, can also sit on your Mac’s desktop, behind your windows. In **Settings → Edge**, choose **Pin to desktop…** in **Page options** for a page, or in the section panel for one widget. Or open **Settings → Desktop**: it has a column for each Desktop, with **+ Add** to pin something there and **×** to take it off.
 
@@ -186,6 +186,13 @@ Any widget, or a whole page, can also sit on your Mac’s desktop, behind your w
 - **Move it** by holding **⌥ Option** and dragging it, or drag its box in that Desktop’s preview in **Settings → Desktop**. Drag an edge to resize it. Moving it on one Desktop leaves the others as they were.
 - **Behind or above windows.** Pins sit just above the desktop icons. Choose **Show above windows** in a pin’s **⋯** menu to keep it in view, like the window preview.
 - A pin keeps working when the Edge is off. Full-screen apps’ Spaces can’t show it. **Desktop Widgets** in the menu bar hides them all until Dashledge quits.
+
+On Windows and Linux there are no Spaces to choose. **Settings → Desktop** has one column, **Your desktop**:
+
+- **Move a pin** by dragging the bar at its top. The bar shows while the pointer is over the pin. Drag an edge to resize it. The pin keeps its widget's shape.
+- **Behind or above windows** works as on the Mac. On Windows, a pin shown above windows steps aside while a full-screen app, game or presentation is in front.
+- **Every desktop:** pins stay out of the taskbar and Alt+Tab, and show on every virtual desktop or workspace.
+- **Wayland** doesn't let apps place their own windows or keep them behind others. There, pins sit among your other windows, and each one opens where Wayland puts it.
 
 The page selector marks pages with tiles that need a fix. In Settings, the **Overview** button at the top right shows how many things need you and lists them, such as a widget without a connection, a permission that’s off in macOS or an update waiting for approval. Each item has the button that fixes it.
 
