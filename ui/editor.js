@@ -18,6 +18,7 @@ import {snmpAddress,typedSnmpAddress,snmpFields,SNMP_LEVELS,SNMP_AUTH,SNMP_PRIVA
 import {guestRows,parseGuests} from './proxmox-guests.js';
 import {general,loadGeneral,updateGeneral,dimensions,onGeneral,defaults as generalDefaults} from './general.js';
 import {icon} from './admin-icons.js';
+import {onMac} from './platform.js';
 import {systemKinds,styleOf,refreshOf} from './system-data.js';
 import {lookPicker,refreshPicker} from './system-look.js';
 import {updateView,updateSummary,updateBusy} from './update-status.js';
@@ -2231,8 +2232,9 @@ function updatesTab(){
   });
   show(updateState);poll();
   const version=el('div','update-version');version.append(el('strong','',appVersion?'Version '+appVersion:'Dashledge'),updateText,bar);
-  app.append(el('div','setting-row update-row'),settingRow('Install Dashledge updates automatically',preference('autoUpdates','checkbox')),
-    el('small','sub','Checks at launch and daily. Dashledge reopens after installing an update.'));
+  // Off the Mac an update downloads from its release page; only the Mac installs it in place.
+  app.append(el('div','setting-row update-row'),settingRow(onMac?'Install Dashledge updates automatically':'Check for Dashledge updates automatically',preference('autoUpdates','checkbox')),
+    el('small','sub',onMac?'Checks at launch and daily. Dashledge reopens after installing an update.':'Checks at launch and daily. A new version downloads from its release page.'));
   app.querySelector('.update-row').append(version,check);
   const widgetAuto=el('input');widgetAuto.type='checkbox';widgetAuto.id='pref-marketAutoUpdate';widgetAuto.disabled=true;
   invoke('marketplace_auto_update').then(on=>{widgetAuto.checked=on;widgetAuto.disabled=false}).catch(e=>notice(String(e)));

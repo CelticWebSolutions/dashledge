@@ -197,6 +197,44 @@ pub(crate) fn current_version() -> semver::Version {
     }
     semver::Version::parse(env!("CARGO_PKG_VERSION")).unwrap()
 }
+/// The release asset that carries Dashledge for `os` and `arch` (`std::env::consts` names).
+/// The Mac's is the ZIP the updater installs; Windows and Linux download theirs from the
+/// release page. A system with no asset of its own is never offered an update.
+pub(crate) fn release_asset(os: &str, arch: &str, tag: &str) -> Option<String> {
+    let arch = match arch {
+        "aarch64" => "arm64",
+        "x86_64" => "x64",
+        _ => return None,
+    };
+    match os {
+        "macos" if arch == "arm64" => Some(format!("Dashledge-{tag}-macOS-arm64.zip")),
+        "windows" => Some(format!("Dashledge-{tag}-windows-{arch}-setup.exe")),
+        "linux" => Some(format!("Dashledge-{tag}-linux-{arch}.AppImage")),
+        _ => None,
+    }
+}
+
+/// What the release check makes of GitHub's latest release for this system.
+pub(crate) fn release_answer(release: &Value, current: &semver::Version, os: &str, arch: &str) -> Result<Value, String> {
+    let tag = release["tag_name"]
+        .as_str()
+        .ok_or("Missing release version.")?;
+    let latest = semver::Version::parse(tag.strip_prefix('v').unwrap_or(tag))
+        .map_err(|_| "Unrecognized release version.")?;
+    if latest <= *current {
+        return Ok(serde_json::json!({"message":format!("You’re up to date. Dashledge {current} is the latest version."),"current":true}));
+    }
+    // The asset's size lets the updater show how much of the download is done.
+    let asset = release_asset(os, arch, tag).and_then(|name| {
+        release["assets"].as_array()?.iter().find(|a| a["name"] == name.as_str()).cloned()
+    });
+    if asset.is_none() && os != "macos" {
+        return Ok(serde_json::json!({"message":format!("Dashledge {latest} isn’t available for this system yet.")}));
+    }
+    let size = asset.and_then(|a| a["size"].as_u64()).unwrap_or(0);
+    Ok(serde_json::json!({"message":format!("Version {latest} is available."),"available":true,"tag":tag,"size":size}))
+}
+
 pub async fn check_release() -> Result<Value, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
@@ -219,24 +257,7 @@ pub async fn check_release() -> Result<Value, String> {
         .json()
         .await
         .map_err(|_| "Could not read the release details.")?;
-    let tag = release["tag_name"]
-        .as_str()
-        .ok_or("Missing release version.")?;
-    let latest = semver::Version::parse(tag.strip_prefix('v').unwrap_or(tag))
-        .map_err(|_| "Unrecognized release version.")?;
-    let current = current_version();
-    Ok(if latest > current {
-        // The archive's size lets the updater show how much of the download is done.
-        let asset = format!("Dashledge-{tag}-macOS-arm64.zip");
-        let size = release["assets"]
-            .as_array()
-            .and_then(|assets| assets.iter().find(|a| a["name"] == asset.as_str()))
-            .and_then(|a| a["size"].as_u64())
-            .unwrap_or(0);
-        serde_json::json!({"message":format!("Version {latest} is available."),"available":true,"tag":tag,"size":size})
-    } else {
-        serde_json::json!({"message":format!("You’re up to date. Dashledge {current} is the latest version."),"current":true})
-    })
+    release_answer(&release, &current_version(), std::env::consts::OS, std::env::consts::ARCH)
 }
 #[cfg(test)]
 mod tests {
@@ -249,5 +270,40 @@ mod tests {
         assert!(settings.vertical);
         assert_eq!(settings.focus_minutes, 40);
         assert_eq!(settings.accent, "#123456");
+    }
+
+    fn release(tag: &str, assets: &[(&str, u64)]) -> Value {
+        let assets: Vec<Value> = assets.iter().map(|(name, size)| serde_json::json!({"name": name, "size": size})).collect();
+        serde_json::json!({"tag_name": tag, "assets": assets})
+    }
+
+    #[test]
+    fn each_system_looks_for_its_own_asset() {
+        assert_eq!(release_asset("macos", "aarch64", "v1.2.0").as_deref(), Some("Dashledge-v1.2.0-macOS-arm64.zip"));
+        assert_eq!(release_asset("windows", "x86_64", "v1.2.0").as_deref(), Some("Dashledge-v1.2.0-windows-x64-setup.exe"));
+        assert_eq!(release_asset("windows", "aarch64", "v1.2.0").as_deref(), Some("Dashledge-v1.2.0-windows-arm64-setup.exe"));
+        assert_eq!(release_asset("linux", "x86_64", "v1.2.0").as_deref(), Some("Dashledge-v1.2.0-linux-x64.AppImage"));
+        assert_eq!(release_asset("macos", "x86_64", "v1.2.0"), None, "no Intel Mac build");
+        assert_eq!(release_asset("freebsd", "x86_64", "v1.2.0"), None);
+        assert_eq!(release_asset("linux", "riscv64", "v1.2.0"), None);
+    }
+
+    #[test]
+    fn an_update_is_offered_only_where_the_release_has_a_build() {
+        let current = semver::Version::new(1, 1, 0);
+        let mac_only = release("v1.2.0", &[("Dashledge-v1.2.0-macOS-arm64.zip", 42)]);
+        let mac = release_answer(&mac_only, &current, "macos", "aarch64").unwrap();
+        assert_eq!((mac["available"].as_bool(), mac["size"].as_u64()), (Some(true), Some(42)));
+        for (os, arch) in [("windows", "x86_64"), ("linux", "x86_64"), ("freebsd", "x86_64")] {
+            let answer = release_answer(&mac_only, &current, os, arch).unwrap();
+            assert_eq!(answer["available"], Value::Null, "{os}");
+            assert_eq!(answer["message"], "Dashledge 1.2.0 isn’t available for this system yet.");
+        }
+        let both = release("v1.2.0", &[("Dashledge-v1.2.0-macOS-arm64.zip", 42), ("Dashledge-v1.2.0-windows-x64-setup.exe", 7)]);
+        let windows = release_answer(&both, &current, "windows", "x86_64").unwrap();
+        assert_eq!((windows["available"].as_bool(), windows["size"].as_u64()), (Some(true), Some(7)));
+        let current = release_answer(&both, &semver::Version::new(1, 2, 0), "windows", "x86_64").unwrap();
+        assert_eq!(current["current"], true);
+        assert!(release_answer(&release("nightly", &[]), &semver::Version::new(1, 2, 0), "linux", "x86_64").is_err());
     }
 }

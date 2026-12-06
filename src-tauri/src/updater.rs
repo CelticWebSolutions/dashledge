@@ -5,10 +5,13 @@
 //! Settings and the dialog poll `update_status` to show how far a download has got.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+#[cfg(target_os = "macos")]
 use std::{
     io::{BufRead, BufReader, Read},
-    path::PathBuf,
     process::{Command, Stdio},
+};
+use std::{
+    path::PathBuf,
     sync::{LazyLock, Mutex, OnceLock},
     time::{Duration, SystemTime},
 };
@@ -58,11 +61,13 @@ pub fn update_status() -> Status {
     STATUS.lock().unwrap().clone()
 }
 
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn megabytes(bytes: u64) -> String {
     format!("{:.0} MB", bytes as f64 / 1_000_000.0)
 }
 
 /// Turns one line the updater helper prints into the status Settings shows.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn helper_line(line: &str, version: &str, size: u64) -> Option<Status> {
     let mut words = line.split_whitespace();
     match (words.next()?, words.next()) {
@@ -222,8 +227,19 @@ fn open_dialog() {
     });
 }
 
+/// Off the Mac there is no updater helper: the release page opens, where the user downloads
+/// the installer or AppImage for their system.
+#[cfg(not(target_os = "macos"))]
+fn install(version: &str, _size: u64) -> Result<(), String> {
+    let version = semver::Version::parse(version).map_err(|_| "Unrecognized release version.")?;
+    crate::open_link::open(&format!("https://github.com/dgruhin-hrizn/dashledge/releases/tag/v{version}"))?;
+    set(Status::new("available", &format!("Download Dashledge {version} from the page that opened, then install it.")));
+    Ok(())
+}
+
 /// Downloads, verifies and installs `version` with the updater helper, which quits Dashledge
 /// and opens the new one. Call it holding `RUNNING`.
+#[cfg(target_os = "macos")]
 fn install(version: &str, size: u64) -> Result<(), String> {
     let helper = std::env::current_exe()
         .map_err(|e| e.to_string())?
@@ -331,14 +347,22 @@ pub async fn update_choice(window: WebviewWindow, choice: String) -> Result<(), 
     }
     let offer = OFFER.lock().unwrap().clone().ok_or("No update is waiting.")?;
     match choice.as_str() {
-        "install" => tauri::async_runtime::spawn_blocking(move || {
-            let Ok(_guard) = RUNNING.try_lock() else {
-                return Err("Dashledge is already checking for or installing an update.".to_owned());
-            };
-            install(&offer.version, offer.size).map_err(failed)
-        })
-        .await
-        .map_err(|e| e.to_string())?,
+        "install" => {
+            let installed = tauri::async_runtime::spawn_blocking(move || {
+                let Ok(_guard) = RUNNING.try_lock() else {
+                    return Err("Dashledge is already checking for or installing an update.".to_owned());
+                };
+                install(&offer.version, offer.size).map_err(failed)
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            // Off the Mac the download page has opened, so the dialog has nothing left to do.
+            #[cfg(not(target_os = "macos"))]
+            if installed.is_ok() {
+                let _ = window.close();
+            }
+            installed
+        }
         "skip" => {
             skip(&offer.version)?;
             window.close().map_err(|e| e.to_string())
