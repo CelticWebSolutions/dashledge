@@ -2470,7 +2470,7 @@ function paintNav(){
   const end=document.querySelector('#topbar-end');end.replaceChildren();
   const needs=needsList().length;
   const pill=button('',()=>go('Overview'),'needs-pill'+(tab==='Overview'?' active':'')+(needs?' has-needs':''));
-  if(needs)pill.append(el('span','needs-count',String(needs)),el('span','',needs===1?'needs you':'need you'));
+  if(needs)pill.append(el('span','needs-count',String(needs)),el('span','needs-label',needs===1?'needs you':'need you'));
   else pill.append(el('span','needs-dot'),el('span','','Overview'));
   pill.setAttribute('aria-label',needs?'Overview, '+needs+(needs===1?' item needs':' items need')+' you':'Overview');
   if(tab==='Overview')pill.setAttribute('aria-current','page');

@@ -48,7 +48,7 @@ Dashledge is moving every widget to a true plugin system. A plugin is a package 
   - **`sources.setup`:** the connection form's intro, steps, help link and field texts, per widget or type. The fields themselves follow the auth. Every widget with a connection tells the user where to find its address and credential there, never in its view or README alone.
   - **Several connections per placement.**
   - **The `images` capability:** posters and snapshots.
-  - **The `stream` capability:** a WebSocket relayed to the view. Play live MSE video with `video.srcObject`, never a `blob:` URL.
+  - **The `stream` capability:** a WebSocket relayed to the view. Play live MSE video with `video.srcObject`; only where that throws (Chromium, so Windows) fall back to `URL.createObjectURL(mediaSource)`. A `blob:` media URL doesn't play in a sandboxed frame on the Mac.
   - **Connector commands:** `Dashledge.command` from the view to the connector.
   - **Binary connector I/O.**
 - **Credentials stay in Rust.** Rust adds every credential and sign-in session, only on the connection's own origin. It scrubs any echo of it in replies, so connectors and views never see it. A package can't set `Authorization`, `Cookie`, `Host`, `X-Emby-Token`, `Proxy-Authorization`, `Content-Length`, content-coding or framing headers such as `Accept-Encoding`, or its own credential header.

@@ -1,0 +1,5 @@
+# Windows: link the C runtime into Dashledge itself. A clean Windows has no Visual C++
+# Redistributable, and without this the app stops at launch asking for VCRUNTIME140.dll.
+# packages.yml checks the built exe imports no Visual C++ runtime DLL.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
