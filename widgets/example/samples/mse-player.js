@@ -14,8 +14,10 @@
 // States: connecting, live, reconnecting, paused, unavailable, limit (too many streams
 // open: fall back to snapshots; it keeps retrying in case a slot frees), unsupported, error.
 //
-// The view runs in a sandboxed frame with an opaque origin, where a blob: media URL
-// doesn't play. The MediaSource is attached with `video.srcObject` instead.
+// The view runs in a sandboxed frame with an opaque origin. On the Mac, WebKit won't play a
+// blob: media URL there, so the MediaSource is attached with `video.srcObject`. Chromium
+// (WebView2 on Windows) refuses a MediaSource as srcObject, so there the player falls
+// back to a blob: URL, which the view's CSP allows for media.
 //
 // Cameras send a keyframe every few seconds or less often, and WebKit won't evict the
 // group of pictures being played. So the player trims only behind the playhead, at most
@@ -41,6 +43,7 @@
       queue = [];
       buffer = null;
       if (source && video.srcObject === source) video.srcObject = null;
+      if (objectURL) { video.removeAttribute('src'); video.load(); URL.revokeObjectURL(objectURL); objectURL = ''; }
       source = null;
     };
     // Append queued segments one at a time; stay near the live edge and trim old video.
@@ -76,9 +79,15 @@
         try { buffer.appendBuffer(next); } catch (error) { onState('error'); restart(); }
       }
     };
+    let objectURL = '';
     const attach = mime => {
       source = new Source();
-      video.srcObject = source;
+      try {
+        video.srcObject = source;
+      } catch {
+        objectURL = URL.createObjectURL(source);
+        video.src = objectURL;
+      }
       source.addEventListener('sourceopen', () => {
         try {
           buffer = source.addSourceBuffer(mime);
