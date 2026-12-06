@@ -565,7 +565,11 @@ fn save_frame(label: &str) {
         return;
     }
     let scale = win.scale_factor().unwrap_or(1.0);
-    let (Ok(p), Ok(s)) = (win.outer_position(), win.outer_size()) else { return };
+    // A layer surface has no frame, and GTK's frame extents for one are wrong on Sway
+    // (552x170 for a 282x397 pin), so its size is the inner size.
+    let layer = crate::desktop_layer::position(label).is_some();
+    let size = if layer { win.inner_size() } else { win.outer_size() };
+    let (Ok(p), Ok(s)) = (win.outer_position(), size) else { return };
     let (mut p, s) = (p.to_logical::<f64>(scale), s.to_logical::<f64>(scale));
     // A layer surface reports no position; Dashledge keeps it.
     if let Some((x, y)) = crate::desktop_layer::position(label) {
