@@ -263,7 +263,8 @@ function mount(){
     }
     layout(view.grid,p.preset,p.regions,prefs.vertical);
     // A page-level change such as its wallpaper doesn't rebuild the page, so apply it here.
-    applyWallpaper(view.grid,p);
+    // A section pinned on its own fills its window at the size it has on the Edge: no frame.
+    applyWallpaper(view.grid,target?.single?null:p);
     if(p.id===page.id){view.grid.hidden=false;tiles=view.tiles;tiles.forEach(renderTile)}
     else if(!view.grid.hidden){conceal(view.grid);view.grid.hidden=true}
   }
