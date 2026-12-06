@@ -22,6 +22,36 @@ const TRAY_ICON_IS_TEMPLATE: bool = cfg!(target_os = "macos");
 
 /// The status line at the top of the menu ("Waiting for the Edge", …).
 static STATUS: std::sync::OnceLock<MenuItem<Wry>> = std::sync::OnceLock::new();
+/// The menu's login check, which Settings' switch keeps in step.
+static LOGIN: std::sync::OnceLock<CheckMenuItem<Wry>> = std::sync::OnceLock::new();
+
+/// What each system calls opening an app when you sign in.
+const LOGIN_LABEL: &str = if cfg!(target_os = "macos") {
+    "Open at Login"
+} else if cfg!(windows) {
+    "Start with Windows"
+} else {
+    "Start at Login"
+};
+
+/// Whether Dashledge opens when the user signs in, for Settings.
+#[tauri::command]
+pub fn open_at_login(app: AppHandle) -> bool {
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+/// Turns opening at sign-in on or off from Settings, and ticks the menu to match.
+#[tauri::command]
+pub fn set_open_at_login(app: AppHandle, on: bool) -> Result<bool, String> {
+    let auto = app.autolaunch();
+    if on { auto.enable() } else { auto.disable() }.map_err(|_| "Dashledge couldn’t change how it starts.".to_string())?;
+    let now = auto.is_enabled().unwrap_or(on);
+    if let Some(item) = LOGIN.get() {
+        let _ = item.set_checked(now);
+    }
+    crate::log(&format!("settings: open at login {}", if now { "on" } else { "off" }));
+    Ok(now)
+}
 
 /// Update the status line, e.g. when the Edge is plugged in or out.
 pub fn set_status(text: &str) {
@@ -35,7 +65,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let show = MenuItem::with_id(app, "show", "Show on Edge", true, None::<&str>)?;
     let at_login = app.autolaunch().is_enabled().unwrap_or(false);
     let login =
-        CheckMenuItem::with_id(app, "login", "Open at Login", true, at_login, None::<&str>)?;
+        CheckMenuItem::with_id(app, "login", LOGIN_LABEL, true, at_login, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let preview=MenuItem::with_id(app,"preview","Show Window Preview",true,None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Dashledge", true, None::<&str>)?;
@@ -60,6 +90,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         ],
     )?;
     let _ = STATUS.set(status);
+    let _ = LOGIN.set(login.clone());
 
     let login_item = login.clone();
     let desktop_item = desktop_shown.clone();
@@ -96,6 +127,87 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         })
         .build(app)?;
     Ok(())
+}
+
+/// Windows 11 puts a new app's tray icon in the overflow behind the ^ by the clock, and
+/// gives apps no call to pin it. It keeps each icon's choice under
+/// `HKCU\Control Panel\NotifyIconSettings`: Explorer adds Dashledge's key the first time the
+/// icon appears, and **Settings → Personalization → Taskbar → Other system tray icons**
+/// writes `IsPromoted` when the user flips its switch. While `IsPromoted` is absent, the user
+/// hasn't chosen, so Dashledge sets it once to show its icon beside the clock. A choice
+/// the user made, either way, stays theirs.
+#[cfg(windows)]
+pub fn show_beside_clock() {
+    std::thread::spawn(|| {
+        // Explorer adds the key a moment after the icon appears.
+        for _ in 0..40 {
+            if let Some(promoted) = promote() {
+                if promoted {
+                    crate::log("tray: shown beside the clock");
+                }
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+    });
+}
+
+/// `Some(true)` when Dashledge just showed its icon, `Some(false)` when the user had
+/// already chosen, `None` while Explorer hasn't listed the icon yet.
+#[cfg(windows)]
+fn promote() -> Option<bool> {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW, HKEY, HKEY_CURRENT_USER,
+        KEY_READ, KEY_SET_VALUE, REG_DWORD, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+    };
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let mut key: HKEY = std::ptr::null_mut();
+    let base = wide("Control Panel\\NotifyIconSettings");
+    // SAFETY: every pointer is a live buffer of the size passed beside it, and `key` is
+    // closed on every path once opened.
+    unsafe {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, base.as_ptr(), 0, KEY_READ | KEY_SET_VALUE, &mut key) != 0 {
+            return None;
+        }
+        let mut found = None;
+        for index in 0.. {
+            let mut name = [0u16; 256];
+            let mut len = name.len() as u32;
+            let r = RegEnumKeyExW(key, index, name.as_mut_ptr(), &mut len, std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+            if r != 0 {
+                break;
+            }
+            let mut path = [0u16; 1024];
+            let mut size = (path.len() * 2) as u32;
+            let value = wide("ExecutablePath");
+            if RegGetValueW(key, name.as_ptr(), value.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), path.as_mut_ptr().cast(), &mut size) != 0 {
+                continue;
+            }
+            let end = path.iter().position(|&c| c == 0).unwrap_or(path.len());
+            if !is_dashledge(&String::from_utf16_lossy(&path[..end])) {
+                continue;
+            }
+            let promoted = wide("IsPromoted");
+            let mut current = 0u32;
+            let mut size = 4u32;
+            if RegGetValueW(key, name.as_ptr(), promoted.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&mut current as *mut u32).cast(), &mut size) == 0 {
+                found = Some(false);
+                break;
+            }
+            let on = 1u32;
+            found = Some(RegSetKeyValueW(key, name.as_ptr(), promoted.as_ptr(), REG_DWORD, (&on as *const u32).cast(), 4) == 0);
+            break;
+        }
+        RegCloseKey(key);
+        found
+    }
+}
+
+/// Whether a `NotifyIconSettings` entry is Dashledge's. Explorer may write the path with a
+/// known folder's GUID in place of `%LOCALAPPDATA%`, so only the file name is compared.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_dashledge(path: &str) -> bool {
+    path.replace('/', "\\").to_ascii_lowercase().ends_with("\\edge-starter.exe")
 }
 
 /// Opens Settings at its Desktop tab. The
@@ -146,5 +258,18 @@ mod tests {
         assert_eq!(light_pixels(include_bytes!("../icons/tray.png")), 0, "the Mac's template is a black glyph");
         assert!(light_pixels(include_bytes!("../icons/64x64.png")) > 64 * 64 / 4);
         assert!(!super::TRAY_ICON.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod windows_tray_tests {
+    use super::is_dashledge;
+
+    #[test]
+    fn the_tray_entry_is_found_by_the_app_file_name() {
+        assert!(is_dashledge(r"C:\Users\tester\AppData\Local\Dashledge\edge-starter.exe"));
+        assert!(is_dashledge(r"{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}\Dashledge\EDGE-STARTER.EXE"), "a known folder GUID and any case");
+        assert!(!is_dashledge(r"C:\Program Files\Other\edge-starter-helper.exe"));
+        assert!(!is_dashledge("edge-starter.exe"), "a bare name isn't a path Explorer writes");
     }
 }

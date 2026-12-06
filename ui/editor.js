@@ -2370,7 +2370,15 @@ function updatesTab(){
   };
   const updateAuto=settingRow(updateCopy.replace[0],preference('autoUpdates','checkbox')),updateSub=el('small','sub',updateCopy.replace[1]);
   invoke('update_method').then(method=>{const [label,sub]=updateCopy[method]||updateCopy.page;updateAuto.querySelector('label').textContent=label;updateSub.textContent=sub}).catch(()=>{});
-  app.append(el('div','setting-row update-row'),updateAuto,updateSub);
+  // tray.rs: the same choice as the tray menu's login item, which follows this switch.
+  const login=el('input');login.type='checkbox';login.id='pref-openAtLogin';login.disabled=true;
+  invoke('open_at_login').then(on=>{login.checked=on;login.disabled=false}).catch(e=>notice(String(e)));
+  login.onchange=()=>invoke('set_open_at_login',{on:login.checked}).then(on=>{login.checked=on})
+    .catch(e=>{login.checked=!login.checked;notice(String(e))});
+  const loginLabel=onMac?'Open at Login':system==='windows'?'Start with Windows':'Start at Login';
+  const icon=onMac?'in the menu bar':system==='windows'?'beside the clock':'in the system tray';
+  app.append(el('div','setting-row update-row'),updateAuto,updateSub,
+    settingRow(loginLabel,login),el('small','sub','Dashledge opens when you sign in and waits for the Edge, with its icon '+icon+'. Open Dashledge again at any time to bring back Settings.'));
   app.querySelector('.update-row').append(version,check);
   const widgetAuto=el('input');widgetAuto.type='checkbox';widgetAuto.id='pref-marketAutoUpdate';widgetAuto.disabled=true;
   invoke('marketplace_auto_update').then(on=>{widgetAuto.checked=on;widgetAuto.disabled=false}).catch(e=>notice(String(e)));
