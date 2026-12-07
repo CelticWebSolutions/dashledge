@@ -39,6 +39,7 @@ mod tray;
 mod widget_host;
 mod widget_package;
 mod wallpaper;
+mod webkit_env;
 /// The validator lives in the `package-core` crate so the registry's CLI runs the same rules.
 mod package_manifest {
     pub use dashledge_package_core::manifest::*;
@@ -553,6 +554,9 @@ fn no_browser_keys<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Before any thread starts: WebKitGTK's GPU painting threads crash its web
+    // processes on quit (Linux; see webkit_env.rs).
+    webkit_env::apply();
     // A copy an update opened waits for the old one to quit (Windows and Linux).
     self_update::wait_for_previous();
     tauri::Builder::default()
