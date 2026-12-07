@@ -176,7 +176,7 @@ jobs:
           dpkg-deb -c "$deb" > deb.txt
           grep -E '/runtime/node$' deb.txt
           grep -E '/runtime/Node\.LICENSE$' deb.txt
-          grep -E '/widgets/packages/weather/widget\.json$' deb.txt
+          grep -E '/widgets/packages/reminders/widget\.json$' deb.txt
           # Direct touch: the udev rule that lets the signed-in user read the Edge's panel, and the
           # script that applies it to a panel already plugged in.
           grep -E '(^| |/)usr/lib/udev/rules\.d/70-dashledge-touch\.rules$' deb.txt
@@ -186,7 +186,7 @@ jobs:
           # their shared-object names, which Fedora and openSUSE both provide.
           rpm -qlp "$rpm" > rpm.txt
           grep -E '/runtime/node$' rpm.txt
-          grep -E '/widgets/packages/weather/widget\.json$' rpm.txt
+          grep -E '/widgets/packages/reminders/widget\.json$' rpm.txt
           grep -E '^/usr/lib/udev/rules\.d/70-dashledge-touch\.rules$' rpm.txt
           rpm -qp --scripts "$rpm" | grep -q 'udevadm trigger'
           rpm -qpR "$rpm" | tee rpm-requires.txt
@@ -196,7 +196,7 @@ jobs:
           (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract >/dev/null)
           node=$(find "$RUNNER_TEMP/squashfs-root" -path '*/runtime/node' -type f)
           "$node" --version
-          find "$RUNNER_TEMP/squashfs-root" -path '*/widgets/packages/weather/widget.json' | grep -q .
+          find "$RUNNER_TEMP/squashfs-root" -path '*/widgets/packages/reminders/widget.json' | grep -q .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dashledge-linux-${{ matrix.arch }}-unsigned

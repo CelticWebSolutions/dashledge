@@ -63,7 +63,7 @@ Every widget with its own view is a **package**: a folder with a `widget.json` m
 - ComfyUI's GPU load, which it read over SSH;
 - oMLX's chip and core counts, which it read with `system_profiler`.
 
-Proxmox has moved to `plugin.dashledge.proxmox`. Its GPU load over SSH is dropped; pair a Host Helper on the GPU machine with ComfyUI or System instead. Its hand-off's `carry` turns each GPU guest it kept into GPU load over SSH on the ComfyUI connection at the same host, unless that connection already has one. AI Plan Monitor, Parallels and Reminders read this Mac, so they stay bundled.
+Proxmox has moved to `plugin.dashledge.proxmox`. Its GPU load over SSH is dropped; pair a Host Helper on the GPU machine with ComfyUI or System instead. Its hand-off's `carry` turns each GPU guest it kept into GPU load over SSH on the ComfyUI connection at the same host, unless that connection already has one. Weather has moved to `plugin.dashledge.weather`, which reads Open-Meteo through a connector. Its settings keep the bundled IDs and values, so its hand-off needs no `carry`, and it had no connection or credential to move. AI Plan Monitor, Parallels and Reminders read this Mac, so they stay bundled.
 
 The validator refuses a collector in an installed or unpacked package. A view on its own (no data) is allowed too, bundled or installed: a bundled view-only package (Reminders) opens a feed with no collector process, and gets its data through bridge capabilities.
 
