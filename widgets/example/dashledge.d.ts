@@ -343,7 +343,7 @@ declare namespace DashledgeView {
     };
     /** Requires the `links` permission. Open `url` in the user's browser: an https page on an origin the manifest's `links` allow, or a page on the placement's own connection when they include `connection`. Call it from a tap handler: it works only while the widget is on screen, once per tap, and at most one page a second. Rejects otherwise, or when the URL isn't allowed. */
     openLink(url: string): Promise<true>;
-    /** Requires the `webview` permission (Dashledge 0.42.0 and later). The web page the user typed in the placement's setting that the manifest's `webview.address` names, laid over your view by Dashledge as a native web view on the Edge (macOS and Windows). Your view never sees the page or its address, and can't change that setting. */
+    /** Requires the `webview` permission (Dashledge 0.43.0 and later). The web page the user typed in the placement's setting that the manifest's `webview.address` names, laid over your view by Dashledge as a native web view on the Edge (macOS and Windows). Your view never sees the page or its address, and can't change that setting. */
     webview: {
       /** Show the page over your view, leaving `insets` (your view's CSS pixels) uncovered for controls of your own; `zoom` is 0.25 to 3. Call it again to change either. Resolves with the state. */
       show(options?: {insets?: {top?: number; right?: number; bottom?: number; left?: number}; zoom?: number}): Promise<WebviewState>;
