@@ -12,7 +12,7 @@ import { remote, remoteSampler, localSampler, isThisComputer, validTarget } from
 const sshDir=join(context.directory,'ssh');
 const sampleRemote=remoteSampler(remote(sshDir));
 const sampleLocal=localSampler();
-const configs = context.sources.map(s => ({ name: s.name, url: s.address, key: s.key, gpuGuest:s.gpuGuests?.worker, gpuSsh:s.gpuGuests?.ssh }));
+const configs = context.sources.map(s => ({ name: s.name, url: s.address, key: s.key, gpuSsh:s.gpuGuests?.ssh }));
 const thumbs=join(root,'previews');mkdirSync(thumbs,{recursive:true,mode:0o700});
 // Live sampler frames from an earlier run belong to no job now.
 for(const f of readdirSync(thumbs))if(/^live-[01]-[a-f0-9]{16}\.(jpg|png)(\.\d+\.tmp(\.jpg)?)?$/.test(f))try{unlinkSync(join(thumbs,f))}catch{}
@@ -82,14 +82,12 @@ async function worker(config,index){
       cpu:Array.isArray(r.cpu)?r.cpu.slice(0,3).map(c=>({name:text(c?.name,24),cores:count(c?.cores)})):undefined};
   }
   // GPU load, in order: Crystools' stream (handled in socket()), the observer's device route on a
-  // Mac, this computer, SSH to the worker (tool detected per host), then a Proxmox guest mapping. Each
+  // Mac, this computer, then SSH to the worker (tool detected per host). Each
   // source is used only while the one before it is silent.
   function pollTelemetry(){
     const ssh=config.gpuSsh?.target?config.gpuSsh:null;
-    const guest=config.gpuGuest;
-    const guestTarget=typeof guest==='string'?guest:guest?.target;
     const local=isThisComputer(base.hostname);
-    const sampler=local||validTarget(ssh?.target)||(validTarget(guestTarget)&&guestTarget.split('@').pop().toLowerCase()===base.hostname.toLowerCase());
+    const sampler=local||validTarget(ssh?.target);
     let observerAt=0,observerAnswered=false;
     const apple=()=>state.devices?.some(d=>String(d.type).toLowerCase()==='mps');
     // The observer's route answers on a Mac running the Dashledge observer node; ask again after a
@@ -119,8 +117,7 @@ async function worker(config,index){
             if(sampler){
               try{
                 if(local)reading={...await sampleLocal(),source:process.platform==='darwin'?'This Mac':'This computer'};
-                else if(validTarget(ssh?.target))reading={...await sampleRemote(ssh.target,ssh.identityFile),source:'SSH'};
-                else reading={...await sampleRemote(guestTarget,guest?.identityFile),source:'Proxmox guest'};
+                else reading={...await sampleRemote(ssh.target,ssh.identityFile),source:'SSH'};
               }catch{/* Optional telemetry expires independently of the queue. */}
             }
             if(reading&&Date.now()-streamAt>15000&&state.status!=='Offline'&&recordGPU(reading.devices.map(d=>d.load))){

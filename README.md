@@ -83,7 +83,7 @@ Each screenshot is one page at the EDGE’s native 2560 × 720. Open [dashledge.
     <td><img src="docs/screenshots/omlx.jpg" alt="oMLX live decode speed, unified memory split and resident models"><br><b>oMLX.</b> Decode speed, memory by model and cache hits.</td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/proxmox.jpg" alt="Proxmox cluster with running VMs, cluster load and node utilization"><br><b>Proxmox.</b> Nodes, VMs and guest GPU telemetry.</td>
+    <td><img src="docs/screenshots/proxmox.jpg" alt="Proxmox cluster with running VMs, cluster load and node utilization"><br><b>Proxmox.</b> Nodes, VMs and cluster load, from the Plugin Directory.</td>
     <td><img src="docs/screenshots/unraid.jpg" alt="Unraid array, performance graphs, disk health and Docker containers"><br><b>Unraid.</b> Array health, I/O and containers.</td>
   </tr>
   <tr>
@@ -258,14 +258,14 @@ The page selector marks pages with tiles that need a fix. In Settings, the **Ove
 | --- | --- |
 | AI Plan Monitor | See the tightest Claude or Codex allowance on a dial, when it resets, and whether your current pace runs it out before then. Each account shows its plan (Max, Pro, Plus…), its other windows, a reached limit and any banked Codex resets. An account without a reading says why, such as which profile to sign in to, and a reading that couldn’t be refreshed shows its age. The Edge shows readings only. Choose the accounts each placement shows, and name them, in its card on the **Edge** tab; one chosen account fills the tile. The list shows each account’s status and offers **Check now**. Sign in to Claude Code or Codex on your Mac. Dashledge bundles Anthropic’s Claude Agent and TypeScript SDKs and OpenAI’s Codex SDK to read subscription windows without sending prompts. It also discovers named profiles in `~/.claude-NAME` and `~/.codex-NAME` with their provider settings file. Provider artwork from LobeHub ships inside the app. |
 | oMLX | Watch live decode speed with request markers, memory split by loaded model, cache hits, and a week of usage. Load, unload and compare models by how they fit in memory. |
-| ComfyUI | Follow render queues and worker activity, and preview generated images. GPU load comes from the Crystools node, this Mac, SSH to the ComfyUI host (NVIDIA, AMD, Intel, Apple or Windows counters), or a Proxmox guest, whichever answers first. |
+| ComfyUI | Follow render queues and worker activity, and preview generated images. GPU load comes from the Crystools node, this Mac, or SSH to the ComfyUI host (NVIDIA, AMD, Intel, Apple or Windows counters), whichever answers first. A GPU guest saved on the old Proxmox widget becomes that worker’s SSH setting. |
 
 ### Servers & storage
 
 | Widget | What you can see or do |
 | --- | --- |
 | Unraid | Check array health, storage activity, and containers. |
-| Proxmox | Monitor cluster nodes, virtual machines, and guest GPU telemetry. |
+| Proxmox | Monitor cluster nodes, virtual machines and containers, and cluster load. Install it from the Plugin Directory; it replaces the built-in widget and keeps your placements and connection. |
 
 ## Connect a service
 

@@ -6,7 +6,6 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {route} from '../widgets/packages/omlx/collector/address.mjs';
 import {modelControls} from '../widgets/packages/omlx/collector/model-control.mjs';
-import {endpoint, apiURL} from '../widgets/packages/proxmox/collector/api.mjs';
 
 // Dashledge hands collectors the base it resolved for Test (connections::resolve):
 // the saved address with its path kept as a directory.
@@ -31,15 +30,8 @@ test('oMLX model actions go to the prefixed server', async () => {
   } finally { await rm(dir, {recursive: true, force: true}); }
 });
 
-test('Proxmox API routes join beneath the cluster base', () => {
-  assert.equal(apiURL(endpoint('https://pve.local:8006'), '/cluster/resources').href, 'https://pve.local:8006/api2/json/cluster/resources');
-  assert.equal(apiURL(endpoint('https://proxy.local/pve/'), '/cluster/status').href, 'https://proxy.local/pve/api2/json/cluster/status');
-  assert.equal(apiURL(endpoint('https://proxy.local/pve'), '/nodes').href, 'https://proxy.local/pve/api2/json/nodes');
-  for (const bad of ['pve.local', 'ftp://pve.local', 'https://u:p@pve.local', 'https://pve.local/?x=1']) assert.throws(() => endpoint(bad), bad);
-});
-
-test('oMLX and Proxmox resolve addresses with their path, like Test', async () => {
-  for (const kind of ['omlx', 'proxmox']) {
+test('oMLX resolves addresses with its path, like Test', async () => {
+  for (const kind of ['omlx']) {
     const manifest = JSON.parse(await readFile(new URL(`../widgets/packages/${kind}/widget.json`, import.meta.url), 'utf8'));
     assert.equal(manifest.sources.address, 'path', kind);
   }

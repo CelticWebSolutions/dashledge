@@ -1,5 +1,5 @@
 // GPU load from wherever a GPU actually is: this computer, or another machine over SSH.
-// Shared by the ComfyUI and Proxmox collectors. Nothing here imports the collector
+// Used by the ComfyUI collector. Nothing here imports the collector
 // context, so the parsers and probe order can be tested directly.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";

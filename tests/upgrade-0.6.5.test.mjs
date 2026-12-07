@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import {addOriginalPages, titles} from '../ui/model.js';
 import {installed, widgetInfo, connectionsFor, defaultSource} from '../ui/widget-catalog.js';
 import {widgetSources} from '../ui/original-widgets.js';
+import {handOff, waitingHandoff} from '../ui/upgrade-handoff.js';
 
-// A layout saved by Dashledge 0.6.5, before bundled widgets were packages.
+// A layout saved by Dashledge 0.6.5, before bundled widgets were packages. Loading it
+// runs the hand-offs, as every load does: Proxmox has since become a plugin.
 const saved = () => ({
   version: 1, originalDashboards: true,
   pages: [
@@ -30,9 +32,12 @@ const saved = () => ({
   plugins: [],
 });
 
-test('every 0.6.5 placement still resolves to a bundled widget', () => {
-  const config = saved();
+const loaded = () => { const config = saved(); handOff(config); return config; };
+
+test('every 0.6.5 placement still resolves to a bundled widget, or waits for its plugin', () => {
+  const config = loaded();
   for (const page of config.pages) for (const slot of page.slots) {
+    if (slot.kind === 'plugin.dashledge.proxmox') { assert.equal(waitingHandoff(config, slot.kind).from, 'proxmox'); continue; }
     assert.ok(installed(config, slot.kind), slot.kind + ' is installed');
     const info = widgetInfo(config, slot.kind);
     assert.equal(info.title, titles[slot.kind]);
@@ -42,17 +47,17 @@ test('every 0.6.5 placement still resolves to a bundled widget', () => {
 });
 
 test('saved connections and defaults still apply', () => {
-  const config = saved();
+  const config = loaded();
   assert.deepEqual(connectionsFor(config, 'omlx').map(s => s.id), ['o1', 'o2']);
   assert.equal(defaultSource(config, 'omlx'), 'o2');
   assert.deepEqual(widgetSources('comfy', 'c1', config.sources).map(s => s.name), ['Worker', 'Worker 2']);
-  assert.deepEqual(widgetSources('comfy', 'c1', config.sources)[0].gpuGuests, {worker: 'root@worker.local'});
+  assert.deepEqual(widgetSources('comfy', 'c1', config.sources)[0].gpuGuests, {ssh: {target: 'root@worker.local'}});
   assert.equal(widgetSources('omlx', 'o2', config.sources)[0].name, 'Laptop');
   assert.equal(widgetSources('unraid', 'u1', config.sources).length, 1);
 });
 
 test('an upgraded layout gets no duplicate dashboard pages', () => {
-  const config = saved();
+  const config = loaded();
   assert.equal(addOriginalPages(config), false);
   assert.equal(config.pages.length, 2);
 });

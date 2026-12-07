@@ -31,7 +31,6 @@ test('widgets that follow General colors are the ones that can override them', (
   for (const kind of ['spotify', 'applemusic', 'photos', 'markets', 'rundmd', 'googledesk', 'empty']) assert.ok(!followsColors(kind), kind);
   assert.ok(!followsColors('slackmentions', {slack: true}));
   assert.ok(followsColors('omlx', {bundled: packageInfo.get('omlx')}));
-  assert.ok(followsColors('proxmox', {bundled: packageInfo.get('proxmox')}));
   assert.ok(!followsColors('emby', {bundled: packageInfo.get('emby')}));
   assert.ok(followsColors('plugin.x', {custom: packageEntry({id: 'plugin.x', title: 'X', tier: 'view', view: {theme: true}})}));
   assert.ok(!followsColors('plugin.y', {custom: packageEntry({id: 'plugin.y', title: 'Y', tier: 'view', view: {}})}));
