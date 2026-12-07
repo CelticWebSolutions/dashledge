@@ -368,13 +368,16 @@ mod native {
                 });
             }
         };
-        let builder = |b| configure(b, &placed.address, placed.rect, load_here);
+        // `configure` is called in each branch: the builder borrows Windows's WebContext only
+        // while the view is built, which a closure shared by both branches can't express.
         #[cfg(target_os = "macos")]
         {
             use wry::WebViewBuilderExtDarwin;
             let _ = app;
             let front = front::current();
-            let built = builder(WebViewBuilder::new()).with_data_store_identifier(STORE).build_as_child(window);
+            let built = configure(WebViewBuilder::new(), &placed.address, placed.rect, load_here)
+                .with_data_store_identifier(STORE)
+                .build_as_child(window);
             front::restore(front);
             built.map_err(|e| e.to_string())
         }
@@ -387,7 +390,9 @@ mod native {
                     *context = Some(wry::WebContext::new(Some(dir)));
                 }
                 let context = context.as_mut().unwrap();
-                builder(WebViewBuilder::new_with_web_context(context)).build_as_child(window).map_err(|e| e.to_string())
+                configure(WebViewBuilder::new_with_web_context(context), &placed.address, placed.rect, load_here)
+                    .build_as_child(window)
+                    .map_err(|e| e.to_string())
             })
         }
     }
