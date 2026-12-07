@@ -48,6 +48,7 @@ mod package_store;
 mod this_mac;
 mod marketplace;
 mod handoff;
+mod marketplace_icons;
 mod connector_engine;
 mod package_connector;
 mod package_media;

@@ -19,6 +19,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tauri::Manager;
+use crate::marketplace_icons as icons;
 
 /// Where the registry publishes, and the public keys its catalog may be signed with.
 /// More than one key lets the registry rotate without breaking older apps. These are
@@ -31,7 +32,9 @@ const KEYS: &[&str] = &[
 ];
 
 const MAX_CATALOG: usize = 4 * 1024 * 1024;
-const MAX_IMAGE: usize = 1024 * 1024;
+pub(crate) const MAX_IMAGE: usize = 1024 * 1024;
+/// Plugin Directory images downloading at once. The grid asks for every card's icon together.
+const IMAGES_IN_FLIGHT: usize = 4;
 const KEEP_DOWNLOADS: usize = 4;
 
 /// A registry to talk to. The app uses the pinned one; tests serve their own.
@@ -119,6 +122,17 @@ pub fn record_path(dir: &Path) -> PathBuf {
     dir.join(if dev_registry().is_some() { "marketplace-dev.json" } else { "marketplace.json" })
 }
 
+/// Where the last verified catalog and its signature are kept, so the Plugin Directory
+/// opens offline. The copy is verified again, like a download, every time it is read.
+fn saved_catalog_paths(dir: &Path) -> (PathBuf, PathBuf) {
+    let name = if dev_registry().is_some() { "marketplace-dev-catalog" } else { "marketplace-catalog" };
+    (dir.join(format!("{name}.json")), dir.join(format!("{name}.json.sig")))
+}
+
+fn icon_folder(dir: &Path) -> PathBuf {
+    icons::folder(dir, dev_registry().is_some())
+}
+
 pub fn load(dir: &Path) -> Record {
     fs::read(record_path(dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Record { auto_update: true, ..Record::default() })
 }
@@ -133,7 +147,24 @@ pub fn save(dir: &Path, record: &Record) -> Result<(), String> {
 
 static LOCK: Mutex<()> = Mutex::new(());
 /// The last verified catalog per registry, and verified package bytes by registry, ID and version.
-static CATALOGS: Mutex<Option<HashMap<String, Catalog>>> = Mutex::new(None);
+/// A catalog read back from disk is marked, so the next opening of the Plugin Directory
+/// tries the registry again.
+static CATALOGS: Mutex<Option<HashMap<String, Held>>> = Mutex::new(None);
+static IMAGE_GATE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(IMAGES_IN_FLIGHT);
+
+#[derive(Clone)]
+struct Held {
+    catalog: Catalog,
+    from_disk: bool,
+}
+
+fn hold(registry: &Registry, catalog: &Catalog, from_disk: bool) {
+    CATALOGS.lock().unwrap().get_or_insert_with(HashMap::new).insert(registry.base.to_string(), Held { catalog: catalog.clone(), from_disk });
+}
+
+fn held(registry: &Registry) -> Option<Held> {
+    CATALOGS.lock().unwrap().as_ref().and_then(|c| c.get(registry.base.as_str()).cloned())
+}
 static DOWNLOADS: Mutex<Vec<(String, Vec<u8>)>> = Mutex::new(Vec::new());
 
 pub fn now() -> u64 {
@@ -188,16 +219,64 @@ pub async fn fetch_catalog(registry: &Registry, dir: &Path) -> Result<Catalog, S
         record.sequence = catalog.sequence;
         save(dir, &record)?;
     }
-    CATALOGS.lock().unwrap().get_or_insert_with(HashMap::new).insert(registry.base.to_string(), catalog.clone());
+    // Keep the verified bytes for opening offline. Losing them only costs that, so a
+    // failed write doesn't fail the fetch.
+    let (path, sig_path) = saved_catalog_paths(dir);
+    let _ = write_atomic(&sig_path, signature.as_bytes()).and_then(|_| write_atomic(&path, &bytes));
+    hold(registry, &catalog, false);
+    drop(_guard);
+    let listed: BTreeSet<String> = catalog.plugins.iter().map(|p| p.icon.sha256.clone()).collect();
+    icons::prune(&icon_folder(dir), &listed, icons::MAX_BYTES);
     Ok(catalog)
 }
 
-/// The catalog verified most recently in this session, else a fresh one.
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, path)
+}
+
+/// The catalog saved by the last verified fetch, verified again with the pinned keys and
+/// the highest sequence this Mac has seen. Anything that doesn't verify is ignored.
+fn saved_catalog(registry: &Registry, dir: &Path) -> Option<Catalog> {
+    let (path, sig_path) = saved_catalog_paths(dir);
+    let bytes = fs::read(&path).ok().filter(|b| b.len() <= MAX_CATALOG)?;
+    let signature = fs::read(&sig_path).ok().filter(|b| b.len() <= 1024).and_then(|b| String::from_utf8(b).ok())?;
+    let keys: Vec<&str> = registry.keys.iter().map(String::as_str).collect();
+    let _guard = LOCK.lock().unwrap();
+    catalog::verify(&bytes, &signature, &keys, load(dir).sequence).ok()
+}
+
+/// A fresh catalog, else (offline) the one saved by the last verified fetch.
+async fn fetch_or_saved(registry: &Registry, dir: &Path) -> Result<Catalog, String> {
+    match fetch_catalog(registry, dir).await {
+        Ok(catalog) => Ok(catalog),
+        Err(error) => {
+            let saved = saved_catalog(registry, dir).ok_or(error)?;
+            hold(registry, &saved, true);
+            Ok(saved)
+        }
+    }
+}
+
+/// The catalog verified most recently in this session, else a fresh one, else the saved one.
 pub async fn catalog_for(registry: &Registry, dir: &Path) -> Result<Catalog, String> {
-    let cached = CATALOGS.lock().unwrap().as_ref().and_then(|c| c.get(registry.base.as_str()).cloned());
-    match cached {
-        Some(catalog) => Ok(catalog),
-        None => fetch_catalog(registry, dir).await,
+    match held(registry) {
+        Some(held) => Ok(held.catalog),
+        None => fetch_or_saved(registry, dir).await,
+    }
+}
+
+/// The catalog the Plugin Directory shows. A refresh asks the registry. Otherwise a copy
+/// read from disk while offline is replaced when the registry answers again.
+pub async fn catalog_to_show(registry: &Registry, dir: &Path, refresh: bool) -> Result<Catalog, String> {
+    if refresh {
+        return fetch_catalog(registry, dir).await;
+    }
+    match held(registry) {
+        Some(Held { catalog, from_disk: false }) => Ok(catalog),
+        Some(Held { catalog, from_disk: true }) => Ok(fetch_catalog(registry, dir).await.unwrap_or(catalog)),
+        None => fetch_or_saved(registry, dir).await,
     }
 }
 
@@ -282,9 +361,9 @@ pub fn forget(dir: &Path, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// An icon or screenshot the catalog names, as a data URI.
+/// An icon or screenshot the catalog names, as a data URI. Icons come from the cache on
+/// disk when it has them (`marketplace_icons`), and are kept there after downloading.
 pub async fn image(registry: &Registry, dir: &Path, path: &str) -> Result<String, String> {
-    use base64::{engine::general_purpose::STANDARD, Engine};
     let catalog = catalog_for(registry, dir).await?;
     let asset = catalog
         .plugins
@@ -292,20 +371,48 @@ pub async fn image(registry: &Registry, dir: &Path, path: &str) -> Result<String
         .flat_map(|p| std::iter::once(&p.icon).chain(&p.screenshots))
         .find(|a| a.path == path)
         .ok_or("The catalog doesn’t list that image.")?;
+    let is_icon = catalog.plugins.iter().any(|p| p.icon.path == path);
+    let folder = icon_folder(dir);
+    if is_icon {
+        if let Some(bytes) = icons::read(&folder, &asset.sha256) {
+            return data_uri(path, bytes);
+        }
+    }
+    let _permit = IMAGE_GATE.acquire().await.map_err(|_| UNREACHABLE.to_string())?;
+    // Another request may have saved this icon while this one waited its turn.
+    if is_icon {
+        if let Some(bytes) = icons::read(&folder, &asset.sha256) {
+            return data_uri(path, bytes);
+        }
+    }
     let bytes = get(registry.url(&asset.path)?, MAX_IMAGE, 30).await?;
     if catalog::sha256_hex(&bytes) != asset.sha256 {
         return Err("A Plugin Directory image doesn’t match the catalog.".into());
     }
-    let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        "image/png"
+    if is_icon && mime(path, &bytes).is_ok() {
+        // Only an image that reads as one is kept. A failed write costs only the next download.
+        let _ = icons::write(&folder, &asset.sha256, &bytes);
+    }
+    data_uri(path, bytes)
+}
+
+/// What kind of image verified bytes are: a PNG, JPEG or SVG, else refused.
+fn mime(path: &str, bytes: &[u8]) -> Result<&'static str, String> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Ok("image/png")
     } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
-        "image/jpeg"
-    } else if path.ends_with(".svg") && std::str::from_utf8(&bytes).is_ok_and(|s| s.contains("<svg")) {
-        "image/svg+xml"
+        Ok("image/jpeg")
+    } else if path.ends_with(".svg") && std::str::from_utf8(bytes).is_ok_and(|s| s.contains("<svg")) {
+        Ok("image/svg+xml")
     } else {
-        return Err("A Plugin Directory image isn’t a PNG, JPEG or SVG.".into());
-    };
-    Ok(format!("data:{mime};base64,{}", STANDARD.encode(bytes)))
+        Err("A Plugin Directory image isn’t a PNG, JPEG or SVG.".into())
+    }
+}
+
+/// Bytes the catalog verified, as a data URI.
+fn data_uri(path: &str, bytes: Vec<u8>) -> Result<String, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    Ok(format!("data:{};base64,{}", mime(path, &bytes)?, STANDARD.encode(bytes)))
 }
 
 /// The newest version this app can run on this system that hasn't been pulled.
@@ -587,7 +694,7 @@ pub async fn marketplace_catalog(window: tauri::WebviewWindow, app: tauri::AppHa
     package_store::settings_only(&window)?;
     let registry = Registry::pinned()?;
     let dir = data_dir(&app)?;
-    let catalog = if refresh { fetch_catalog(&registry, &dir).await? } else { catalog_for(&registry, &dir).await? };
+    let catalog = catalog_to_show(&registry, &dir, refresh).await?;
     Ok(view(&catalog, &load(&dir), installed_here))
 }
 
@@ -725,6 +832,82 @@ pub mod tests {
         let icon = block(image(&server.registry, dir.path(), &catalog.plugins[0].icon.path)).unwrap();
         assert!(icon.starts_with("data:image/png;base64,"));
         assert!(block(image(&server.registry, dir.path(), "packages/plugin.alice.queue/1.0.0.zip")).is_err(), "only listed images");
+    }
+
+    /// Sign and serve a catalog edited by hand.
+    fn serve(server: &TestRegistry, catalog: &Catalog) {
+        let bytes = serde_json::to_vec(catalog).unwrap();
+        let mut files = server.files.lock().unwrap();
+        files.insert("catalog.json.sig".into(), catalog::sign(&bytes, &server.key).unwrap().into_bytes());
+        files.insert("catalog.json".into(), bytes);
+    }
+
+    /// As if Dashledge had just launched: nothing verified in this session yet.
+    fn new_session(registry: &Registry) {
+        if let Some(held) = CATALOGS.lock().unwrap().as_mut() {
+            held.remove(registry.base.as_str());
+        }
+    }
+
+    #[test]
+    fn icons_are_kept_on_disk_and_the_directory_opens_offline() {
+        let server = TestRegistry::start();
+        let catalog = server.publish(&[("plugin.alice.queue", "1.0.0", json!({}))], vec![], None, 3600);
+        let dir = tempfile::tempdir().unwrap();
+        let icon = catalog.plugins[0].icon.clone();
+        let first = block(image(&server.registry, dir.path(), &icon.path)).unwrap();
+        assert!(icon_folder(dir.path()).join(&icon.sha256).is_file(), "the icon is kept under its hash");
+
+        // The registry can't be reached. A new session still shows the saved catalog and icon.
+        server.files.lock().unwrap().clear();
+        new_session(&server.registry);
+        let shown = block(catalog_to_show(&server.registry, dir.path(), false)).unwrap();
+        assert_eq!(shown.sequence, catalog.sequence);
+        assert_eq!(block(image(&server.registry, dir.path(), &icon.path)).unwrap(), first, "served from disk");
+        assert!(block(image(&server.registry, dir.path(), "icons/plugin.alice.queue/0.9.0.png")).is_err(), "only listed images");
+        assert!(block(catalog_to_show(&server.registry, dir.path(), true)).is_err(), "a refresh asks the registry");
+
+        // When the registry answers again, the next opening takes its catalog.
+        let mut next = catalog.clone();
+        next.sequence += 1;
+        serve(&server, &next);
+        assert_eq!(block(catalog_to_show(&server.registry, dir.path(), false)).unwrap().sequence, next.sequence);
+
+        // A saved copy that doesn't verify is never used.
+        server.files.lock().unwrap().clear();
+        new_session(&server.registry);
+        let (saved, _) = saved_catalog_paths(dir.path());
+        let mut forged = next.clone();
+        forged.plugins[0].summary = Some("Forged.".into());
+        fs::write(&saved, serde_json::to_vec(&forged).unwrap()).unwrap();
+        assert!(block(catalog_to_show(&server.registry, dir.path(), false)).is_err());
+    }
+
+    #[test]
+    fn a_new_icon_replaces_the_old_one_in_the_cache() {
+        let server = TestRegistry::start();
+        let catalog = server.publish(&[("plugin.alice.queue", "1.0.0", json!({}))], vec![], None, 3600);
+        let dir = tempfile::tempdir().unwrap();
+        let old = catalog.plugins[0].icon.clone();
+        block(image(&server.registry, dir.path(), &old.path)).unwrap();
+
+        let png = [fixtures::PNG, b"1.1.0"].concat();
+        let mut next = catalog.clone();
+        next.sequence += 1;
+        next.plugins[0].icon = catalog::Asset { path: "icons/plugin.alice.queue/1.1.0.png".into(), sha256: catalog::sha256_hex(&png) };
+        server.files.lock().unwrap().insert(next.plugins[0].icon.path.clone(), png);
+        serve(&server, &next);
+        block(fetch_catalog(&server.registry, dir.path())).unwrap();
+        let folder = icon_folder(dir.path());
+        assert!(!folder.join(&old.sha256).exists(), "the catalog no longer lists the old icon");
+        assert!(block(image(&server.registry, dir.path(), &old.path)).is_err());
+        block(image(&server.registry, dir.path(), &next.plugins[0].icon.path)).unwrap();
+        assert!(folder.join(&next.plugins[0].icon.sha256).is_file());
+
+        // A cached file that no longer matches its hash downloads again.
+        fs::write(folder.join(&next.plugins[0].icon.sha256), b"tampered").unwrap();
+        assert!(block(image(&server.registry, dir.path(), &next.plugins[0].icon.path)).unwrap().starts_with("data:image/png;base64,"));
+        assert_eq!(catalog::sha256_hex(&fs::read(folder.join(&next.plugins[0].icon.sha256)).unwrap()), next.plugins[0].icon.sha256);
     }
 
     #[test]
