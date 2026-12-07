@@ -1,6 +1,6 @@
 // Run in a web page Dashledge shows on the Edge (`web_view.rs`), as `(this)(op)`. The Edge's
 // touches never reach the page's own window, so Dashledge replays each one here: a tap
-// clicks, a swipe scrolls what's under the finger, a drag (after a double tap) moves it,
+// clicks, a swipe scrolls the page past what's under the finger, a drag (after a double tap) moves it,
 // and the shared touch keyboard types into the focused field. It answers with plain data,
 // which Rust checks again; it reads nothing else from the page.
 (function (op) {
@@ -96,13 +96,18 @@
         (axis === 'y' ? n.scrollHeight > n.clientHeight + 1 : n.scrollWidth > n.clientWidth + 1);
     };
     const position = n => axis === 'y' ? n.scrollTop : n.scrollLeft;
+    // The page scrolls past a table, a list or a map under the finger: the outermost area that
+    // scrolls this way moves, as the page's own scroll does. A double tap hands swipes to what's
+    // under the finger instead.
+    let outer = null;
     for (let n = p.el, i = 0; n && n.nodeType === 1 && i < 256; i++) {
-      if (scrolls(n)) {
-        const before = position(n);
-        n.scrollBy({left: dx, top: dy, behavior: 'instant'});
-        if (position(n) !== before) return true;
-      }
+      if (scrolls(n)) outer = n;
       n = n.parentElement || (n.getRootNode && n.getRootNode().host) || null;
+    }
+    if (outer) {
+      const before = position(outer);
+      outer.scrollBy({left: dx, top: dy, behavior: 'instant'});
+      if (position(outer) !== before) return true;
     }
     const doc = p.el ? p.el.ownerDocument : document;
     (doc.scrollingElement || doc.documentElement).scrollBy({left: dx, top: dy, behavior: 'instant'});

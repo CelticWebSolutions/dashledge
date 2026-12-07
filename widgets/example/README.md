@@ -235,7 +235,7 @@ A web page widget shows a dashboard, a router's status page or any other site th
 ```
 
 - **What the page is.** Dashledge loads it in a native web view, macOS's WebKit or Windows's WebView2, with its own cookie store, so a sign-in there stays there. The page can't call Dashledge, and your view can't read or script the page. An address must be `http` or `https`, without a user name or password in it; a bare host gets `https://`. The page may go anywhere on the web, but not to Dashledge's own addresses, and downloads are refused. A link that opens a new window opens in the same view.
-- **Touch.** A tap clicks, and the touch keyboard opens for a text field it focused (a password's text is never read back). A vertical swipe scrolls what's under the finger, and a horizontal one still turns Dashledge's page. A double tap hands swipes to the page, so a map pans or a chart selects, until a single tap or 4 idle seconds; `state.direct` says when. On Windows, taps reach the page directly.
+- **Touch.** A tap clicks, and the touch keyboard opens for a text field it focused (a password's text is never read back). A vertical swipe scrolls the page, past a table, a list or a map under the finger, and a horizontal one still turns Dashledge's page. A double tap hands swipes to what's under the finger, so a map pans, a table scrolls or a chart selects, until a single tap or 4 idle seconds; `state.direct` says when. On Windows, taps reach the page directly.
 - **What doesn't work.** Linux has no web view over the dashboard, so `show()` answers `{reason: 'unsupported'}`, and the plugin should list `"platforms": ["macos", "windows"]`. Passkeys, file pickers and a `<select>`'s native menu don't open.
 
 ### Live camera video (Frigate)
