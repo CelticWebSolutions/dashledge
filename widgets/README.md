@@ -353,6 +353,7 @@ Everything is plain text. `setup` needs Dashledge 0.10.0, so set `minAppVersion`
 [Dashledge Host Helper](https://github.com/dgruhin-hrizn/dashledge-helper) is a small read-only service for a Mac, Windows or Linux machine. It answers on port 7820 over HTTPS with the machine's CPU, memory, disks and network, behind a bearer token and its own CA certificate. Build a widget for a machine on it rather than asking users to run an exporter. The helper's API, its fields, units and limits, are in its `docs/api.md`, with recorded replies from real machines in `docs/recorded/` for your tests.
 
 ```json
+"minAppVersion": "0.43.0",
 "sources": {
   "min": 1, "max": 1, "auth": "bearer", "test": ["v1/system"],
   "setup": {
@@ -364,7 +365,7 @@ Everything is plain text. `setup` needs Dashledge 0.10.0, so set `minAppVersion`
 "displayName": {"serverField": "system.hostName"}
 ```
 
-- **The pairing code.** `dashledge-helper pair` prints the address, a token and the CA certificate, and one line that holds all three, starting with `dlh1.`. With `"pairingCode": "dashledge-helper"`, the connection form takes that line and fills in the address, the token and the CA certificate; the user checks them and connects. Dashledge keeps the token and certificate as it does any other, and your widget sees neither. Without it, the user types the address and token and pastes the certificate.
+- **The pairing code.** `dashledge-helper pair` prints the address, a token and the CA certificate, and one line that holds all three, starting with `dlh1.`. With `"pairingCode": "dashledge-helper"`, the connection form takes that line and fills in the address, the token and the CA certificate; the user checks them and connects. Dashledge keeps the token and certificate as it does any other, and your widget sees neither. Without it, the user types the address and token and pastes the certificate. Dashledge 0.42 and earlier don't know `pairingCode` and refuse the manifest, so set `minAppVersion` to at least `0.43.0` when you add it.
 - **Test with `v1/system`.** It needs the token, so Test checks the address, the certificate and the token at once. `v1/health` answers without one.
 - **Check the API version first.** Read `v1/health` at start and refuse anything but `"apiVersion": 1`. Version 1 only grows: new fields may appear, none changes meaning.
 - **Poll at the helper's pace.** It samples once a second and serves the latest sample, so reading `v1/live` faster only repeats it. It allows 20 requests a second per token.
