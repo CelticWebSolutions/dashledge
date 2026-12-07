@@ -1,6 +1,6 @@
 name: Windows and Linux packages
 
-# Builds the unsigned Windows installers, x64 and Arm, and the Linux AppImage, .deb and .rpm, checks each one
+# Builds the unsigned Windows installers and the Linux AppImage, .deb and .rpm, each for x64 and Arm, checks each one
 # carries the Node runtime and the bundled widgets, and keeps them as workflow artifacts.
 # When a release is published (AGENTS.md → Cutting a public Dashledge release), it builds
 # them again from the release's tag, without a cache, and attaches them to that release
@@ -113,10 +113,19 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The Linux packages per architecture, each built natively: x64 on ubuntu-24.04, Arm on
+  # GitHub's ubuntu-24.04-arm runner, so each packages its own architecture's Node. `deb`, `rpm`
+  # and `appimage` are the architecture names Tauri puts in those packages' file names.
   linux:
-    name: Package (Linux)
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Package (Linux), runner: ubuntu-24.04, arch: x64, deb: amd64, rpm: x86_64, appimage: amd64, elf: x86-64, rust: x86_64-unknown-linux-gnu, node: x64}
+          - {name: Package (Linux Arm), runner: ubuntu-24.04-arm, arch: arm64, deb: arm64, rpm: aarch64, appimage: aarch64, elf: aarch64, rust: aarch64-unknown-linux-gnu, node: arm64}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -140,6 +149,12 @@ jobs:
             src-tauri/target
           key: package-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: package-${{ runner.os }}-${{ runner.arch }}-
+      # The build must run natively, or it would package another architecture's Node.
+      - name: Check the toolchain is native
+        run: |
+          rustc -vV | tee rustc.txt
+          grep -qx 'host: ${{ matrix.rust }}' rustc.txt
+          test "$(node -p process.arch)" = '${{ matrix.node }}'
       - run: npm ci --ignore-scripts
       # The cache keeps the last run's installers, and the checks below expect only this build's.
       - run: rm -rf src-tauri/target/release/bundle
@@ -147,7 +162,16 @@ jobs:
       - run: npx tauri build
       - name: Check the packages' contents
         run: |
-          deb=$(ls src-tauri/target/release/bundle/deb/*.deb)
+          # The names the release attach job takes.
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          ls src-tauri/target/release/bundle/*/
+          deb="src-tauri/target/release/bundle/deb/Dashledge_${version}_${{ matrix.deb }}.deb"
+          rpm="src-tauri/target/release/bundle/rpm/Dashledge-${version}-1.${{ matrix.rpm }}.rpm"
+          appimage="src-tauri/target/release/bundle/appimage/Dashledge_${version}_${{ matrix.appimage }}.AppImage"
+          test -f "$deb"; test -f "$rpm"; test -f "$appimage"
+          # The app and the Node it carries are both built for this architecture.
+          file src-tauri/target/release/edge-starter src-tauri/runtime/node | tee elf.txt
+          test "$(grep -c 'ELF 64-bit.*${{ matrix.elf }}' elf.txt)" = 2
           dpkg-deb -c "$deb" > deb.txt
           grep -E '/runtime/node$' deb.txt
           grep -E '/runtime/Node\.LICENSE$' deb.txt
@@ -159,7 +183,6 @@ jobs:
           if grep -E 'widget-runtime|\.tar\.xz$' deb.txt; then echo 'The download cache was packaged.'; exit 1; fi
           # The .rpm carries the same files and touch rule as the .deb, and needs the libraries by
           # their shared-object names, which Fedora and openSUSE both provide.
-          rpm=$(ls src-tauri/target/release/bundle/rpm/*.rpm)
           rpm -qlp "$rpm" > rpm.txt
           grep -E '/runtime/node$' rpm.txt
           grep -E '/widgets/packages/weather/widget\.json$' rpm.txt
@@ -168,7 +191,6 @@ jobs:
           rpm -qpR "$rpm" | tee rpm-requires.txt
           grep -F 'libwebkit2gtk-4.1.so.0()(64bit)' rpm-requires.txt
           if grep -E 'widget-runtime|\.tar\.xz$' rpm.txt; then echo 'The download cache was packaged.'; exit 1; fi
-          appimage=$(ls src-tauri/target/release/bundle/appimage/*.AppImage)
           chmod +x "$appimage"
           (cd "$RUNNER_TEMP" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract >/dev/null)
           node=$(find "$RUNNER_TEMP/squashfs-root" -path '*/runtime/node' -type f)
@@ -176,7 +198,7 @@ jobs:
           find "$RUNNER_TEMP/squashfs-root" -path '*/widgets/packages/weather/widget.json' | grep -q .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dashledge-linux-x64-unsigned
+          name: dashledge-linux-${{ matrix.arch }}-unsigned
           path: |
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/appimage/*.AppImage
@@ -223,6 +245,9 @@ jobs:
           take "Dashledge_${version}_amd64.AppImage" "Dashledge-${TAG}-linux-x64.AppImage"
           take "Dashledge_${version}_amd64.deb" "Dashledge-${TAG}-linux-x64.deb"
           take "Dashledge-${version}-1.x86_64.rpm" "Dashledge-${TAG}-linux-x64.rpm"
+          take "Dashledge_${version}_aarch64.AppImage" "Dashledge-${TAG}-linux-arm64.AppImage"
+          take "Dashledge_${version}_arm64.deb" "Dashledge-${TAG}-linux-arm64.deb"
+          take "Dashledge-${version}-1.aarch64.rpm" "Dashledge-${TAG}-linux-arm64.rpm"
           cd assets
           for file in *; do sha256sum "$file" > "$file.sha256"; done
           node "$GITHUB_WORKSPACE/scripts/sign-update.mjs" .
