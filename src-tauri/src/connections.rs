@@ -322,20 +322,23 @@ pub(crate) fn validate_ca(bytes: &[u8]) -> Result<Vec<reqwest::Certificate>, Str
 /// A connection with a saved CA certificate trusts it; others use the system roots.
 pub(crate) fn service_client(kind: &str, base: &Url) -> Result<Client, String> {
     match crate::vault::get(kind, base)?.ca {
-        Some(pem) => {
-            let mut builder = Client::builder()
-                .user_agent(USER_AGENT)
-                .timeout(Duration::from_secs(5))
-                .redirect(reqwest::redirect::Policy::none());
-            for cert in validate_ca(pem.as_bytes())? {
-                builder = builder.add_root_certificate(cert);
-            }
-            builder
-                .build()
-                .map_err(|_| "Could not load the CA certificate".into())
-        }
+        Some(pem) => ca_client(&pem),
         None => Ok(http().clone()),
     }
+}
+
+/// A client that trusts a connection's saved CA certificate, as well as the system roots.
+fn ca_client(pem: &str) -> Result<Client, String> {
+    let mut builder = Client::builder()
+        .user_agent(USER_AGENT)
+        .timeout(Duration::from_secs(5))
+        .redirect(reqwest::redirect::Policy::none());
+    for cert in validate_ca(pem.as_bytes())? {
+        builder = builder.add_root_certificate(cert);
+    }
+    builder
+        .build()
+        .map_err(|_| "Could not load the CA certificate".into())
 }
 
 /// How a connection sends its credential: from its widget's manifest (and the
@@ -448,6 +451,83 @@ pub async fn source_read(kind: String, address: String, source_type: Option<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An HTTPS server whose certificate names only its IP address, signed by a private
+    /// CA, as Dashledge Host Helper's is, and valid from yesterday for `days`. Answers
+    /// every request with `{}`.
+    fn ip_only_server(days: i64) -> (u16, String) {
+        use rcgen::{BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair, SanType};
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let ca_key = KeyPair::generate().unwrap();
+        let mut ca_params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        ca_params.distinguished_name.push(DnType::CommonName, "Helper test CA");
+        let ca = ca_params.self_signed(&ca_key).unwrap();
+        let key = KeyPair::generate().unwrap();
+        let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        params.subject_alt_names.push(SanType::IpAddress("127.0.0.1".parse().unwrap()));
+        params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+        // rcgen's default dates start in 1975, before macOS's limit on certificate life applies.
+        let now = time::OffsetDateTime::now_utc();
+        params.not_before = now - time::Duration::days(1);
+        params.not_after = now + time::Duration::days(days - 1);
+        let cert = params.signed_by(&key, &ca, &ca_key).unwrap();
+        let config = rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![CertificateDer::from(cert.der().to_vec())], PrivateKeyDer::try_from(key.serialize_der()).unwrap())
+            .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(config));
+        let port = crate::websocket::tests::server(move |stream| {
+            let acceptor = acceptor.clone();
+            async move {
+                let Ok(mut tls) = acceptor.accept(stream).await else { return };
+                let mut buf = [0u8; 1024];
+                let _ = tls.read(&mut buf).await;
+                let _ = tls.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}").await;
+                let _ = tls.shutdown().await;
+            }
+        });
+        (port, ca.pem())
+    }
+
+    #[test]
+    fn a_saved_ca_trusts_a_server_known_only_by_its_ip_address() {
+        // Host Helper's certificates last 801 days, under the 825 macOS allows.
+        let (port, ca) = ip_only_server(801);
+        let url = format!("https://127.0.0.1:{port}/v1/system");
+        let trusted = tauri::async_runtime::block_on(async { ca_client(&ca).unwrap().get(&url).send().await });
+        assert_eq!(trusted.map(|r| r.status().as_u16()).map_err(|e| e.to_string()), Ok(200));
+        let untrusted = tauri::async_runtime::block_on(async { http().get(&url).send().await });
+        assert!(untrusted.is_err(), "the system roots don't know the helper's CA");
+    }
+
+    /// macOS refuses a server certificate valid for more than 825 days, even under a
+    /// saved private CA. Host Helper 0.1.0's lasted three years, and no Mac could connect.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_refuses_a_certificate_that_lasts_too_long() {
+        let (port, ca) = ip_only_server(3 * 365);
+        let url = format!("https://127.0.0.1:{port}/");
+        let reply = tauri::async_runtime::block_on(async { ca_client(&ca).unwrap().get(&url).send().await });
+        assert!(reply.is_err(), "macOS changed its limit: {reply:?}");
+    }
+
+    /// Reads `DASHLEDGE_HELPER_URL` with the CA at `DASHLEDGE_HELPER_CA` and the token on
+    /// stdin, as a saved Host Helper connection does. Run by hand against a real helper.
+    #[test]
+    #[ignore]
+    fn probe_host_helper() {
+        let url = std::env::var("DASHLEDGE_HELPER_URL").unwrap();
+        let ca = std::fs::read_to_string(std::env::var("DASHLEDGE_HELPER_CA").unwrap()).unwrap();
+        let mut token = String::new();
+        std::io::stdin().read_line(&mut token).unwrap();
+        let reply = tauri::async_runtime::block_on(async { ca_client(&ca).unwrap().get(&url).bearer_auth(token.trim()).send().await }).map_err(|e| format!("{e:?}")).unwrap();
+        println!("{url} → {}", reply.status());
+        assert!(reply.status().is_success());
+    }
     #[test]
     fn test_asks_for_json() {
         let client = Client::new();

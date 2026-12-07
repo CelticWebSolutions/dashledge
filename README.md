@@ -128,7 +128,7 @@ shasum -a 256 -c Dashledge-v<version>-macOS-arm64.zip.sha256
 Each release also has a Windows installer and Linux packages, beside the Mac build, on the [latest release](https://github.com/dgruhin-hrizn/dashledge/releases/latest) page. Some widgets, such as Reminders and Parallels, need a Mac and don't appear there. Some Mac features are left out on purpose: Voice, macOS permissions and the **Mac access** list in Connections, and the **Dock** card. Touch works on both: on Windows the EDGE's touch panel stays the system's own touchscreen, and Linux has direct touch.
 
 - **Windows:** download `Dashledge-v<version>-windows-x64-setup.exe`, or `Dashledge-v<version>-windows-arm64-setup.exe` on a Windows on Arm PC, and run it. The installer isn't code-signed yet, so the first time Windows says **Windows protected your PC**. Choose **More info**, then **Run anyway**. On a PC with **Smart App Control** turned on, Windows blocks unsigned apps without offering that choice. Releases before 0.42.0 have only the x64 installer, which Windows on Arm runs too.
-- **Linux:** pick the package for your system:
+- **Linux:** pick the package for your system. Each comes for x64 and, from 0.42.1, for Arm (`linux-arm64` in place of `linux-x64`):
   - **Debian, Ubuntu and Mint:** download `Dashledge-v<version>-linux-x64.deb` and run `sudo apt install ./Dashledge-v<version>-linux-x64.deb`.
   - **Fedora and RHEL:** download `Dashledge-v<version>-linux-x64.rpm` and run `sudo dnf install ./Dashledge-v<version>-linux-x64.rpm`. On openSUSE, run `sudo zypper install ./Dashledge-v<version>-linux-x64.rpm`.
   - **Any other distribution:** download `Dashledge-v<version>-linux-x64.AppImage`, make it executable and run it.
@@ -195,7 +195,7 @@ Each CPU, GPU, Memory, Disk and Network placement has two choices in its card un
 | Open the page selector | Swipe up from the bottom middle, tap the middle of the left edge, or press **Option-P**. |
 | Edit the current page | Open the page selector and choose **Edit on Mac** (**Edit on this computer** on Windows and Linux). It opens that page in **Settings → Edge**. |
 | Change one placement | Tap the widget’s gear. It edits the same placement as **Settings → Edge**. |
-| Reopen Settings | Click the Dashledge icon in the menu bar, or in the system tray on Windows and Linux. |
+| Reopen Settings | Click the Dashledge icon in the menu bar, or in the system tray on Windows and Linux. If you’ve hidden the icon, open Dashledge again from Applications, the Start menu or your app launcher: it brings back Settings. |
 
 ### 6. Pin widgets to your desktop
 
@@ -326,7 +326,7 @@ Windows and Linux have none of these for Dashledge to ask for, so Connections ha
 
 ## Settings at a glance
 
-Click the menu-bar icon to open Settings. Four tabs run across the top, with **Overview** and the **Dashledge** menu at the right. On Windows and Linux, open it from the Dashledge icon in the system tray; there **This Mac** is called **This computer**, and it has no **Voice** or Dock card.
+Click the menu-bar icon to open Settings. Four tabs run across the top, with **Overview** and the **Dashledge** menu at the right. On Windows and Linux, open it from the Dashledge icon in the system tray; there **This Mac** is called **This computer**, and it has no **Voice** or Dock card. Windows 11 keeps Dashledge’s icon beside the clock rather than in the hidden icons, unless you’ve moved it yourself. On GNOME, the tray icon needs the **AppIndicator and KStatusNotifierItem Support** extension; KDE Plasma and most other desktops show it as they are.
 
 | Where | What it’s for |
 | --- | --- |
@@ -339,7 +339,7 @@ Click the menu-bar icon to open Settings. Four tabs run across the top, with **O
 | **This Mac → Appearance** | Dashledge’s highlight and text colors, from swatches or your own. A placement can override them in its card. |
 | **This Mac → Voice** | Mac only. Spoken reminders and widget speech with Kokoro, a natural voice that runs entirely on this Mac. Download the voices, pick one, set the volume and quiet hours. Nothing is spoken until you install the voices, and nothing said is sent anywhere. |
 | **Overview** | Anything that needs you, each with the button that fixes it. The button shows a count when something does. |
-| **Dashledge menu → Updates & about** | Automatic updates, **Check for updates** with a progress bar, version and project links. |
+| **Dashledge menu → Updates & about** | Automatic updates, **Check for updates** with a progress bar, **Open at Login** (**Start with Windows**, **Start at Login** on Linux), version and project links. The tray menu has the same switch. |
 | **Dashledge menu → Studio** | Tools for widget authors: the example package, **Load unpacked package** and **Install package…**. |
 
 ## Add your own widget

@@ -326,6 +326,8 @@ For sign-in forms, Dashledge signs in when it first needs to and keeps the sessi
 ]
 ```
 
+- `pairingCode`: `"dashledge-helper"` adds a **Pairing code** field above the address, for a widget that reads [Dashledge Host Helper](#read-a-machine-with-host-helper). Only for `"auth": "bearer"`. `pairingCode` needs Dashledge 0.44.0.
+
 Everything is plain text. `setup` needs Dashledge 0.10.0, so set `minAppVersion` to at least `0.10.0`. The older `addressLabel`, `addressPlaceholder`, `credentialLabel` and `usernameLabel` still work, but not beside the same text in `setup`. Run `dashledge-package check` on your ZIP to see the form each connection type gets in `connectionForms`.
 
 **Self-signed certificates.** Dashledge accepts an `https://` server only when it trusts the server's certificate. For a server with a self-signed certificate or one from a private CA, such as Frigate on port 8971 or Proxmox, the connection form shows a **CA certificate** field beside the credential. It appears when the address starts with `https://` and the auth isn't `"none"`. The user pastes the PEM text or chooses a `.pem`/`.crt` file of up to 64 KiB. Dashledge keeps it with that connection's credential, encrypted, and trusts it for every request to the connection's address: Test, `data`, `actions`, connector `fetch` and WebSockets, `images` and `streams`. Other hosts still use the system's trusted roots. Your package declares nothing for this. In `sources.setup`, tell users where to find their server's certificate and that they can use this field. Dashledge 0.10.0 and earlier offer the field only for Proxmox, so there the server needs a certificate this Mac trusts, such as one set to **Always Trust** in Keychain Access.
@@ -346,6 +348,31 @@ Everything is plain text. `setup` needs Dashledge 0.10.0, so set `minAppVersion`
 ```
 
 **Several servers in one placement.** With `"max": 4`, a placement holds up to four connections, such as Radarr and Sonarr behind one reverse proxy. A connector sees them all in `dashledge.connections`, and each request carries the credential of the connection whose address it falls under. See [Several connections](example/README.md#several-connections).
+## Read a machine with Host Helper
+
+[Dashledge Host Helper](https://github.com/dgruhin-hrizn/dashledge-helper) is a small read-only service for a Mac, Windows or Linux machine. It answers on port 7820 over HTTPS with the machine's CPU, memory, disks and network, behind a bearer token and its own CA certificate. Build a widget for a machine on it rather than asking users to run an exporter. The helper's API, its fields, units and limits, are in its `docs/api.md`, with recorded replies from real machines in `docs/recorded/` for your tests.
+
+```json
+"minAppVersion": "0.44.0",
+"sources": {
+  "min": 1, "max": 1, "auth": "bearer", "test": ["v1/system"],
+  "setup": {
+    "intro": "Shows a machine's CPU, memory, disks and network.",
+    "steps": ["Install Host Helper on the machine and start its service.", "On the machine, run sudo dashledge-helper pair --name \"Dashledge\".", "Paste the pairing code it prints."],
+    "pairingCode": "dashledge-helper"
+  }
+},
+"displayName": {"serverField": "system.hostName"}
+```
+
+- **The pairing code.** `dashledge-helper pair` prints the address, a token and the CA certificate, and one line that holds all three, starting with `dlh1.`. With `"pairingCode": "dashledge-helper"`, the connection form takes that line and fills in the address, the token and the CA certificate; the user checks them and connects. Dashledge keeps the token and certificate as it does any other, and your widget sees neither. Without it, the user types the address and token and pastes the certificate. Dashledge 0.43 and earlier don't know `pairingCode` and refuse the manifest, so set `minAppVersion` to at least `0.44.0` when you add it.
+- **Test with `v1/system`.** It needs the token, so Test checks the address, the certificate and the token at once. `v1/health` answers without one.
+- **Check the API version first.** Read `v1/health` at start and refuse anything but `"apiVersion": 1`. Version 1 only grows: new fields may appear, none changes meaning.
+- **Poll at the helper's pace.** It samples once a second and serves the latest sample, so reading `v1/live` faster only repeats it. It allows 20 requests a second per token.
+- **Unknown is `null`.** A reading the machine can't give is `null`, never left out, so tell unavailable from zero.
+
+Connections lists every machine paired with a widget that sets `pairingCode` under **Host Helper**, with **Get Host Helper** and **Add a machine**.
+
 ## Artwork and live video
 
 **Images.** Add `"images"` to `permissions` and list route patterns in `images`. `Dashledge.image(path)` resolves with a `blob:` URL for an `<img>`. Dashledge fetches the image with the connection's credential and accepts only JPEG, PNG, GIF or WebP. It caches images for 10 minutes; pass `{fresh: true}` for camera snapshots. Full URLs on a declared connector host work too, such as `https://image.tmdb.org/t/p/*/*`. When a server serves images only through its API, pin the query pairs that pick the image command, such as `api/v2?cmd=pms_image_proxy`: the view then can't use the image grant to call any other command. A request's query may be up to 1,024 characters of letters, digits and `- _ . ~ = & , : % +`. Escape anything else, such as `(` as `%28`.
@@ -361,6 +388,8 @@ Everything is plain text. `setup` needs Dashledge 0.10.0, so set `minAppVersion`
 **Live TV and other HTTP media.** A server that sends live video as one long HTTP reply, such as an IPTV proxy's `…/stream/<channel>`, uses a stream with `"transport": "http"`. Dashledge makes the GET with the connection's credential and hands the body to the view in ArrayBuffers as it arrives. `onopen` reports the reply's `status` and `contentType`. Append `video/mp4` (fragmented MP4) to a `MediaSource` attached with `video.srcObject`; convert `video/mp2t` (MPEG-TS) to fragmented MP4 in the view first. Only audio and video replies are relayed, redirects aren't followed, and a refused stream's `onerror` carries the `status`, such as 429 when the server's stream limit is reached.
 
 > **Important:** in the sandboxed view, attach a `MediaSource` with `video.srcObject = mediaSource`. A `blob:` media URL doesn't play there on the Mac. Where `srcObject` throws (Chromium, so Windows), set `video.src = URL.createObjectURL(mediaSource)` instead. The sample attaches with `srcObject`.
+
+**Web pages.** Add `"webview"` to `permissions` and name the `text` setting that holds the address in `"webview": {"address": "address"}`. `Dashledge.webview.show({insets, zoom})` lays the page the user typed over your view on the Edge, on macOS and Windows. Your view never sees the address or the page. It gets the host and whether the page is showing. See [Web pages](example/README.md#web-pages).
 
 See [Capabilities](example/README.md#capabilities) and [Live camera video (Frigate)](example/README.md#live-camera-video-frigate).
 

@@ -1,7 +1,7 @@
 // Helpers for normalized API version 2 manifests. Rust validates every manifest
 // (src-tauri/package-core/src/manifest.rs); the UI only reads the result.
 
-import {onMac, thisComputerLower} from './platform.js';
+import {onMac, system, thisComputerLower} from './platform.js';
 
 export const isV2 = manifest => manifest?.apiVersion === 2;
 
@@ -51,6 +51,9 @@ const capabilityLines = {
   audio: 'Plays audiobooks and podcasts from that connection through ' + thisComputerLower + ', streaming as it goes, and keeps playing when you change pages until you pause or stop it.',
   // Dashledge speaks only on the Mac for now (src-tauri/src/kokoro.rs AVAILABLE).
   speech: 'Speak aloud: can say things in your Dashledge voice while it’s on screen.' + (onMac ? '' : ' Voice isn’t available on this system yet.'),
+  // web_view.rs: macOS and Windows only for now.
+  webview: 'Shows a web page you choose on the Edge, in a browser view of Dashledge’s own. Sign-ins stay in that view; the widget never sees the page, and the page can’t reach Dashledge.' +
+    (system === 'linux' ? ' Web pages aren’t available on Linux yet.' : ''),
 };
 
 // Common SNMP subtrees by the names network admins know them by.

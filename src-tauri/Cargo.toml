@@ -1,6 +1,6 @@
 [package]
 name = "edge-starter"
-version = "0.41.0"
+version = "0.44.1"
 description = "Dashledge touch dashboard for the CORSAIR XENEON EDGE on macOS"
 edition = "2021"
 license = "MIT"
@@ -25,6 +25,8 @@ semver = "1"
 rquickjs = { version = "0.15", default-features = false, features = ["std"] }
 tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-autostart = "2"
+# One running Dashledge: opening it again shows Settings instead of starting a second copy.
+tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
@@ -58,6 +60,8 @@ x509-parser = { version = "0.16", default-features = false }
 [dev-dependencies]
 # Tests sign pairing requests and rebuild CAs from PEM.
 rcgen = { version = "0.13", default-features = false, features = ["pem", "ring", "x509-parser"] }
+# Dates test certificates the way Host Helper does, so macOS applies its limit on their life.
+time = { version = "0.3", default-features = false, features = ["std"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # File dialogs through GTK, which Tauri's Linux webview already needs.
@@ -88,6 +92,12 @@ windows = { version = "0.61", features = ["Win32_Foundation"] }
 # WebView2's settings, for the one switch Tauri doesn't pass through: browser shortcuts
 # (`no_browser_keys` in lib.rs). The same webview2-com Tauri and wry use.
 webview2-com = "0.38"
+
+# Web pages on the Edge (`web_view.rs`, the `webview` capability): built with wry itself,
+# the version Tauri uses, so a page gets no Tauri IPC or app schemes. Linux isn't supported yet.
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+wry = { version = "0.55", default-features = false, features = ["os-webview"] }
+raw-window-handle = "0.6"
 
 [target.'cfg(unix)'.dependencies]
 # getifaddrs: this computer's own addresses for a connection form's `{thisMac}`.

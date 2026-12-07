@@ -51,6 +51,7 @@ Dashledge is moving every widget to a true plugin system. A plugin is a package 
   - **The `stream` capability:** a WebSocket relayed to the view. Play live MSE video with `video.srcObject`; only where that throws (Chromium, so Windows) fall back to `URL.createObjectURL(mediaSource)`. A `blob:` media URL doesn't play in a sandboxed frame on the Mac.
   - **Connector commands:** `Dashledge.command` from the view to the connector.
   - **Binary connector I/O.**
+  - **The `webview` capability:** a web page the user names, laid over the tile on the Edge (macOS and Windows).
 - **Credentials stay in Rust.** Rust adds every credential and sign-in session, only on the connection's own origin. It scrubs any echo of it in replies, so connectors and views never see it. A package can't set `Authorization`, `Cookie`, `Host`, `X-Emby-Token`, `Proxy-Authorization`, `Content-Length`, content-coding or framing headers such as `Accept-Encoding`, or its own credential header.
 - **Package rules live in `src-tauri/package-core/`**, a crate without Tauri that the app and the Plugin Directory registry's `dashledge-package` checker share. Change a manifest field, limit or archive rule there, with its tests, and keep `cargo build --manifest-path src-tauri/package-core/Cargo.toml --bin dashledge-package` working. The Plugin Directory's trust chain is in `docs/widget-packages.md` → Plugin Directory.
 - **Migrating a bundled widget to a plugin** is its own branch and PR, like any widget. The PR says what happens to existing placements and saved connections.
@@ -180,9 +181,12 @@ For a settings change, configure two placements differently, edit one, cancel a 
    - `Dashledge-v<version>-windows-arm64-setup.exe`;
    - `Dashledge-v<version>-linux-x64.AppImage`;
    - `Dashledge-v<version>-linux-x64.deb`;
-   - `Dashledge-v<version>-linux-x64.rpm`.
+   - `Dashledge-v<version>-linux-x64.rpm`;
+   - `Dashledge-v<version>-linux-arm64.AppImage`;
+   - `Dashledge-v<version>-linux-arm64.deb`;
+   - `Dashledge-v<version>-linux-arm64.rpm`.
 
-   It also signs each `.sha256` file into a `.sha256.sig`, which the app checks before it installs an update (`docs/maintaining.md` → Update signing). It takes about 15 minutes. Until those files are there, Windows and Linux copies of Dashledge aren't offered the update. Confirm the run passed and the fifteen files are listed (each package, its `.sha256` and its `.sha256.sig`), or rerun its failed jobs. The Windows installers aren't signed yet.
+   It also signs each `.sha256` file into a `.sha256.sig`, which the app checks before it installs an update (`docs/maintaining.md` → Update signing). It takes about 15 minutes. Until those files are there, Windows and Linux copies of Dashledge aren't offered the update. Confirm the run passed and the twenty-four files are listed (each package, its `.sha256` and its `.sha256.sig`), or rerun its failed jobs. The Windows installers aren't signed yet.
 5. **winget.** Once winget is set up (below), the same run's **Submit to winget** job opens a pull request in [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) that adds the new Windows installers, x64 and Arm. Microsoft's checks run on it, then a winget moderator or bot merges it, often within a day or two. Confirm the job passed and report the pull request's link. If Microsoft's checks fail, the pull request says why. Once that job has run, rerun only it, never the build or attach jobs: a rebuilt installer has a different hash from the one winget recorded, and `winget install` refuses it until a new winget pull request goes in.
 
 **Setting up winget** is a one-time step, after the first release that carries the Windows installer:

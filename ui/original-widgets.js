@@ -172,7 +172,7 @@ export function mountPackage(box, slot, entry, connections, {native = false, ope
         permissions: opened.permissions || [], connectorCommands: opened.commands || [],
         connectorTouchCommands: opened.touchCommands || [], schema: entry.settings || [], saved, source: slot.source || '', openSettings, saveSettings,
         displayName: source?.name?.trim() || '', host: hostOf(source?.address), serverField: entry.serverField, native, colors,
-        connectionType: source?.type || ''});
+        connectionType: source?.type || '', webview: entry.webview || null});
       frame.src = '/widget-view/' + encodeURIComponent(feed) + '/' + encodeURIComponent(opened.entry);
       box.replaceChildren(frame);
       pump();

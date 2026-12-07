@@ -115,9 +115,40 @@
     range.dispatchEvent(new Event('input',{bubbles:true}));
     if(commit)range.dispatchEvent(new Event('change',{bubbles:true}));
   }
+  function webTouch(g,kind,x,y){
+    const page=g.web;
+    track(g,x,y);
+    // After a double tap, a drag belongs to what was tapped: a map pans, a chart selects.
+    if(page.direct&&g.axis){
+      if(!g.dragging){g.dragging=true;page.drag('start',g.x,g.y)}
+      page.drag(kind==='up'?'end':'move',x,y);
+      if(kind==='up')gesture=null;
+      return;
+    }
+    g.page=g.axis==='x'&&!g.blocked;
+    if(kind==='move'){
+      if(g.axis==='y'&&!g.lift)page.scroll(x,y,0,g.lastY-y);
+      g.lastX=x;g.lastY=y;
+      return;
+    }
+    gesture=null;
+    const step=direction(g,x,y);
+    if(step)turn(step);
+    else if(lifted(g,x,y))openSelector();
+    else if(!g.axis)page.tap(x,y);
+  }
   window.__edgeTouch = (kind, x, y) => {
     const point = hit(x,y);
     window.dispatchEvent(new CustomEvent('edgetouch', {detail:{kind,x,y}}));
+    // A web page Dashledge lays over a package's frame (`web-views.js`): the page gets the
+    // touch, but a sideways swipe still turns Dashledge's page and the home strip still lifts.
+    const page = kind === 'down' && point.remote && window.__webviewAt?.(x,y);
+    if (page) {
+      gesture = begin(point,x,y);
+      gesture.web = page;
+      return;
+    }
+    if (gesture?.web) { webTouch(gesture,kind,x,y); return; }
     if (kind === 'down' && point.remote) {
       gesture = begin(point,x,y);
       gesture.remote = point.remote;
@@ -226,6 +257,8 @@
   window.__edgeTouched=(x,y)=>{
     const point=hit(x,y);
     if(point.remote)point.remote.__lastTouch=Date.now();
+    // A tap on a web page reached it natively; the page may have focused a text field.
+    if(point.remote)window.__webviewTapped?.(x,y);
   };
   let browserGesture;
   window.__bindPageSwipe=doc=>{

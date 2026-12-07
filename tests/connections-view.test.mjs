@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {serverGroups, serverHealth, connectionUsers, MAC_ACCESS, accessState, accessValue, accessGroups, networkGroups} from '../ui/connections-view.js';
+import {serverGroups, serverHealth, connectionUsers, MAC_ACCESS, accessState, accessValue, accessGroups, networkGroups, helperMachines} from '../ui/connections-view.js';
 import {initial, makePage} from '../ui/model.js';
 
 function layout() {
@@ -90,4 +90,28 @@ test('devices a widget found are listed by system, each name once', () => {
   ]);
   assert.deepEqual(networkGroups([]), []);
   assert.deepEqual(networkGroups([{name: 'Den', address: '10.0.0.2'}]), [{household: '', count: 1, names: ['Den']}]);
+});
+
+test('Host Helper lists the widgets that take its code and the machines saved for them', () => {
+  const forms = {
+    'plugin.dashledge.system': [{pairingCode: 'dashledge-helper'}],
+    'plugin.dashledge.gpu': [{type: 'helper', pairingCode: 'dashledge-helper'}, {type: 'glances'}],
+    sonarr: [{}],
+  };
+  const formsOf = kind => forms[kind];
+  const sources = [
+    {id: 'a', kind: 'plugin.dashledge.system', address: 'https://192.168.1.119:7820/'},
+    {id: 'b', kind: 'plugin.dashledge.gpu', type: 'helper', address: 'https://192.168.1.119:7820/'},
+    {id: 'c', kind: 'plugin.dashledge.gpu', type: 'glances', address: 'http://192.168.1.119:61208/'},
+    {id: 'd', kind: 'plugin.dashledge.system', address: 'https://10.0.0.5:7820/'},
+    {id: 'e', kind: 'sonarr', address: 'http://192.168.1.119:8989/'},
+    {id: 'f', kind: 'plugin.dashledge.removed', address: 'https://192.168.1.50:7820/'},
+  ];
+  const {widgets, machines} = helperMachines(['sonarr', 'plugin.dashledge.system', 'plugin.dashledge.gpu', 'plugin.dashledge.system'], sources, formsOf);
+  assert.deepEqual(widgets, ['plugin.dashledge.system', 'plugin.dashledge.gpu']);
+  assert.deepEqual(machines.map(m => [m.host, m.sources.map(s => s.id), m.kinds]), [
+    ['10.0.0.5', ['d'], ['plugin.dashledge.system']],
+    ['192.168.1.119', ['a', 'b'], ['plugin.dashledge.system', 'plugin.dashledge.gpu']],
+  ]);
+  assert.deepEqual(helperMachines(['sonarr'], sources, formsOf), {widgets: [], machines: []});
 });
