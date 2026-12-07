@@ -1097,7 +1097,8 @@ function connectionsTab(){
   const servers=panel('Servers'),groups=serverGroups(config,titleOf);
   const finders=(config.plugins||[]).filter(e=>e.discover&&installed(config,e.id)).map(e=>e.id);
   const searchers=(config.plugins||[]).filter(e=>e.musicServices?.length&&installed(config,e.id)).map(e=>e.id);
-  if(!groups.length&&!finders.length&&!searchers.length)servers.append(el('p','empty-info','No servers yet. Add a connection to show a server on the Edge.'));
+  const helper=helperMachines((config.plugins||[]).filter(e=>installed(config,e.id)).map(e=>e.id),config.sources,connectionForms);
+  if(!groups.length&&!finders.length&&!searchers.length&&!helper.widgets.length)servers.append(el('p','empty-info','No servers yet. Add a connection to show a server on the Edge.'));
   const healthText={connected:['Connected','ok'],attention:['Needs attention','danger'],checking:['Checking…','muted'],untested:['Not tested','muted']};
   const local=host=>['127.0.0.1','localhost','::1'].includes(host);
   for(const group of groups){
@@ -1182,7 +1183,6 @@ function connectionsTab(){
   }
   // Dashledge Host Helper: what it is, where to get it, the machines it pairs and Add a
   // machine, which opens the reading widget's own connection form with its pairing code.
-  const helper=helperMachines((config.plugins||[]).filter(e=>installed(config,e.id)).map(e=>e.id),config.sources,connectionForms);
   if(helper.widgets.length){
     const box=el('section','server-group helper-group'),head=el('div','server-head'),badge=el('span','market-badge muted'),n=helper.machines.length;
     badge.textContent=n?n+' '+(n===1?'machine':'machines'):'No machines';
