@@ -91,6 +91,12 @@ windows = { version = "0.61", features = ["Win32_Foundation"] }
 # (`no_browser_keys` in lib.rs). The same webview2-com Tauri and wry use.
 webview2-com = "0.38"
 
+# Web pages on the Edge (`web_view.rs`, the `webview` capability): built with wry itself,
+# the version Tauri uses, so a page gets no Tauri IPC or app schemes. Linux isn't supported yet.
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+wry = { version = "0.55", default-features = false, features = ["os-webview"] }
+raw-window-handle = "0.6"
+
 [target.'cfg(unix)'.dependencies]
 # getifaddrs: this computer's own addresses for a connection form's `{thisMac}`.
 libc = "0.2"
