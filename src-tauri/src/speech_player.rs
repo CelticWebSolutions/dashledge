@@ -103,6 +103,7 @@ mod imp {
     use rodio::{buffer::SamplesBuffer, ChannelCount, DeviceSinkBuilder, MixerDeviceSink, Player, SampleRate};
     use std::path::Path;
     use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::OnceLock;
     use std::time::{Duration, Instant};
 
@@ -111,9 +112,15 @@ mod imp {
     /// How long `play` waits for the device to open before giving up on the clip.
     const OPEN_WAIT: Duration = Duration::from_secs(3);
 
+    /// Counts stops. A stop never waits for room in the queue: the thread compares this
+    /// with the count each clip was sent under, so nothing sent before a stop plays after it.
+    static STOPS: AtomicU64 = AtomicU64::new(0);
+
     enum Command {
-        /// The clip, its volume, and where to answer whether it started.
-        Play(Clip, f32, SyncSender<bool>),
+        /// The clip, its volume, the stop count it was sent under, and where to answer
+        /// whether it started.
+        Play(Clip, f32, u64, SyncSender<bool>),
+        /// Wakes the thread to look at `STOPS`; dropped harmlessly when the queue is full.
         Stop,
     }
 
@@ -136,7 +143,7 @@ mod imp {
         let seconds = clip.seconds();
         let Some(tx) = sender() else { return 0.0 };
         let (answer, started) = sync_channel(1);
-        if tx.try_send(Command::Play(clip, volume, answer)).is_err() {
+        if tx.try_send(Command::Play(clip, volume, STOPS.load(Ordering::SeqCst), answer)).is_err() {
             return 0.0;
         }
         match started.recv_timeout(OPEN_WAIT) {
@@ -147,6 +154,7 @@ mod imp {
 
     pub fn stop() {
         if let Some(tx) = sender() {
+            STOPS.fetch_add(1, Ordering::SeqCst);
             let _ = tx.try_send(Command::Stop);
         }
     }
@@ -160,13 +168,17 @@ mod imp {
     /// Owns the device and the clip playing; nothing else touches either.
     fn run(rx: Receiver<Command>) {
         let mut device: Option<MixerDeviceSink> = None;
-        let mut playing: Option<Player> = None;
+        let mut playing: Option<(Player, u64)> = None;
         let mut idle_since = Instant::now();
         loop {
-            match rx.recv_timeout(Duration::from_secs(5)) {
-                Ok(Command::Play(clip, volume, answer)) => {
-                    if let Some(player) = playing.take() {
+            match rx.recv_timeout(Duration::from_millis(250)) {
+                Ok(Command::Play(clip, volume, stops, answer)) => {
+                    if let Some((player, _)) = playing.take() {
                         player.stop();
+                    }
+                    if stops != STOPS.load(Ordering::SeqCst) {
+                        let _ = answer.try_send(false);
+                        continue;
                     }
                     if device.is_none() {
                         device = open();
@@ -178,22 +190,22 @@ mod imp {
                             let player = Player::connect_new(device.mixer());
                             player.set_volume(volume);
                             player.append(SamplesBuffer::new(channels, rate, clip.samples));
-                            playing = Some(player);
+                            playing = Some((player, stops));
                             true
                         }
                         _ => false,
                     };
                     let _ = answer.try_send(started);
                 }
-                Ok(Command::Stop) => {
-                    if let Some(player) = playing.take() {
-                        player.stop();
-                    }
-                }
-                Err(RecvTimeoutError::Timeout) => {}
+                Ok(Command::Stop) | Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
-            if playing.as_ref().is_some_and(|player| !player.empty()) {
+            if playing.as_ref().is_some_and(|(_, stops)| *stops != STOPS.load(Ordering::SeqCst)) {
+                if let Some((player, _)) = playing.take() {
+                    player.stop();
+                }
+            }
+            if playing.as_ref().is_some_and(|(player, _)| !player.empty()) {
                 idle_since = Instant::now();
             } else if device.is_some() && idle_since.elapsed() >= IDLE_CLOSE {
                 playing = None;
