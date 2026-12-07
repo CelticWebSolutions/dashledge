@@ -11,6 +11,8 @@
 // tests/upgrade-handoff.test.mjs checks they agree.
 export const handoffs = {
   proxmox: {id: 'plugin.dashledge.proxmox', title: 'Proxmox', carry: carryGpuGuests},
+  // oMLX kept nothing the plugin can't read: its connections are the plugin's oMLX servers.
+  omlx: {id: 'plugin.dashledge.omlx', title: 'oMLX'},
 };
 
 // The bundled Proxmox widget kept SSH destinations for its GPU guests, and the bundled

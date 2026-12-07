@@ -7,7 +7,7 @@ import {widgetSources} from '../ui/original-widgets.js';
 import {handOff, waitingHandoff} from '../ui/upgrade-handoff.js';
 
 // A layout saved by Dashledge 0.6.5, before bundled widgets were packages. Loading it
-// runs the hand-offs, as every load does: Proxmox has since become a plugin.
+// runs the hand-offs, as every load does: Proxmox and oMLX have since become plugins.
 const saved = () => ({
   version: 1, originalDashboards: true,
   pages: [
@@ -37,7 +37,8 @@ const loaded = () => { const config = saved(); handOff(config); return config; }
 test('every 0.6.5 placement still resolves to a bundled widget, or waits for its plugin', () => {
   const config = loaded();
   for (const page of config.pages) for (const slot of page.slots) {
-    if (slot.kind === 'plugin.dashledge.proxmox') { assert.equal(waitingHandoff(config, slot.kind).from, 'proxmox'); continue; }
+    const waiting = waitingHandoff(config, slot.kind);
+    if (waiting) { assert.equal('plugin.dashledge.' + waiting.from, slot.kind); continue; }
     assert.ok(installed(config, slot.kind), slot.kind + ' is installed');
     const info = widgetInfo(config, slot.kind);
     assert.equal(info.title, titles[slot.kind]);
@@ -48,11 +49,11 @@ test('every 0.6.5 placement still resolves to a bundled widget, or waits for its
 
 test('saved connections and defaults still apply', () => {
   const config = loaded();
-  assert.deepEqual(connectionsFor(config, 'omlx').map(s => s.id), ['o1', 'o2']);
-  assert.equal(defaultSource(config, 'omlx'), 'o2');
+  // oMLX's connections and default wait for its plugin, in order.
+  assert.deepEqual(config.sources.filter(s => s.kind === 'plugin.dashledge.omlx').map(s => s.id), ['o1', 'o2']);
+  assert.equal(config.widgetDefaults['plugin.dashledge.omlx'], 'o2');
   assert.deepEqual(widgetSources('comfy', 'c1', config.sources).map(s => s.name), ['Worker', 'Worker 2']);
   assert.deepEqual(widgetSources('comfy', 'c1', config.sources)[0].gpuGuests, {ssh: {target: 'root@worker.local'}});
-  assert.equal(widgetSources('omlx', 'o2', config.sources)[0].name, 'Laptop');
   assert.equal(widgetSources('unraid', 'u1', config.sources).length, 1);
 });
 

@@ -101,8 +101,10 @@ fn with_mode(mut url: Url, mode: Option<crate::package_manifest::AddressMode>) -
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn account_ids(kind: &str, base: &Url) -> Vec<String> {
     let exact = format!("{kind}|{base}");
-    // Earlier releases saved bundled widgets' credentials with or without a trailing slash.
-    if base.path() == "/" || !crate::package_store::is_bundled(kind) {
+    // Earlier releases saved bundled widgets' credentials with or without a trailing slash,
+    // including those of widgets since handed to a plugin, whose credentials still move.
+    let was_bundled = crate::package_store::is_bundled(kind) || crate::handoff::HANDOFFS.iter().any(|(from, _)| *from == kind);
+    if base.path() == "/" || !was_bundled {
         return vec![exact];
     }
     let alternate = if base.as_str().ends_with('/') {
@@ -544,8 +546,6 @@ mod tests {
         assert_eq!(with_mode(url("https://pve.local:8006/"), Some(AddressMode::Path)).as_str(), "https://pve.local:8006/");
         assert_eq!(with_mode(url("http://mac:8000/v1"), Some(AddressMode::Origin)).as_str(), "http://mac:8000/");
         assert_eq!(with_mode(url("http://x/status.json"), None).as_str(), "http://x/status.json");
-        // Bundled widgets: oMLX keeps a reverse-proxy prefix like the rest.
-        assert_eq!(resolve("omlx", "https://proxy.local/omlx").unwrap().as_str(), "https://proxy.local/omlx/");
         assert_eq!(resolve("emby", "http://media.local:8096/emby").unwrap().as_str(), "http://media.local:8096/emby/");
         assert_eq!(resolve("json", "http://x/status.json").unwrap().as_str(), "http://x/status.json");
     }
@@ -589,6 +589,22 @@ mod tests {
         assert!(endpoint_for("emby", "snmp://switch:161").is_err(), "an HTTP widget refuses an SNMP address");
         let base = snmp_endpoint("sw.local").unwrap();
         assert_eq!(account_ids("plugin.snmp", &base), ["plugin.snmp|snmp://sw.local:161"]);
+    }
+    #[test]
+    fn a_retired_widgets_credential_keeps_its_key_for_the_plugin() {
+        // The hand-off moves `omlx|<endpoint>` to `plugin.dashledge.omlx|<endpoint>`: both
+        // kinds read the typed address to the same endpoint, prefix and all.
+        for typed in ["http://localhost:8000", "http://studio.local:8000/", "https://proxy.local/omlx", "https://proxy.local/omlx/"] {
+            let old = endpoint_for("omlx", typed).unwrap();
+            assert_eq!(old, endpoint_for("plugin.dashledge.omlx", typed).unwrap(), "{typed}");
+            assert_eq!(old, endpoint(typed).unwrap(), "{typed}");
+        }
+        // The Mac's legacy Keychain import still tries both spellings of a retired kind's
+        // prefixed address, as it did while the widget was bundled.
+        let base = endpoint("https://proxy.local/omlx/").unwrap();
+        assert_eq!(account_ids("omlx", &base), ["omlx|https://proxy.local/omlx/", "omlx|https://proxy.local/omlx"]);
+        assert_eq!(account_ids("omlx", &endpoint("http://localhost:8000").unwrap()), ["omlx|http://localhost:8000/"]);
+        assert_eq!(account_ids("plugin.dashledge.omlx", &base), ["plugin.dashledge.omlx|https://proxy.local/omlx/"]);
     }
     #[test]
     fn auth_style_comes_from_the_widget_manifest() {

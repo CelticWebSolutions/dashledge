@@ -33,8 +33,8 @@ export function widgetSources(kind, selected, sources) {
   if (!limit) return [];
   const primary = sources.find(source => source.kind === kind && source.id === selected);
   if (!primary) return [];
-  // ComfyUI's render wall pairs workers and oMLX's switcher lists every saved server,
-  // up to the connection count each manifest declares.
+  // ComfyUI's render wall pairs workers: every saved one, up to the connection count
+  // its manifest declares.
   const endpoints = new Set();
   return [primary, ...sources.filter(source => source.kind === kind)]
     .filter(source => {

@@ -175,3 +175,32 @@ test('Proxmox GPU guests become GPU load over SSH on the ComfyUI connection on t
   // A second load changes nothing.
   assert.equal(handOff(config), false);
 });
+
+test('oMLX placements, servers and default wait for plugin.dashledge.omlx, as they were', () => {
+  const config = {
+    pages: [{id: 'p', name: 'Studio', preset: 'Two', slots: [
+      {id: 's1', kind: 'omlx', source: 'o2', volume: '', colors: {accent: '#a0efcb'}},
+      {id: 's2', kind: 'comfy', source: 'c1', volume: ''}]}],
+    sources: [
+      {id: 'o1', kind: 'omlx', name: 'Studio Mac', address: 'http://localhost:8000'},
+      {id: 'o2', kind: 'omlx', name: '', address: 'https://proxy.local/omlx'},
+      {id: 'c1', kind: 'comfy', name: 'Worker', address: 'http://worker.local:8188'},
+    ],
+    widgetDefaults: {omlx: 'o1'},
+    plugins: [],
+  };
+  assert.equal(handOff(config), true);
+  assert.deepEqual(config.pages[0].slots[0], {id: 's1', kind: 'plugin.dashledge.omlx', source: 'o2', volume: '', colors: {accent: '#a0efcb'}});
+  assert.equal(config.pages[0].slots[1].kind, 'comfy');
+  // Addresses stay as typed, so each credential's key, kind|endpoint(address), moves as is.
+  // No `type`: a connection without one is the plugin's first type, an oMLX server.
+  assert.deepEqual(config.sources, [
+    {id: 'o1', kind: 'plugin.dashledge.omlx', name: 'Studio Mac', address: 'http://localhost:8000'},
+    {id: 'o2', kind: 'plugin.dashledge.omlx', name: '', address: 'https://proxy.local/omlx'},
+    {id: 'c1', kind: 'comfy', name: 'Worker', address: 'http://worker.local:8188'},
+  ]);
+  assert.deepEqual(config.widgetDefaults, {'plugin.dashledge.omlx': 'o1'});
+  assert.equal(config.handoffs['plugin.dashledge.omlx'].from, 'omlx');
+  assert.equal(waitingHandoff(config, 'plugin.dashledge.omlx').title, 'oMLX');
+  assert.equal(handOff(config), false);
+});

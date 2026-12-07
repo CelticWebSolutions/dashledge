@@ -312,14 +312,14 @@ pub fn widget_close(id: String, viewer: String) {
         feed.last_attached=Instant::now();
     }
 }
-/// A command the collector's manifest declares, other than oMLX's `model`, sent to its
+/// A command the collector's manifest declares, sent to its
 /// stdin as `{"command": name, "args": args}`. Only a viewer of the feed may send one.
 #[tauri::command]
 pub fn widget_command(id: String, viewer: String, name: String, args: Option<Value>) -> Result<(), String> {
     let mut feeds = FEEDS.lock().unwrap();
     let feed = feeds
         .get_mut(&id)
-        .filter(|f| name != "model" && f.commands.contains(&name) && f.viewers.contains_key(&viewer))
+        .filter(|f| f.commands.contains(&name) && f.viewers.contains_key(&viewer))
         .ok_or("Unknown widget command")?;
     let message = json!({"command": name, "args": args.unwrap_or(Value::Null)});
     if message.to_string().len() > 4096 {
@@ -327,20 +327,6 @@ pub fn widget_command(id: String, viewer: String, name: String, args: Option<Val
     }
     writeln!(feed.stdin()?, "{message}")
         .map_err(|_| "Collector disconnected".into())
-}
-#[tauri::command]
-pub fn widget_model_action(id: String, viewer: String, command: Value) -> Result<(), String> {
-    let mut feeds = FEEDS.lock().unwrap();
-    let feed = feeds
-        .get_mut(&id)
-        .filter(|f| f.commands.iter().any(|c| c == "model") && f.viewers.contains_key(&viewer))
-        .ok_or("Model controls disconnected")?;
-    let message = json!({"instance":format!("omlx-dashboard@{viewer}"),"command":command});
-    writeln!(
-        feed.stdin()?,
-        "{message}"
-    )
-    .map_err(|_| "Collector disconnected".into())
 }
 fn resource(id: &str, path: &str) -> Option<(Vec<u8>, &'static str)> {
     // Every allowed filename is a simple component. A feed cannot request another

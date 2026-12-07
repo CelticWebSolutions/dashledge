@@ -2884,12 +2884,13 @@ mod tests {
     }
 
     #[test]
-    fn a_connection_resolves_its_base_with_the_address_mode_and_keeps_the_typed_account() {
-        // oMLX uses `address: path`: requests join beneath the prefix, the vault keeps the typed address.
-        let target = Target::new("omlx", "https://proxy.local/omlx").unwrap();
-        assert_eq!(target.base.as_str(), "https://proxy.local/omlx/");
+    fn a_connection_keeps_the_typed_account_and_refuses_a_secret_in_its_address() {
+        // The vault keeps the typed address. How `address: path` joins beneath a prefix is
+        // `connections::tests::test_and_collectors_resolve_the_same_base`.
+        let target = Target::new("plugin.unlisted", "https://proxy.local/omlx").unwrap();
         assert_eq!(target.account.as_str(), "https://proxy.local/omlx");
-        assert!(Target::new("omlx", "https://proxy.local/?token=x").is_err());
+        assert_eq!(target.base.as_str(), "https://proxy.local/omlx", "no manifest, no address mode");
+        assert!(Target::new("plugin.unlisted", "https://proxy.local/?token=x").is_err());
     }
 
     #[test]

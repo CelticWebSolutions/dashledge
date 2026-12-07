@@ -21,7 +21,6 @@ const paths={
  spotify:'M16 6c-4-2-8-2-12 0 M15 10c-4-2-7-2-10-1 M14 14c-3-1.5-5-1.5-8-1',
  emby:'M3 10l7-7 7 7-7 7z M9 7v6l4-3z',
  comfy:'M3 3h4v4H3z M13 13h4v4h-4z M13 3h4v4h-4z M7 5h6 M5 7v8h8',
- omlx:'M2 13l4-6 4 7 4-9 4 6',
  unraid:'M2 13v-3 M5 13V8 M8 12V5 M11 10V3 M14 12V6 M17 14v-4',
  notes:'M4 3h12v11l-3 3H4z M7 7h6 M7 10h6',
  shelf:'M3 4h6v5H3z M12 4h5v5h-5z M3 12h6v5H3z M12 12h5v5h-5z',

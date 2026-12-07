@@ -63,12 +63,15 @@ test('clearing a widget then collapsing a nested split retains neighboring slots
 
 test('removing an installed widget clears its placements, retains credentials and filters the available widgets',async()=>{
   const {installed,placements,removeWidget,connectionsFor,useDefault,defaultSource}=await import('../ui/widget-catalog.js');
+  // A stand-in bundled widget that takes several connections, like the ones since handed to plugins.
+  const {registerPackages}=await import('../ui/packages.js');
+  registerPackages([{id:'fixture',title:'Fixture',origin:'bundled',tier:'collector',sources:{min:1,max:20,auth:'bearer'}}]);
   const config=initial(),page=config.pages[0];
-  config.sources=[{id:'one',kind:'omlx'},{id:'two',kind:'omlx'},{id:'endpoint',kind:'json',owner:'plugin.custom'}];
-  page.slots[0].kind=page.slots[1].kind='omlx';page.slots[1].source='two';
-  useDefault(config,'omlx','one');assert.equal(page.slots[0].source,'one');assert.equal(page.slots[1].source,'two');
-  assert.equal(defaultSource(config,'omlx'),'one');removeWidget(config,'omlx');
-  assert.equal(installed(config,'omlx'),false);assert.equal(placements(config,'omlx').length,0);
+  config.sources=[{id:'one',kind:'fixture'},{id:'two',kind:'fixture'},{id:'endpoint',kind:'json',owner:'plugin.custom'}];
+  page.slots[0].kind=page.slots[1].kind='fixture';page.slots[1].source='two';
+  useDefault(config,'fixture','one');assert.equal(page.slots[0].source,'one');assert.equal(page.slots[1].source,'two');
+  assert.equal(defaultSource(config,'fixture'),'one');removeWidget(config,'fixture');
+  assert.equal(installed(config,'fixture'),false);assert.equal(placements(config,'fixture').length,0);
   assert.equal(config.sources.length,3);
   config.plugins=['plugin.custom','plugin.another'].map(id=>({id,feed:'json'}));
   assert.equal(connectionsFor(config,'plugin.another').length,0);assert.equal(connectionsFor(config,'plugin.custom')[0].id,'endpoint');
