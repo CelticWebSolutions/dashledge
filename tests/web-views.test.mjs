@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 // whose body is `edge-output`, as `edge.html` holds it.
 const calls = [];
 let shownIDs = null;
+let fieldAnswer = null;
 const realSetInterval = setInterval;
 globalThis.setInterval = (fn, ms) => realSetInterval(fn, ms).unref();
 globalThis.requestAnimationFrame = fn => setTimeout(fn, 0);
@@ -24,7 +25,7 @@ window.frameElement = null;
 window.__TAURI__ = {core: {invoke: async (cmd, args) => {
   calls.push([cmd, args]);
   if (cmd === 'web_views_sync') return shownIDs ?? args.views.map(v => v.feed + ':' + v.viewer);
-  if (cmd === 'web_view_input') return null;
+  if (cmd === 'web_view_input') return args.input.kind === 'field' ? fieldAnswer : null;
   return 'done';
 }}};
 globalThis.localStorage = {store: {}, getItem(k) { return this.store[k] ?? null; }, setItem(k, v) { this.store[k] = String(v); }};
@@ -166,4 +167,34 @@ test('the keyboard opens only for a field whose origin it can name', async () =>
   assert.equal(await pageKeyboard(entry, null), false);
   assert.equal(await pageKeyboard(entry, {kind: 'text', origin: 'not a url'}), false);
   assert.equal(await pageKeyboard(entry, {kind: 'text'}), false);
+});
+
+test('a native tap opens the keyboard once the field it focused is new, however often it reports', async () => {
+  const {entry, send} = entryFor('native');
+  await send(1, 'webview.show');
+  const opened = [];
+  webViews.onField((e, field) => opened.push([e.viewer, field.label]));
+  const wait = () => new Promise(resolve => setTimeout(resolve, 340));
+  assert.equal(webViews.tappedNatively(5, 5), false, 'a touch outside the page is not its tap');
+  // Windows reports one tap several times; the page has focused the field before the first
+  // report is answered. The keyboard opens once.
+  fieldAnswer = {kind: 'search', label: 'Search', value: '', origin: 'https://grafana.lan'};
+  for (let i = 0; i < 3; i++) assert.equal(webViews.tappedNatively(300, 100), true);
+  await wait();
+  assert.deepEqual(opened, [['v-native', 'Search']]);
+  // A scroll while the same field stays focused doesn't reopen it.
+  webViews.tappedNatively(300, 200);
+  await wait();
+  assert.equal(opened.length, 1);
+  // A tap elsewhere blurs it; tapping the field again opens the keyboard again.
+  fieldAnswer = null;
+  webViews.tappedNatively(300, 200);
+  await wait();
+  fieldAnswer = {kind: 'search', label: 'Search', value: 'cpu', origin: 'https://grafana.lan'};
+  webViews.tappedNatively(300, 100);
+  await wait();
+  assert.equal(opened.length, 2);
+  assert.ok(entry.frame.__lastTouch > 0);
+  fieldAnswer = null;
+  await send(2, 'webview.hide');
 });

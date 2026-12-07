@@ -228,20 +228,27 @@ function target(entry, view) {
 }
 
 // Windows delivers a tap to the page natively; look for the field it focused afterwards.
-// Every touch reports here, scrolls too, so the keyboard opens only when the touch changed
-// which field is focused: one focused before the finger came down stays without a keyboard.
+// One touch can report more than once, and a quick tap has focused the field before a
+// question asked at finger-down is answered, so the page is asked once the touches settle
+// and its answer is compared with the field it reported last. The keyboard opens only when
+// the focused field changed: one still focused from an earlier touch, or after a scroll,
+// stays without a keyboard, and the bar's keyboard button opens it.
 export function tappedNatively(x, y) {
-  const page = at(x, y);
-  if (!page) return false;
-  const {entry} = page;
-  entry.frame.__lastTouch = Date.now();
-  const ask = () => invoke('web_view_input', {feed: entry.feed, viewer: entry.viewer, input: {kind: 'field'}}).catch(() => null);
-  const before = ask();
-  setTimeout(async () => {
-    const [was, field] = await Promise.all([before, ask()]);
-    if (field && JSON.stringify(field) !== JSON.stringify(was)) fieldHandler?.(entry, field);
-  }, 300);
-  return true;
+  for (const [entry, view] of views) {
+    const r = view.rect?.dashboard;
+    if (!view.state.shown || !r || x < r.left || x >= r.right || y < r.top || y >= r.bottom) continue;
+    entry.frame.__lastTouch = Date.now();
+    clearTimeout(view.fieldTimer);
+    view.fieldTimer = setTimeout(async () => {
+      const field = await invoke('web_view_input', {feed: entry.feed, viewer: entry.viewer, input: {kind: 'field'}}).catch(() => null);
+      const key = field ? JSON.stringify([field.origin, field.kind, field.label]) : '';
+      const changed = key !== (view.fieldKey || '');
+      view.fieldKey = key;
+      if (field && changed && views.get(entry) === view) fieldHandler?.(entry, field);
+    }, 300);
+    return true;
+  }
+  return false;
 }
 
 if (typeof window !== 'undefined') {
