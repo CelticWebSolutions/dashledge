@@ -9,7 +9,28 @@
 // before the move, for anything the bundled widget kept that the plugin can't, such as
 // settings another widget reads. Keep the pairs in step with HANDOFFS in handoff.rs;
 // tests/upgrade-handoff.test.mjs checks they agree.
-export const handoffs = {};
+export const handoffs = {
+  proxmox: {id: 'plugin.dashledge.proxmox', title: 'Proxmox', carry: carryGpuGuests},
+};
+
+// The bundled Proxmox widget kept SSH destinations for its GPU guests, and the bundled
+// ComfyUI read GPU load from the guest on its worker's host. The plugin reads no GPU, so
+// each such guest becomes that ComfyUI connection's own GPU load over SSH, unless it
+// already has one. The mappings then go: nothing else reads them.
+export function carryGpuGuests(config) {
+  const sources = config.sources || [];
+  const guests = sources.filter(s => s?.kind === 'proxmox').flatMap(s => Object.values(s.gpuGuests || {}));
+  const targetOf = guest => typeof guest === 'string' ? guest : guest?.target;
+  for (const source of sources) {
+    if (source?.kind !== 'comfy' || source.gpuSsh?.target) continue;
+    let host;
+    try { host = new URL(source.address).hostname.toLowerCase(); } catch { continue; }
+    const guest = guests.find(g => typeof targetOf(g) === 'string' && targetOf(g).split('@').pop().toLowerCase() === host);
+    if (!guest) continue;
+    source.gpuSsh = guest.identityFile ? {target: guest.target, identityFile: guest.identityFile} : {target: targetOf(guest)};
+  }
+  for (const source of sources) if (source?.kind === 'proxmox') delete source.gpuGuests;
+}
 
 // Move a retired widget's placements, connections and defaults to its plugin. Runs on
 // every load and changes nothing once applied. Returns whether it changed the layout.

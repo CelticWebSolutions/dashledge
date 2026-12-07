@@ -36,8 +36,6 @@ export function widgetSources(kind, selected, sources) {
   // ComfyUI's render wall pairs workers and oMLX's switcher lists every saved server,
   // up to the connection count each manifest declares.
   const endpoints = new Set();
-  const guestTargets = kind === 'comfy' ? sources.filter(s => s.kind === 'proxmox')
-    .flatMap(s => Object.values(s.gpuGuests || {})) : [];
   return [primary, ...sources.filter(source => source.kind === kind)]
     .filter(source => {
       const address = source.address.replace(/\/+$/, '');
@@ -50,17 +48,8 @@ export function widgetSources(kind, selected, sources) {
       // Collectors label workers and servers with this; a blank name means automatic.
       const {address, gpuGuests} = source, name = connectionLabel(source);
       if (kind === 'comfy') {
-        // GPU telemetry for a worker: direct SSH from its connection, and/or the
-        // Proxmox guest mapping whose host matches it.
-        const host = new URL(address).hostname.toLowerCase();
-        const guest = guestTargets.find(mapping => {
-          const target = typeof mapping === 'string' ? mapping : mapping?.target;
-          return typeof target === 'string' && target.split('@').pop().toLowerCase() === host;
-        });
-        const telemetry = {};
-        if (guest) telemetry.worker = guest;
-        if (source.gpuSsh?.target) telemetry.ssh = source.gpuSsh;
-        if (Object.keys(telemetry).length) return {name, address, gpuGuests: telemetry};
+        // GPU telemetry for a worker: SSH from its connection.
+        if (source.gpuSsh?.target) return {name, address, gpuGuests: {ssh: source.gpuSsh}};
       }
       return source.type ? {name, address, gpuGuests, type: source.type} : {name, address, gpuGuests};
     });

@@ -16,7 +16,6 @@ import {HIGHLIGHTS,TEXTS,followsColors,colorKeys,placementOverride,writePreview,
 import {connectionLabel} from './display-name.js';
 import {commandBlocks,usesThisMac} from './setup-commands.js';
 import {snmpAddress,typedSnmpAddress,snmpFields,SNMP_LEVELS,SNMP_AUTH,SNMP_PRIVACY} from './snmp-address.js';
-import {guestRows,parseGuests} from './proxmox-guests.js';
 import {general,loadGeneral,updateGeneral,dimensions,onGeneral,defaults as generalDefaults} from './general.js';
 import {icon} from './admin-icons.js';
 import {onMac,system,thisComputer,thisComputerLower} from './platform.js';
@@ -888,8 +887,6 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
     more.append(el('summary','','GPU load over SSH'),el('p','sub','GPU load comes from the Crystools node when it’s installed, or from '+thisComputerLower+' when ComfyUI runs here. Otherwise add SSH access to the worker.'),field('SSH destination',sshTarget),field('SSH key file',sshKey));
     extra.push(more);
   }
-  const proxmox=kind==='proxmox'?proxmoxFields(existing):null;
-  if(proxmox)extra.push(...proxmox.nodes);
   // A CA certificate, for a package whose requests Dashledge makes itself (no collector,
   // so data, actions, connector, streams and images all trust it) or whose collector says
   // it trusts one. Offered for an https:// address on a form that signs in.
@@ -927,8 +924,7 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
     if(typed)obj.type=typePicker.value;
     if(existing?.widgets)obj.widgets=existing.widgets;
     if(existing?.owner||(!existing&&kind==='json'))obj.owner=existing?.owner||widget;
-    if(proxmox){const guests=proxmox.guests();if(Object.keys(guests).length)obj.gpuGuests=guests}
-    else if(existing?.gpuGuests&&existing.kind===obj.kind&&existing.address===obj.address)obj.gpuGuests=existing.gpuGuests;
+    if(existing?.gpuGuests&&existing.kind===obj.kind&&existing.address===obj.address)obj.gpuGuests=existing.gpuGuests;
     if(kind==='comfy'&&sshTarget.value.trim()){
       const target=sshTarget.value.trim(),identityFile=sshKey.value.trim();
       if(!/^(?:[a-z_][a-z0-9_.-]*@)?[a-z0-9][a-z0-9.-]*$/i.test(target))throw Error('Enter the SSH destination as user@host');
@@ -949,31 +945,8 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
     if(onSaved)setTimeout(onSaved);
   },existing?'Save':'Connect',step?'Skip for now':'Cancel');
   dialog.classList.add('connection-dialog');
-  if(proxmox)dialog.classList.add('wide-dialog');
   // Closing the form stops a pairing that is still waiting for the button.
   if(pairing)dialog.addEventListener('close',()=>pairing.stop());
-}
-// Proxmox connection extras: the GPU guests Dashledge reads over SSH. They apply only
-// when the form is saved.
-function proxmoxFields(existing){
-  const list=el('div','guest-rows'),rows=[];
-  function addRow(value={vmid:'',target:'',identityFile:''}){
-    const vmid=input(value.vmid),target=input(value.target),key=input(value.identityFile),line=el('div','guest-row');
-    vmid.inputMode='numeric';vmid.placeholder='VM ID';vmid.setAttribute('aria-label','VM ID');vmid.maxLength=9;
-    target.placeholder='user@guest.local';target.setAttribute('aria-label','SSH destination');
-    key.placeholder='~/.ssh/id_ed25519 (optional)';key.setAttribute('aria-label','SSH key file');
-    const row={get vmid(){return vmid.value},get target(){return target.value},get identityFile(){return key.value}};
-    const remove=button('Remove',()=>{rows.splice(rows.indexOf(row),1);line.remove();empty.hidden=rows.length>0});
-    remove.setAttribute('aria-label','Remove this GPU guest');
-    line.append(vmid,target,key,remove);rows.push(row);list.append(line);empty.hidden=true;
-  }
-  const empty=el('p','sub','No GPU guests. Add a VM to read its GPU load over SSH.');
-  list.append(empty);
-  for(const row of guestRows(existing?.gpuGuests))addRow(row);
-  const guests=el('div','field');
-  guests.append(el('span','','GPU guests'),el('small','sub','For each VM with a GPU, the SSH destination Dashledge uses to read nvidia-smi. ComfyUI workers on the same host pick these up too.'),list,button('Add GPU guest',()=>addRow()));
-
-  return {nodes:[guests],guests:()=>parseGuests(rows)};
 }
 // A pairing code field: pasting fills the form through `fill`, which throws a message to
 // show. A code that worked is cleared, so the token stays only in the key field.

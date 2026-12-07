@@ -148,3 +148,30 @@ test('the Plugin Directory lists a waiting replacement under Needs your attentio
   view.plugins[0].installed = '1.0.0';
   assert.deepEqual(marketplaceGroups(view, '', id => id === PLUGIN).attention, []);
 });
+
+test('Proxmox GPU guests become GPU load over SSH on the ComfyUI connection on the same host', () => {
+  const config = {
+    pages: [{id: 'p', name: 'Lab', preset: 'One', slots: [{id: 's', kind: 'proxmox', source: 'x', volume: ''}]}],
+    sources: [
+      {id: 'x', kind: 'proxmox', name: 'PVE', address: 'https://pve.local:8006',
+        gpuGuests: {101: 'root@worker.local', 102: {target: 'me@gpu.local', identityFile: '~/.ssh/lab'}, 103: 'root@spare.local'}},
+      {id: 'c1', kind: 'comfy', name: 'Worker', address: 'http://Worker.local:8188'},
+      {id: 'c2', kind: 'comfy', name: 'GPU', address: 'http://gpu.local:8188'},
+      {id: 'c3', kind: 'comfy', name: 'Own', address: 'http://spare.local:8188', gpuSsh: {target: 'mine@spare.local'}},
+      {id: 'c4', kind: 'comfy', name: 'Other', address: 'http://other.local:8188'},
+    ],
+    plugins: [],
+  };
+  assert.equal(handOff(config), true);
+  assert.deepEqual(config.sources.map(s => [s.id, s.kind, s.gpuSsh ?? null]), [
+    ['x', 'plugin.dashledge.proxmox', null],
+    ['c1', 'comfy', {target: 'root@worker.local'}],
+    ['c2', 'comfy', {target: 'me@gpu.local', identityFile: '~/.ssh/lab'}],
+    ['c3', 'comfy', {target: 'mine@spare.local'}],
+    ['c4', 'comfy', null],
+  ]);
+  assert.equal('gpuGuests' in config.sources[0], false, 'the mappings go with the bundled widget');
+  assert.deepEqual(config.handoffs, {'plugin.dashledge.proxmox': {from: 'proxmox', title: 'Proxmox'}});
+  // A second load changes nothing.
+  assert.equal(handOff(config), false);
+});

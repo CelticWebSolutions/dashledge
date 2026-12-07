@@ -113,7 +113,7 @@
 .library-list button>.admin-icon:last-child {margin-left:auto;width:13px;color:#a9aca4}
 .kind-icon {display:inline-grid;place-items:center;flex:none;width:27px;height:27px;border-radius:6px;background:#2a2c29;color:#d9d3c3}
 .kind-icon[data-kind=cpu],.kind-icon[data-kind=unraid] {color:#f2b78d;background:#3c322d}
-.kind-icon[data-kind=network],.kind-icon[data-kind=interfaces],.kind-icon[data-kind=proxmox] {color:#a3d7e0;background:#28383d}
+.kind-icon[data-kind=network],.kind-icon[data-kind=interfaces] {color:#a3d7e0;background:#28383d}
 .kind-icon[data-kind=memory],.kind-icon[data-kind=omlx] {color:#c8bae7;background:#37333e}
 .settings .service-panel {padding:var(--panel-pad)}.service-row {display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;min-height:67px;border-top:1px solid #393835}
 .service-panel>p {margin-bottom:14px}.service-row>.kind-icon {width:36px;height:36px}

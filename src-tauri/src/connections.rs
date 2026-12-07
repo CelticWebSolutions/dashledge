@@ -544,9 +544,8 @@ mod tests {
         assert_eq!(with_mode(url("https://pve.local:8006/"), Some(AddressMode::Path)).as_str(), "https://pve.local:8006/");
         assert_eq!(with_mode(url("http://mac:8000/v1"), Some(AddressMode::Origin)).as_str(), "http://mac:8000/");
         assert_eq!(with_mode(url("http://x/status.json"), None).as_str(), "http://x/status.json");
-        // Bundled widgets: oMLX and Proxmox keep a reverse-proxy prefix like the rest.
+        // Bundled widgets: oMLX keeps a reverse-proxy prefix like the rest.
         assert_eq!(resolve("omlx", "https://proxy.local/omlx").unwrap().as_str(), "https://proxy.local/omlx/");
-        assert_eq!(resolve("proxmox", "https://proxy.local/pve").unwrap().as_str(), "https://proxy.local/pve/");
         assert_eq!(resolve("emby", "http://media.local:8096/emby").unwrap().as_str(), "http://media.local:8096/emby/");
         assert_eq!(resolve("json", "http://x/status.json").unwrap().as_str(), "http://x/status.json");
     }
@@ -595,7 +594,6 @@ mod tests {
     fn auth_style_comes_from_the_widget_manifest() {
         use crate::package_manifest::Auth;
         assert_eq!(auth_for("emby", None), Auth::EmbyToken);
-        assert_eq!(auth_for("proxmox", None), Auth::PveToken);
         assert_eq!(auth_for("unraid", None), Auth::Bearer);
         assert_eq!(auth_for("json", None), Auth::Bearer);
     }
