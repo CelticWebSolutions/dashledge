@@ -126,6 +126,8 @@ export function packageEntry(info){
   if(info.displayName?.serverField)entry.serverField=info.displayName.serverField;
   if(info.permissions?.length)entry.permissions=[...info.permissions];
   if(info.settings?.length)entry.settings=info.settings.map(setting=>({...setting}));
+  // The setting that holds the page a `webview` package shows.
+  if(typeof info.webview?.address==='string')entry.webview={address:info.webview.address};
   if(info.origin==='unpacked'){entry.unpacked=true;entry.path=info.path}
   if(info.disabled)entry.disabled=info.disabled;
   return entry;

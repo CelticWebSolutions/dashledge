@@ -64,6 +64,7 @@ mod spaces;
 mod leap;
 mod bonjour;
 mod open_link;
+mod web_view;
 #[cfg(test)]
 mod test_links;
 
@@ -577,7 +578,7 @@ pub fn run() {
             wallpaper::wallpaper_import, wallpaper::wallpaper_prune,
             widget_package::save_widget_example,
             package_store::inspect_widget_package, package_store::install_widget_package,
-            package_store::list_packages, package_store::remove_widget_package, package_store::open_setup_link, package_connector::package_open_link, smapi::package_music_link, smapi::package_music_linked, smapi::music_sign_ins, smapi::music_sign_out,
+            package_store::list_packages, package_store::remove_widget_package, package_store::open_setup_link, package_connector::package_open_link, web_view::web_views_sync, web_view::web_view_input, web_view::web_view_type, smapi::package_music_link, smapi::package_music_linked, smapi::music_sign_ins, smapi::music_sign_out,
             this_mac::this_mac_addresses,
             marketplace::marketplace_catalog, marketplace::marketplace_image,
             marketplace::marketplace_inspect, marketplace::marketplace_install,

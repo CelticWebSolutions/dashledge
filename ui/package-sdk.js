@@ -8,6 +8,7 @@
 //   metrics this Mac's readings, for views that declare mac.metrics
 //   refresh Check now in the placement's settings, for views that declare settings.choices
 //   keyboard what's typed on a keyboard opened with suggest(), for the view's rows
+//   webview  whether the web page Dashledge lays over the view is showing
 // `window.Zurface` is the same object, for views written against that API.
 (() => {
   const host = window.parent;
@@ -236,6 +237,33 @@
   // links: open a page the manifest's `links` allow in the user's browser. Call it from a
   // tap handler: it works only on screen, once per tap. Resolves true, or rejects.
   api.openLink = url => api.command('link.open', {url: String(url ?? '')});
+  // webview: the web page the user typed in this placement's address setting (the one the
+  // manifest's `webview.address` names), laid over this view by Dashledge on the Edge. The
+  // view never sees the page. show() leaves `insets` (in the view's CSS pixels) uncovered,
+  // for controls of its own, and resolves with {shown, reason, direct}: reason is 'edge' off
+  // the Edge, 'address' with no address set, 'hidden' while something covers it and
+  // 'unsupported' on systems without web pages; direct is true while a double tap hands
+  // swipes to the page, and host is the page's host, to show off the Edge (the address
+  // itself stays out of the view's settings). onChange() gets the same state as it changes. back(), forward(),
+  // home(), escape() and keyboard() act in the page, so call them from a tap handler.
+  let webviewState = {shown: false, reason: '', direct: false, host: ''};
+  const webviewListeners = new Set();
+  api.webview = Object.freeze({
+    show: ({insets, zoom} = {}) => api.command('webview.show', {insets, zoom}),
+    hide: () => api.command('webview.hide'),
+    reload: () => api.command('webview.reload'),
+    back: () => api.command('webview.back'),
+    forward: () => api.command('webview.forward'),
+    home: () => api.command('webview.home'),
+    escape: () => api.command('webview.escape'),
+    keyboard: () => api.command('webview.keyboard'),
+    get state() { return {...webviewState}; },
+    onChange(callback) {
+      webviewListeners.add(callback);
+      callback({...webviewState});
+      return () => webviewListeners.delete(callback);
+    },
+  });
   // music.services: sign the user in to a music service the manifest declares, for a household
   // and the speaker that asks (resolves true once they finish on the service's page), and
   // whether they already are. The connector searches with dashledge.musicService().
@@ -481,6 +509,10 @@
       streamMessage(message);
     } else if (message.type === 'keyboard') {
       keyboardInput(message);
+    } else if (message.type === 'webview') {
+      const next = message.state && typeof message.state === 'object' ? message.state : {};
+      webviewState = {shown: next.shown === true, reason: String(next.reason ?? ''), direct: next.direct === true, host: String(next.host ?? '')};
+      for (const callback of webviewListeners) callback({...webviewState});
     } else if (message.type === 'blur') {
       window.dispatchEvent(new Event('blur'));
     } else if (message.type === 'reply') {

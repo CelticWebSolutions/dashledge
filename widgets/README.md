@@ -389,6 +389,8 @@ Connections lists every machine paired with a widget that sets `pairingCode` und
 
 > **Important:** in the sandboxed view, attach a `MediaSource` with `video.srcObject = mediaSource`. A `blob:` media URL doesn't play there on the Mac. Where `srcObject` throws (Chromium, so Windows), set `video.src = URL.createObjectURL(mediaSource)` instead. The sample attaches with `srcObject`.
 
+**Web pages.** Add `"webview"` to `permissions` and name the `text` setting that holds the address in `"webview": {"address": "address"}`. `Dashledge.webview.show({insets, zoom})` lays the page the user typed over your view on the Edge, on macOS and Windows. Your view never sees the address or the page. It gets the host and whether the page is showing. See [Web pages](example/README.md#web-pages).
+
 See [Capabilities](example/README.md#capabilities) and [Live camera video (Frigate)](example/README.md#live-camera-video-frigate).
 
 ## Designing for the Edge

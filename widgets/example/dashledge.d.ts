@@ -231,6 +231,15 @@ declare namespace DashledgeView {
     close(): Promise<unknown>;
   }
 
+  /** Whether the web page shows over the view (`webview` permission). `reason` says why not: `edge` off the Edge (the preview, a desktop pin: show the address instead), `address` with no address set, `hidden` while a sheet or the page selector covers it, `unsupported` on systems without web pages (Linux). `direct` is true while a double tap hands swipes to the page. */
+  interface WebviewState {
+    shown: boolean;
+    reason: '' | 'edge' | 'address' | 'hidden' | 'unsupported';
+    direct: boolean;
+    /** The page's host, such as `grafana.lan:3000`, to name the page off the Edge. The address itself never reaches the view: it's left out of `settings`. */
+    host: string;
+  }
+
   interface API {
     /** Called now and whenever theme, names, viewport or settings change. Returns an unsubscribe function. */
     subscribe(callback: (state: State) => void): () => void;
@@ -334,6 +343,29 @@ declare namespace DashledgeView {
     };
     /** Requires the `links` permission. Open `url` in the user's browser: an https page on an origin the manifest's `links` allow, or a page on the placement's own connection when they include `connection`. Call it from a tap handler: it works only while the widget is on screen, once per tap, and at most one page a second. Rejects otherwise, or when the URL isn't allowed. */
     openLink(url: string): Promise<true>;
+    /** Requires the `webview` permission (Dashledge 0.43.0 and later). The web page the user typed in the placement's setting that the manifest's `webview.address` names, laid over your view by Dashledge as a native web view on the Edge (macOS and Windows). Your view never sees the page or its address, and can't change that setting. */
+    webview: {
+      /** Show the page over your view, leaving `insets` (your view's CSS pixels) uncovered for controls of your own; `zoom` is 0.25 to 3. Call it again to change either. Resolves with the state. */
+      show(options?: {insets?: {top?: number; right?: number; bottom?: number; left?: number}; zoom?: number}): Promise<WebviewState>;
+      /** Take the page away. Its view closes after a while unused. */
+      hide(): Promise<boolean>;
+      /** Load the page again: only on screen, at most once every 5 seconds. */
+      reload(): Promise<true>;
+      /** Go back in the page's history. Call it from a tap: only on screen, right after a tap in your widget. */
+      back(): Promise<true>;
+      /** Go forward in the page's history. From a tap, like `back`. */
+      forward(): Promise<true>;
+      /** Load the placement's address again, leaving wherever the page went. From a tap, like `back`. */
+      home(): Promise<true>;
+      /** Press Escape in the page, as kiosk and full-screen pages expect. From a tap, like `back`. */
+      escape(): Promise<true>;
+      /** Open the touch keyboard for the text field focused in the page. A tap on a field opens it by itself; this is for a field the page focused on its own. From a tap, like `back`. */
+      keyboard(): Promise<boolean>;
+      /** The latest state. */
+      readonly state: WebviewState;
+      /** Called now and whenever the state changes. Returns an unsubscribe function. */
+      onChange(callback: (state: WebviewState) => void): () => void;
+    };
     /** With `music.services`: sign the user in to a music service the manifest's `musicServices` declare. */
     musicService: {
       /** Opens the service's sign-in page in the browser and resolves `true` once the user finishes there (at most 5 minutes). Only on screen and once per tap, like `openLink`. `household` and `device` are the music system's household ID and the serial of the speaker that asks. */

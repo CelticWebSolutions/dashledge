@@ -84,6 +84,11 @@ pub struct Manifest {
     /// `connection` for the origins of the placement's own connections.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<String>,
+    /// The web page a view shows with the `webview` permission. Dashledge lays its own
+    /// native web view over the view's frame on the Edge and loads the address the user
+    /// typed in the named text setting; the view never picks or reads the page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub webview: Option<Webview>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connector: Option<Connector>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -205,6 +210,20 @@ pub enum Permission {
     /// Dashledge, with `dashledge.musicService()` in the connector. Read-only.
     #[serde(rename = "music.services")]
     MusicServices,
+    /// Show the web page the user typed in the setting `webview.address` names, in a
+    /// native web view Dashledge lays over the view's frame on the Edge. Dashledge owns the
+    /// page: the view places and controls it with `Dashledge.webview`, but never chooses
+    /// the address or reads the page, and the page never reaches Dashledge.
+    #[serde(rename = "webview")]
+    Webview,
+}
+
+/// Which of a package's settings holds the page its web view shows (`webview` permission).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Webview {
+    /// The ID of a `text` setting. Its value, checked by `page_address`, is the page.
+    pub address: String,
 }
 
 /// What a package may read over SNMP. Dashledge makes every request, adds the community
@@ -1361,6 +1380,66 @@ pub fn link_pattern(pattern: &str) -> Result<String, String> {
     Ok(origin)
 }
 
+/// The longest page address a web view opens: a text setting holds at most 1024 characters.
+pub const PAGE_ADDRESS_MAX: usize = 1024;
+
+/// Whether `host` is one of the names the app itself answers on, such as `tauri.localhost`
+/// (the app's own pages on Windows) or `ipc.localhost`. A web page never loads one, so it
+/// can't reach Dashledge's own pages or IPC. Plain `localhost` is the user's own server.
+fn app_host(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    host.ends_with(".localhost")
+}
+
+/// Check the page a web view opens (`webview` permission): an http or https address of at
+/// most `PAGE_ADDRESS_MAX` characters, with a host, no user name or password (a sign-in
+/// belongs in the page), and not one of the app's own hosts. Returns it normalized.
+pub fn page_address(address: &str) -> Result<String, &'static str> {
+    let address = address.trim();
+    if address.is_empty() {
+        return Err("Type the address of the page to show.");
+    }
+    if address.len() > PAGE_ADDRESS_MAX || address.chars().any(|c| c.is_control() || c == ' ') {
+        return Err("That address is too long or has spaces in it.");
+    }
+    // A bare host or host/path means the web, as a browser's address bar would read it.
+    let full = if address.contains("://") { address.to_string() } else { format!("https://{address}") };
+    let parsed = url::Url::parse(&full).map_err(|_| "That isn’t a web address.")?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("Only http and https pages can be shown.");
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("Leave the user name and password out of the address, and sign in on the page instead.");
+    }
+    let Some(host) = parsed.host_str() else { return Err("That address has no host.") };
+    if host.is_empty() || app_host(host) {
+        return Err("That address can’t be shown.");
+    }
+    let normalized = parsed.to_string();
+    if normalized.len() > PAGE_ADDRESS_MAX {
+        return Err("That address is too long or has spaces in it.");
+    }
+    Ok(normalized)
+}
+
+/// Whether a web view may go to `url`, as the page navigates, follows a link or opens a
+/// window: http and https pages (not the app's own hosts), and a page's own `about:blank`
+/// and `blob:` documents. Files, `data:` pages and every other scheme are refused.
+pub fn page_navigation_allowed(url: &str) -> bool {
+    if url.len() > 8192 {
+        return false;
+    }
+    let Ok(parsed) = url::Url::parse(url) else { return false };
+    match parsed.scheme() {
+        "http" | "https" => parsed.host_str().is_some_and(|host| !host.is_empty() && !app_host(host)),
+        "about" => matches!(parsed.path(), "blank" | "srcdoc"),
+        // A blob: URL carries the origin that made it: only a web page's own.
+        "blob" => url::Url::parse(parsed.path()).is_ok_and(|inner| matches!(inner.scheme(), "http" | "https")
+            && inner.host_str().is_some_and(|host| !app_host(host))),
+        _ => false,
+    }
+}
+
 /// Whether a view may open `url`: https (or a connection's own `http://` origin), no
 /// user name or password, at most `LINK_MAX` long, and on an origin `patterns` allow.
 /// `connections` are the origins of the placement's connections.
@@ -1668,6 +1747,22 @@ pub fn validate(raw: &Value, origin: Origin) -> Result<Manifest, String> {
     unique_text(&manifest.links, "Link")?;
     if manifest.links.iter().any(|l| l == LINK_CONNECTION) && manifest.sources.is_none() {
         return fail("The connection link opens the placement's own server, so it needs sources.");
+    }
+    if granted.contains(&Permission::Webview) != manifest.webview.is_some() {
+        return fail("Declare the webview permission together with webview.address.");
+    }
+    if let Some(webview) = &manifest.webview {
+        let Some(setting) = manifest.settings.iter().find(|s| s.id == webview.address) else {
+            return fail("webview.address must name one of the package’s settings.");
+        };
+        if setting.kind != SettingKind::Text || setting.dynamic {
+            return fail("webview.address must name a text setting.");
+        }
+        if let Some(Value::String(default)) = &setting.default {
+            if !default.trim().is_empty() && page_address(default).is_err() {
+                return fail("The web page setting’s default must be an http or https address.");
+            }
+        }
     }
     if granted.contains(&Permission::Settings) != !manifest.settings.is_empty() {
         return fail("Declare the settings permission together with at least one setting.");
@@ -2065,6 +2160,62 @@ mod tests {
         // Serialized back the way widget.json spells it, for the settings window.
         assert_eq!(serde_json::to_value(Auth::Query { name: "apikey".into() }).unwrap(), json!({"query": "apikey"}));
         assert_eq!(serde_json::to_value(Auth::EmbyToken).unwrap(), json!("emby-token"));
+    }
+
+    fn web_page(extra: Value) -> Value {
+        let mut raw = json!({
+            "apiVersion": 2, "id": "plugin.dashledge.webpage", "title": "Web page", "icon": "icon.svg",
+            "view": {"entry": "index.html"}, "permissions": ["settings", "webview"],
+            "settings": [{"id": "url", "label": "Address", "type": "text", "maxLength": 1024}],
+            "webview": {"address": "url"}
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            raw[key] = value.clone();
+        }
+        raw
+    }
+
+    #[test]
+    fn a_web_view_names_a_text_setting_and_needs_the_permission() {
+        let m = validate(&web_page(json!({})), Origin::Installed).unwrap();
+        assert_eq!(m.webview, Some(Webview { address: "url".into() }));
+        assert!(validate(&web_page(json!({"permissions": ["settings"]})), Origin::Installed).unwrap_err().contains("webview permission"));
+        assert!(validate(&web_page(json!({"webview": null})), Origin::Installed).unwrap_err().contains("webview permission"));
+        assert!(validate(&web_page(json!({"webview": {"address": "nope"}})), Origin::Installed).unwrap_err().contains("name one of"));
+        let toggle = json!({"settings": [{"id": "url", "label": "Address", "type": "toggle"}]});
+        assert!(validate(&web_page(toggle), Origin::Installed).unwrap_err().contains("text setting"));
+        assert!(validate(&web_page(json!({"webview": {"address": "url", "page": "x"}})), Origin::Installed).is_err());
+        let bad_default = json!({"settings": [{"id": "url", "label": "Address", "type": "text", "default": "file:///etc/passwd"}]});
+        assert!(validate(&web_page(bad_default), Origin::Installed).unwrap_err().contains("default"));
+        let good_default = json!({"settings": [{"id": "url", "label": "Address", "type": "text", "default": "https://example.com/d"}]});
+        assert!(validate(&web_page(good_default), Origin::Installed).is_ok());
+    }
+
+    #[test]
+    fn page_addresses_are_web_pages_without_credentials() {
+        assert_eq!(page_address("https://grafana.lan/d/abc?kiosk&refresh=30s").unwrap(), "https://grafana.lan/d/abc?kiosk&refresh=30s");
+        assert_eq!(page_address("  http://192.168.1.8:3000/  ").unwrap(), "http://192.168.1.8:3000/");
+        assert_eq!(page_address("http://localhost:8123").unwrap(), "http://localhost:8123/");
+        // A bare host means https, as an address bar reads it.
+        assert_eq!(page_address("status.example.com/x").unwrap(), "https://status.example.com/x");
+        for bad in ["", "   ", "file:///etc/passwd", "javascript:alert(1)", "data:text/html,hi", "tauri://localhost/index.html",
+            "ftp://example.com", "https://user:pw@example.com", "https://user@example.com", "http://tauri.localhost/edge.html",
+            "http://ipc.localhost/cmd", "http://TAURI.LOCALHOST./", "https://exa mple.com", "https://example.com/a\nb"] {
+            assert!(page_address(bad).is_err(), "{bad} should be refused");
+        }
+        assert!(page_address(&format!("https://example.com/{}", "a".repeat(PAGE_ADDRESS_MAX))).is_err());
+    }
+
+    #[test]
+    fn a_page_navigates_only_to_web_pages() {
+        for ok in ["https://example.com/", "http://10.0.0.2:3000/x", "about:blank", "about:srcdoc", "blob:https://example.com/0b6c-11"] {
+            assert!(page_navigation_allowed(ok), "{ok} should be allowed");
+        }
+        for bad in ["file:///Users", "tauri://localhost/", "ipc://localhost/x", "data:text/html,hi", "javascript:alert(1)",
+            "http://tauri.localhost/", "https://asset.localhost/x", "about:config", "blob:tauri://localhost/1", "blob:null/1",
+            "dashledge-audio://x", "x-apple-systempreferences:", "mailto:a@b.c", "not a url"] {
+            assert!(!page_navigation_allowed(bad), "{bad} should be refused");
+        }
     }
 
     #[test]

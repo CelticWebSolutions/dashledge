@@ -10,7 +10,8 @@
 //! How the new version goes in depends on how this copy was installed ([`Install`]):
 //! - **Windows:** the NSIS installer runs in passive mode (`/P /UPDATE /R`). It closes
 //!   Dashledge, installs for this user without a UAC prompt, and opens the new version.
-//! - **AppImage:** the new file replaces the one at `$APPIMAGE`, then opens.
+//! - **AppImage:** the new file replaces the one at `$APPIMAGE`, then opens, with nothing left
+//!   of the old copy's mount in its environment or open files.
 //! - **.deb and .rpm:** the system owns them, so the package manager installs the new
 //!   package through `pkexec`, which asks for the user's password. Then the new version opens.
 //! - **Anything else** (a build run from a folder): the release page opens instead.
@@ -292,6 +293,10 @@ fn relaunch(program: &Path) -> Result<(), String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    #[cfg(unix)]
+    if let Some(appdir) = std::env::var_os("APPDIR") {
+        leave_appimage_mount(&mut command, &appdir);
+    }
     // The new AppImage sets these for itself.
     for name in ["APPIMAGE", "APPDIR", "ARGV0", "OWD"] {
         command.env_remove(name);
@@ -301,9 +306,87 @@ fn relaunch(program: &Path) -> Result<(), String> {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
+    #[cfg(target_os = "linux")]
+    keep_no_inherited_files(&mut command);
     command.spawn().map_err(|_| "The update installed, but Dashledge could not reopen. Open it again yourself.")?;
     quit();
     Ok(())
+}
+
+/// An AppImage runs from a mount of itself at `$APPDIR`, which closes once this copy quits.
+/// Its AppRun changed into that mount and pointed `PATH`, `LD_LIBRARY_PATH`, `XDG_DATA_DIRS`,
+/// `GSETTINGS_SCHEMA_DIR` and more into it. The new AppImage adds its own mount to the same
+/// variables, so the old entries come out here. Left in, they made the new copy load
+/// libraries and schemas from the old mount and keep it open for as long as it ran.
+#[cfg(unix)]
+fn leave_appimage_mount(command: &mut Command, appdir: &std::ffi::OsStr) {
+    use std::os::unix::ffi::OsStrExt;
+    let appdir = appdir.as_bytes();
+    // AppRun keeps the folder it was started from in `$OWD`; start the new copy there too.
+    let start = std::env::var_os("OWD")
+        .filter(|dir| !inside(dir.as_bytes(), appdir) && Path::new(dir).is_dir())
+        .unwrap_or_else(|| "/".into());
+    command.current_dir(start);
+    for (name, value) in std::env::vars_os() {
+        match without_appdir(&value, appdir) {
+            Some(kept) if kept == value => {}
+            Some(kept) => {
+                command.env(name, kept);
+            }
+            None => {
+                command.env_remove(name);
+            }
+        }
+    }
+}
+
+/// Whether `path` is `appdir` or a path under it. A root or empty `appdir` holds nothing.
+#[cfg(unix)]
+fn inside(path: &[u8], appdir: &[u8]) -> bool {
+    let appdir = appdir.strip_suffix(b"/").unwrap_or(appdir);
+    !appdir.is_empty() && path.starts_with(appdir) && matches!(path.get(appdir.len()), None | Some(b'/'))
+}
+
+/// `value` with its `:`-separated entries inside `appdir` left out, or `None` when only empty
+/// entries are left. A value with no entry there comes back unchanged.
+#[cfg(unix)]
+fn without_appdir(value: &std::ffi::OsStr, appdir: &[u8]) -> Option<std::ffi::OsString> {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let bytes = value.as_bytes();
+    if !bytes.split(|&b| b == b':').any(|entry| inside(entry, appdir)) {
+        return Some(value.to_owned());
+    }
+    let kept: Vec<&[u8]> = bytes.split(|&b| b == b':').filter(|entry| !inside(entry, appdir)).collect();
+    if kept.iter().all(|entry| entry.is_empty()) {
+        return None;
+    }
+    Some(std::ffi::OsString::from_vec(kept.join(&b':')))
+}
+
+/// Marks every open file above stderr close-on-exec in the child, so the new copy inherits
+/// none of this one's. An AppImage's mount stays up while anything holds the pipe its
+/// runtime watches, and this copy holds it. The marking runs between fork and exec, so it
+/// makes system calls only: `close_range` (Linux 5.11), else `fcntl` on each number up to
+/// the open-file limit, read before the fork.
+#[cfg(target_os = "linux")]
+fn keep_no_inherited_files(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: getrlimit writes into the struct it is given.
+    let read = unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } == 0;
+    let last = if read { limit.rlim_cur.min(65_536) as libc::c_int } else { 4_096 };
+    // SAFETY: the closure makes only async-signal-safe system calls and allocates nothing.
+    unsafe {
+        command.pre_exec(move || {
+            let marked = libc::syscall(libc::SYS_close_range, 3 as libc::c_uint, libc::c_uint::MAX, libc::CLOSE_RANGE_CLOEXEC);
+            if marked != 0 {
+                for fd in 3..last {
+                    libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+                }
+            }
+            Ok(())
+        });
+    }
 }
 
 fn quit() {
@@ -472,4 +555,49 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(3));
         assert!(run("/usr/bin/true", &[], &[], Duration::from_secs(5)).is_ok() || run("/bin/true", &[], &[], Duration::from_secs(5)).is_ok());
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_relaunch_leaves_the_old_appimage_mount_out_of_its_environment() {
+        use std::ffi::OsStr;
+        let dir = b"/tmp/.mount_DashleOld";
+        let kept = |value: &str| without_appdir(OsStr::new(value), dir).map(|v| v.into_string().unwrap());
+        assert_eq!(
+            kept("/tmp/.mount_DashleNew/usr/bin/:/tmp/.mount_DashleOld/usr/bin/:/usr/bin:/tmp/.mount_DashleOld/bin"),
+            Some("/tmp/.mount_DashleNew/usr/bin/:/usr/bin".into())
+        );
+        assert_eq!(kept("/tmp/.mount_DashleOld/usr/share/pyshared/:"), None);
+        assert_eq!(kept("/tmp/.mount_DashleOld//usr/lib/gtk-3.0"), None);
+        assert_eq!(kept("/tmp/.mount_DashleOld"), None);
+        // Untouched: other paths, a mount whose name only starts the same, and colon values.
+        assert_eq!(kept("/home/me"), Some("/home/me".into()));
+        assert_eq!(kept("/tmp/.mount_DashleOlder/usr"), Some("/tmp/.mount_DashleOlder/usr".into()));
+        assert_eq!(kept("unix:path=/run/user/1000/bus"), Some("unix:path=/run/user/1000/bus".into()));
+        assert_eq!(kept(":0"), Some(":0".into()));
+        assert_eq!(kept(""), Some("".into()));
+        // A trailing slash on $APPDIR, and a root or empty one, which holds nothing.
+        assert!(inside(b"/tmp/.mount_DashleOld/usr", b"/tmp/.mount_DashleOld/"));
+        assert!(!inside(b"/usr/bin", b"/"));
+        assert!(!inside(b"/usr/bin", b""));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_relaunched_copy_inherits_none_of_this_ones_open_files() {
+        use std::os::unix::io::AsRawFd;
+        let file = std::fs::File::open("/proc/self/stat").unwrap();
+        // dup() makes a copy without close-on-exec, as the AppImage runtime's pipe is.
+        let fd = unsafe { libc::dup(file.as_raw_fd()) };
+        assert!(fd > 2);
+        let holds = |command: &mut Command| {
+            command.args(["-c", &format!("test -e /proc/$$/fd/{fd}")]);
+            command.status().unwrap().success()
+        };
+        assert!(holds(&mut Command::new("/bin/sh")), "a plain child inherits the file");
+        let mut relaunched = Command::new("/bin/sh");
+        keep_no_inherited_files(&mut relaunched);
+        assert!(!holds(&mut relaunched), "the relaunched copy doesn't");
+        unsafe { libc::close(fd) };
+    }
+
 }

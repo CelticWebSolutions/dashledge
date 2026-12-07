@@ -1199,7 +1199,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "edge-starter"
-version = "0.42.1"
+version = "0.43.0"
 dependencies = [
  "aes 0.8.4",
  "base64 0.22.1",
@@ -1220,6 +1220,7 @@ dependencies = [
  "mdns-sd",
  "native-tls",
  "objc2",
+ "raw-window-handle",
  "rcgen",
  "reqwest 0.12.28",
  "rfd",
@@ -1249,6 +1250,7 @@ dependencies = [
  "webview2-com",
  "windows",
  "windows-sys 0.61.2",
+ "wry",
  "x509-parser",
  "zeroize",
  "zip",
