@@ -389,6 +389,7 @@ async fn move_to_display(app:tauri::AppHandle,window:WebviewWindow)->Result<(),S
 fn open_project_link(url: String) -> Result<(), String> {
     match url.as_str() {
         "https://github.com/dgruhin-hrizn/dashledge" |
+        "https://github.com/dgruhin-hrizn/dashledge-helper/releases" |
         "https://github.com/joshsorenson/edge-starter" => {
             open_link::open(&url)
         }

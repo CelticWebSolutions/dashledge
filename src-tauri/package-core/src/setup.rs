@@ -25,6 +25,10 @@
 //!
 //! `{thisMac}` in `text` becomes this Mac's private IPv4 addresses as /32 CIDRs when the
 //! form shows the block. Dashledge never runs a command.
+//!
+//! `"pairingCode": "dashledge-helper"` adds a **Pairing code** field for a widget that
+//! reads Dashledge Host Helper: the one line `dashledge-helper pair` prints fills the
+//! address, the token and the CA certificate. The form reads the code; nothing keeps it.
 
 use crate::manifest::{Auth, Sources};
 use serde::{Deserialize, Serialize};
@@ -63,6 +67,18 @@ pub struct Setup {
     /// replaces the widget's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub commands: Option<Vec<SetupCommand>>,
+    /// `"dashledge-helper"` adds a **Pairing code** field at the top of the form. Pasting
+    /// the line `dashledge-helper pair` prints fills the address, the token and the CA
+    /// certificate. Only for `"auth": "bearer"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pairing_code: Option<PairingCode>,
+}
+
+/// Whose pairing code the form reads. Dashledge Host Helper's is the only one.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+pub enum PairingCode {
+    #[serde(rename = "dashledge-helper")]
+    DashledgeHelper,
 }
 
 /// A command or file the connection form shows in full, with a Copy button. Dashledge
@@ -207,6 +223,10 @@ pub struct Form {
     /// shows **Pair with bridge**.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pairing: Option<String>,
+    /// A code that fills the address, the credential and the CA certificate at once:
+    /// `"dashledge-helper"` for Dashledge Host Helper's `dlh1.` codes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pairing_code: Option<PairingCode>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -357,6 +377,11 @@ impl Sources {
             credential,
             snmp,
             pairing: auth.is_leap().then(|| "lutron-leap".into()),
+            pairing_code: if auth == Auth::Bearer {
+                top.as_ref().and_then(|t| t.setup.and_then(|s| s.pairing_code)).or_else(|| base.setup.and_then(|s| s.pairing_code))
+            } else {
+                None
+            },
         }
     }
 
@@ -469,7 +494,7 @@ fn both(flat: &Option<String>, setup: Option<&String>, flat_name: &str, setup_na
 
 /// Checks one scope's setup. `uses_key` and `uses_username` say whether any connection
 /// this setup describes sends a credential or a username.
-fn check_scope(scope: &Scope, uses_key: bool, uses_username: bool, uses_privacy: bool) -> Result<(), String> {
+fn check_scope(scope: &Scope, uses_key: bool, uses_username: bool, uses_privacy: bool, uses_bearer: bool) -> Result<(), String> {
     let Some(setup) = scope.setup else { return Ok(()) };
     optional(&setup.intro, "setup.intro", 300)?;
     if setup.steps.len() > 6 {
@@ -517,6 +542,9 @@ fn check_scope(scope: &Scope, uses_key: bool, uses_username: bool, uses_privacy:
     if let Some(commands) = &setup.commands {
         check_commands(commands)?;
     }
+    if setup.pairing_code.is_some() && !uses_bearer {
+        return fail("setup.pairingCode is only for \"auth\": \"bearer\": Host Helper's token is a bearer token.");
+    }
     Ok(())
 }
 
@@ -528,7 +556,8 @@ pub fn check(sources: &Sources) -> Result<(), String> {
         sources.types.iter().map(|t| sources.auth_for(Some(&t.id))).collect()
     };
     let usm = |a: &Auth| *a == Auth::SnmpUsm;
-    check_scope(&sources.widget_scope(), auths.iter().any(Auth::uses_key), auths.iter().any(Auth::uses_username), auths.iter().any(usm))?;
+    let bearer = |a: &Auth| *a == Auth::Bearer;
+    check_scope(&sources.widget_scope(), auths.iter().any(Auth::uses_key), auths.iter().any(Auth::uses_username), auths.iter().any(usm), auths.iter().any(bearer))?;
     for t in &sources.types {
         let auth = sources.auth_for(Some(&t.id));
         let scope = Scope {
@@ -538,7 +567,7 @@ pub fn check(sources: &Sources) -> Result<(), String> {
             credential_label: &t.credential_label,
             username_label: &t.username_label,
         };
-        check_scope(&scope, auth.uses_key(), auth.uses_username(), usm(&auth))?;
+        check_scope(&scope, auth.uses_key(), auth.uses_username(), usm(&auth), bearer(&auth))?;
     }
     Ok(())
 }
@@ -594,6 +623,30 @@ mod tests {
         assert_eq!(form["address"], json!({"label": "Bridge address", "placeholder": "192.168.1.20"}));
         let none = &forms(json!({"min": 1, "max": 1, "auth": "none"})).unwrap()[0];
         assert!(none.get("pairing").is_none(), "other auths don't pair: {none}");
+    }
+
+    #[test]
+    fn a_host_helper_code_fills_a_bearer_form() {
+        let bearer = |setup: Value| json!({"min": 1, "max": 1, "auth": "bearer", "setup": setup});
+        let form = &forms(bearer(json!({"pairingCode": "dashledge-helper"}))).unwrap()[0];
+        assert_eq!(form["pairingCode"], json!("dashledge-helper"));
+        assert!(forms(json!({"min": 1, "max": 1, "auth": "bearer"})).unwrap()[0].get("pairingCode").is_none(), "off unless asked for");
+
+        let unknown = forms(bearer(json!({"pairingCode": "someone-else"}))).unwrap_err();
+        assert!(unknown.contains("dashledge-helper"), "{unknown}");
+        let key = forms(json!({"min": 1, "max": 1, "auth": {"header": "X-Api-Key"}, "setup": {"pairingCode": "dashledge-helper"}})).unwrap_err();
+        assert!(key.contains("pairingCode"), "{key}");
+
+        // A widget-wide code reaches only the types that send a bearer token.
+        let typed = forms(json!({
+            "min": 1, "max": 1, "auth": "bearer", "setup": {"pairingCode": "dashledge-helper"},
+            "types": [{"id": "helper", "label": "Host Helper"}, {"id": "glances", "label": "Glances", "auth": "none"}]
+        }))
+        .unwrap();
+        assert_eq!(typed[0]["pairingCode"], json!("dashledge-helper"));
+        assert!(typed[1].get("pairingCode").is_none(), "{}", typed[1]);
+        let on_type = json!({"min": 1, "max": 1, "auth": "none", "types": [{"id": "glances", "label": "Glances", "setup": {"pairingCode": "dashledge-helper"}}]});
+        assert!(forms(on_type).is_err(), "a type without a bearer token can't take a code");
     }
 
     #[test]

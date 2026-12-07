@@ -1,4 +1,5 @@
 import {leapAddress,leapShown,pairingText,bridgeLabel,findText} from './leap-pairing.js';
+import {readPairingCode,pairingCodeText} from './pairing-code.js';
 import {slackSettings,slackAccount} from './slack.js';
 import {slackWidgets,slackTarget} from './slack-catalog.js';
 import {googleSettings,mailSummary} from './google-desk.js';
@@ -24,7 +25,7 @@ import {lookPicker,refreshPicker} from './system-look.js';
 import {updateView,updateSummary,updateBusy} from './update-status.js';
 import {renderMarketplace,submissionFields} from './marketplace.js';
 import {widgetState,widgetTrust,NEEDS_YOU,ATTENTION} from './widget-state.js';
-import {serverGroups,serverHealth,MAC_ACCESS,accessState,accessValue,accessGroups,networkGroups} from './connections-view.js';
+import {serverGroups,serverHealth,MAC_ACCESS,accessState,accessValue,accessGroups,networkGroups,helperMachines,HOST_HELPER_RELEASES} from './connections-view.js';
 import {dockLockView,DOCK_LOCK_ABOUT,DOCK_LOCK_OPTION,dockLockLimits,permissionText} from './dock-lock.js';
 import {needsYou,overviewCounts} from './overview.js';
 import {touchscreenOptions,linuxTouchCommand} from './touchscreens.js';
@@ -896,8 +897,17 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
     const offer=()=>{const f=form();certificate.node.hidden=!(f.credential||f.username)||!/^https:/i.test(address.value.trim())};
     address.addEventListener('input',offer);typePicker.addEventListener('change',offer);offer();
   }
+  // Host Helper's pairing code fills the address, the token and the CA certificate, then
+  // the form saves as if they were typed. The code itself is cleared and never kept.
+  const code=forms.some(f=>f.pairingCode)?pairingCodeField(text=>{
+    if(!certificate)throw Error(pairingCodeText.noCertificate);
+    const read=readPairingCode(text);
+    address.value=read.address;address.dispatchEvent(new Event('input'));
+    secret.value=read.token;certificate.fill(read.caPem);
+  }):null;
+  if(code){const offer=()=>{code.node.hidden=!form().pairingCode};typePicker.addEventListener('change',offer);offer()}
   const title=existing?'Edit '+connectionLabel(existing):'Connect '+(info.title||sourceNames[kind]||'a server');
-  const dialog=formDialog(title,[...(step?[step]:[]),typeField,guide,commands,addressRow.field,usernameRow.field,levelRow,authRow,secretRow.field,privRow,privacyRow.field,nameRow.field,...extra],async()=>{
+  const dialog=formDialog(title,[...(step?[step]:[]),typeField,guide,commands,...(code?[code.node]:[]),addressRow.field,usernameRow.field,levelRow,authRow,secretRow.field,privRow,privacyRow.field,nameRow.field,...extra],async()=>{
     const f=form();
     let saved;
     if(f.pairing){saved=leapAddress(address.value);if(!pairing.paired(saved))throw Error('Pair with the bridge first.')}
@@ -954,6 +964,22 @@ function proxmoxFields(existing){
   guests.append(el('span','','GPU guests'),el('small','sub','For each VM with a GPU, the SSH destination Dashledge uses to read nvidia-smi. ComfyUI workers on the same host pick these up too.'),list,button('Add GPU guest',()=>addRow()));
 
   return {nodes:[guests],guests:()=>parseGuests(rows)};
+}
+// A pairing code field: pasting fills the form through `fill`, which throws a message to
+// show. A code that worked is cleared, so the token stays only in the key field.
+function pairingCodeField(fill){
+  const code=el('textarea');code.rows=2;code.spellcheck=false;code.autocomplete='off';code.placeholder='dlh1.…';
+  code.setAttribute('autocapitalize','off');code.setAttribute('aria-label',pairingCodeText.label);
+  const status=el('small','sub pairing-code-status');status.setAttribute('role','status');status.hidden=true;
+  const say=(text,state='')=>{status.textContent=text;status.hidden=!text;status.dataset.state=state};
+  code.addEventListener('input',()=>{
+    if(!code.value.trim()){say('');return}
+    try{fill(code.value);code.value='';say(pairingCodeText.filled,'filled')}
+    catch(e){say(e.message||String(e),'error')}
+  });
+  const node=el('div','field pairing-code-field');
+  node.append(el('span','',pairingCodeText.label),el('small','sub',pairingCodeText.hint),code,status);
+  return {node};
 }
 // Pairing with a Lutron bridge: Pair waits for the bridge's button (up to 3 minutes),
 // Cancel stops the wait, and a failure keeps the rest of the form as typed. A saved
@@ -1030,6 +1056,7 @@ function certificateField(kind,existing){
   node.append(el('span','','CA certificate'),el('small','sub','Only for a server with a self-signed or private certificate.'),status,pem,row(button('Choose file…',()=>file.click()),removeButton,file));
   return {
     node,
+    fill(text){pem.value=text;remove=false;removeButton.hidden=true;status.textContent='From the pairing code. It’s saved with the connection.'},
     async save(address){
       if(pem.value.trim())await invoke('set_certificate',{kind,address,pem:pem.value});
       else if(remove)await invoke('set_certificate',{kind,address,pem:null});
@@ -1070,7 +1097,8 @@ function connectionsTab(){
   const servers=panel('Servers'),groups=serverGroups(config,titleOf);
   const finders=(config.plugins||[]).filter(e=>e.discover&&installed(config,e.id)).map(e=>e.id);
   const searchers=(config.plugins||[]).filter(e=>e.musicServices?.length&&installed(config,e.id)).map(e=>e.id);
-  if(!groups.length&&!finders.length&&!searchers.length)servers.append(el('p','empty-info','No servers yet. Add a connection to show a server on the Edge.'));
+  const helper=helperMachines((config.plugins||[]).filter(e=>installed(config,e.id)).map(e=>e.id),config.sources,connectionForms);
+  if(!groups.length&&!finders.length&&!searchers.length&&!helper.widgets.length)servers.append(el('p','empty-info','No servers yet. Add a connection to show a server on the Edge.'));
   const healthText={connected:['Connected','ok'],attention:['Needs attention','danger'],checking:['Checking…','muted'],untested:['Not tested','muted']};
   const local=host=>['127.0.0.1','localhost','::1'].includes(host);
   for(const group of groups){
@@ -1152,6 +1180,25 @@ function connectionsTab(){
     };
     const load=()=>invoke('music_sign_ins',{kind}).then(list=>{if(box.isConnected||!box.parentNode)show(list)}).catch(e=>{badge.textContent='Couldn’t check';body.replaceChildren(el('p','sub',String(e)))});
     load();servers.append(box);
+  }
+  // Dashledge Host Helper: what it is, where to get it, the machines it pairs and Add a
+  // machine, which opens the reading widget's own connection form with its pairing code.
+  if(helper.widgets.length){
+    const box=el('section','server-group helper-group'),head=el('div','server-head'),badge=el('span','market-badge muted'),n=helper.machines.length;
+    badge.textContent=n?n+' '+(n===1?'machine':'machines'):'No machines';
+    head.append(el('strong','','Host Helper'),badge);box.append(head);
+    const names=helper.widgets.map(titleOf);
+    box.append(el('p','sub','A small read-only service for a Mac, Windows or Linux machine. It shows that machine to '+names.join(', ')+'. Install it there, run dashledge-helper pair, then add the machine with the pairing code it prints.'));
+    for(const m of helper.machines){
+      const line=el('div','service-row'),details=el('div','service-identity');
+      details.append(el('strong','',local(m.host)?thisComputer:m.host),el('small','sub',m.kinds.map(titleOf).join(', ')));
+      line.append(tag(m.kinds[0]),details);box.append(line);
+    }
+    const get=button('Get Host Helper',()=>invoke('open_project_link',{url:HOST_HELPER_RELEASES}).catch(e=>notice(String(e))));
+    const arrow=el('span','guide-arrow','↗');arrow.setAttribute('aria-hidden','true');get.append(' ',arrow);
+    get.setAttribute('aria-label','Get Host Helper, opens github.com in your browser');
+    const adds=helper.widgets.map(kind=>decorated(helper.widgets.length>1?'Add a machine to '+titleOf(kind):'Add a machine',()=>sourceForm(kind),'plus','primary'));
+    box.append(row(get,...adds));servers.append(box);
   }
   // Test what hasn't been tested while Settings has been open, so every host says how it is.
   for(const t of tests)if(!sourcesStatus.has(t.key))t.test();

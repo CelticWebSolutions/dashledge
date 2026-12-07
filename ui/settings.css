@@ -422,6 +422,9 @@
 .server-group:first-of-type {border-top:0;padding-top:0}
 .server-head {display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:32px}
 .server-head strong {font:600 13px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+/* Host Helper: its blurb 8px from the head and the rows, and its buttons 12px under the last line. */
+.helper-group>p.sub {margin:var(--space-xs) 0}
+.helper-group>.row {margin-top:var(--space-s)}
 .account-block {display:grid;gap:8px;padding:14px 0;border-top:1px solid var(--border)}
 .account-block:first-of-type {border-top:0;padding-top:0}
 .account-block h3 {margin:0;font-size:14px}
@@ -480,6 +483,11 @@
 .bridge-list {display:flex;flex-wrap:wrap;gap:8px}
 .bridge-list:empty {display:none}
 .bridge-choice {min-height:44px}
+/* Host Helper's pairing code (setup.pairingCode): what pasting it filled in, or why not. */
+.pairing-code-status {overflow-wrap:anywhere}
+.pairing-code-status[data-state=filled] {color:#9fd8a8}
+.pairing-code-status[data-state=error] {color:#f2b28d}
+.pairing-code-field textarea {min-height:3.5em;word-break:break-all}
 .bridge-choice[aria-pressed=true] {border-color:var(--accent);color:var(--accent)}
 
 .look-field{display:grid;gap:var(--space-s)}.look-picker button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 16px;min-height:64px}.look-picker svg{width:56px;height:32px;display:block}.look-picker button span{font-size:.92em}
