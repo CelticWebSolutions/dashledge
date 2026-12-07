@@ -32,6 +32,8 @@ use serde::{Deserialize, Serialize};
 pub const MAX_VIEWS: usize = 6;
 /// A view hidden this long closes; showing it again loads the page afresh.
 pub const IDLE_CLOSE_SECS: u64 = 15 * 60;
+/// The most sign-in windows open at once.
+pub const MAX_SIGN_INS: usize = 3;
 /// The website data store every web page view shares on macOS 14 and later, apart from the
 /// app's own. Fixed, so sign-ins survive restarts.
 pub const STORE: [u8; 16] = [0x6b, 0x1f, 0x3c, 0x52, 0x9e, 0x0d, 0x4a, 0x7e, 0xb1, 0x5c, 0x2d, 0x86, 0x0f, 0x44, 0xd3, 0x19];
@@ -218,6 +220,58 @@ pub fn origin_of(url: &str) -> Option<String> {
     matches!(parsed.scheme(), "http" | "https").then(|| parsed.origin().ascii_serialization())
 }
 
+/// How long after a real click to ask the page which field it focused.
+pub const FIELD_AFTER_CLICK_MS: u64 = 120;
+
+/// The mouse events a tap makes on the Mac (`web_view.m`): (kind, x, y), where 0 moves the
+/// pointer, 1 presses and 3 releases. `None` for any other input, or a point out of range.
+pub fn tap_steps(input: &Input) -> Option<Vec<(i32, f64, f64)>> {
+    let Input::Tap { x, y } = *input else { return None };
+    point_ok(&[x, y]).then(|| [0, 1, 3].into_iter().map(|kind| (kind, x, y)).collect())
+}
+
+/// A drag a double tap handed to the page, as the Mac plays it: a trackpad scroll that stays
+/// where the finger first touched, as two fingers on a trackpad do, so a map pans and a table
+/// scrolls the way they do there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WheelDrag {
+    pub at: (f64, f64),
+    pub last: (f64, f64),
+    pub began: bool,
+}
+
+/// The trackpad scroll step for one step of a drag: (x, y, dx, dy, phase), with phase 1 to
+/// begin, 2 to continue and 4 to end, as CGScrollPhase numbers them. `None` sends nothing.
+pub fn wheel_step(drag: &mut Option<WheelDrag>, phase: DragPhase, x: f64, y: f64) -> Option<(f64, f64, f64, f64, i32)> {
+    if !point_ok(&[x, y]) {
+        return None;
+    }
+    match phase {
+        DragPhase::Start => {
+            *drag = Some(WheelDrag { at: (x, y), last: (x, y), began: false });
+            None
+        }
+        DragPhase::Move => {
+            let d = drag.as_mut()?;
+            let (dx, dy) = (x - d.last.0, y - d.last.1);
+            d.last = (x, y);
+            let phase = if d.began { 2 } else { 1 };
+            d.began = true;
+            Some((d.at.0, d.at.1, dx, dy, phase))
+        }
+        DragPhase::End => {
+            let d = drag.take()?;
+            d.began.then_some((d.at.0, d.at.1, 0.0, 0.0, 4))
+        }
+    }
+}
+
+/// The title of a sign-in window: the page's host, or the address if it has none.
+pub fn sign_in_title(address: &str) -> String {
+    let host = tauri::Url::parse(address).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| clean(address, 80));
+    format!("Sign in to {host}")
+}
+
 /// Text the keyboard may type: bounded, and only a textarea keeps line breaks.
 pub fn typed_text(text: &str) -> String {
     text.chars().filter(|c| !c.is_control() || *c == '\n').take(TYPE_MAX).collect()
@@ -368,14 +422,21 @@ mod native {
                 });
             }
         };
+        build_view(app, window, &placed.address, placed.rect, false, load_here)
+    }
+
+    /// A page view in `window`, in the web page data store every view shares. A view for the
+    /// Edge leaves the keyboard where it was; a sign-in window's view takes it.
+    fn build_view(app: &AppHandle, window: &tauri::Window, address: &str, rect: (f64, f64, f64, f64), focused: bool, load_here: impl Fn(String) + 'static) -> Result<WebView, String> {
         // `configure` is called in each branch: the builder borrows Windows's WebContext only
         // while the view is built, which a closure shared by both branches can't express.
         #[cfg(target_os = "macos")]
         {
             use wry::WebViewBuilderExtDarwin;
             let _ = app;
-            let front = front::current();
-            let built = configure(WebViewBuilder::new(), &placed.address, placed.rect, load_here)
+            let front = if focused { None } else { front::current() };
+            let built = configure(WebViewBuilder::new(), address, rect, load_here)
+                .with_focused(focused)
                 .with_data_store_identifier(STORE)
                 .build_as_child(window);
             front::restore(front);
@@ -390,11 +451,133 @@ mod native {
                     *context = Some(wry::WebContext::new(Some(dir)));
                 }
                 let context = context.as_mut().unwrap();
-                configure(WebViewBuilder::new_with_web_context(context), &placed.address, placed.rect, load_here)
+                configure(WebViewBuilder::new_with_web_context(context), address, rect, load_here)
+                    .with_focused(focused)
                     .build_as_child(window)
                     .map_err(|e| e.to_string())
             })
         }
+    }
+
+    // ---- Real mouse events on the Mac ----
+
+    #[cfg(target_os = "macos")]
+    extern "C" {
+        fn ew_page_mouse(view: *mut std::ffi::c_void, kind: i32, x: f64, y: f64);
+        fn ew_page_wheel(view: *mut std::ffi::c_void, x: f64, y: f64, dx: f64, dy: f64, phase: i32);
+    }
+
+    #[cfg(target_os = "macos")]
+    thread_local! {
+        /// The drag in progress on each page, as a trackpad scroll (`wheel_step`).
+        static DRAGS: RefCell<HashMap<String, Option<WheelDrag>>> = RefCell::new(HashMap::new());
+    }
+
+    /// Play one step of a handed-over drag as a trackpad scroll (`web_view.m`). Runs on the
+    /// main thread.
+    #[cfg(target_os = "macos")]
+    pub fn wheel(id: &str, phase: DragPhase, x: f64, y: f64) -> Result<(), String> {
+        use wry::WebViewExtMacOS;
+        let step = DRAGS.with(|drags| {
+            let mut drags = drags.borrow_mut();
+            drags.retain(|key, _| LIVE.with(|live| live.borrow().contains_key(key)) || key == id);
+            wheel_step(drags.entry(id.to_string()).or_default(), phase, x, y)
+        });
+        let Some((x, y, dx, dy, phase)) = step else { return Ok(()) };
+        with_view(id, |v| {
+            let view = v.view.webview();
+            let ptr = objc2::rc::Retained::as_ptr(&view) as *mut std::ffi::c_void;
+            unsafe { ew_page_wheel(ptr, x, y, dx, dy, phase) };
+        })
+    }
+
+    /// Replay a tap as the mouse makes it (`web_view.m`), so the page gets trusted events from
+    /// WebKit, not ones a script made. Runs on the main thread. Each step is (kind, x, y): 0
+    /// moves, 1 presses, 3 releases, in the view's own points.
+    #[cfg(target_os = "macos")]
+    pub fn mouse(id: &str, steps: &[(i32, f64, f64)]) -> Result<(), String> {
+        use wry::WebViewExtMacOS;
+        with_view(id, |v| {
+            let view = v.view.webview();
+            let ptr = objc2::rc::Retained::as_ptr(&view) as *mut std::ffi::c_void;
+            for &(kind, x, y) in steps {
+                unsafe { ew_page_mouse(ptr, kind, x, y) };
+            }
+        })
+    }
+
+    // ---- Signing in in a window ----
+
+    thread_local! {
+        /// The sign-in windows open now, by window label.
+        static SIGN_INS: RefCell<HashMap<String, WebView>> = RefCell::new(HashMap::new());
+    }
+
+    /// Open `address` in a window of its own on the computer, in the Edge's web page data
+    /// store, so the user signs in with the keyboard and the Edge's page stays signed in.
+    /// Closing the window reloads the Edge's pages. Runs on the main thread.
+    pub fn sign_in(app: &AppHandle, address: String) -> Result<(), String> {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(1);
+        if SIGN_INS.with(|s| s.borrow().len()) >= MAX_SIGN_INS {
+            return Err("Close a sign-in window first".into());
+        }
+        let label = format!("web-sign-in-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+        let win = tauri::WebviewWindowBuilder::new(app, &label, tauri::WebviewUrl::App("web-sign-in.html".into()))
+            .title(sign_in_title(&address))
+            .inner_size(1100.0, 780.0)
+            .min_inner_size(480.0, 360.0)
+            .center()
+            .focused(true)
+            .build()
+            .map_err(|e| e.to_string())?;
+        let window = win.as_ref().window();
+        let size = window.inner_size().map_err(|e| e.to_string())?.to_logical::<f64>(window.scale_factor().unwrap_or(1.0));
+        let load_here = {
+            let app = app.clone();
+            let label = label.clone();
+            move |url: String| {
+                let label = label.clone();
+                let _ = app.run_on_main_thread(move || {
+                    SIGN_INS.with(|s| {
+                        if let Some(v) = s.borrow().get(&label) {
+                            let _ = v.load_url(&url);
+                        }
+                    });
+                });
+            }
+        };
+        let view = match build_view(app, &window, &address, (0.0, 0.0, size.width, size.height), true, load_here) {
+            Ok(view) => view,
+            Err(e) => {
+                let _ = win.destroy();
+                return Err(e);
+            }
+        };
+        SIGN_INS.with(|s| s.borrow_mut().insert(label.clone(), view));
+        let resized = window.clone();
+        win.on_window_event(move |event| match event {
+            tauri::WindowEvent::Resized(size) => {
+                let size = size.to_logical::<f64>(resized.scale_factor().unwrap_or(1.0));
+                SIGN_INS.with(|s| {
+                    if let Some(v) = s.borrow().get(&label) {
+                        let _ = v.set_bounds(bounds((0.0, 0.0, size.width, size.height)));
+                    }
+                });
+            }
+            tauri::WindowEvent::Destroyed => {
+                // The Edge's pages pick up the sign-in.
+                if SIGN_INS.with(|s| s.borrow_mut().remove(&label)).is_some() {
+                    LIVE.with(|live| {
+                        for v in live.borrow().values() {
+                            let _ = v.view.reload();
+                        }
+                    });
+                }
+            }
+            _ => {}
+        });
+        Ok(())
     }
 
     /// Show the views in `placed`, at their rectangles, and hide every other one. Runs on
@@ -567,6 +750,21 @@ pub async fn web_view_input(app: tauri::AppHandle, window: tauri::Window, feed: 
             native::control(&app, id, input).await?;
             return Ok(None);
         }
+        // On the Mac a tap is a real click and a handed-over drag a real trackpad scroll. A tap
+        // then asks which field it focused, once WebKit has delivered the click.
+        #[cfg(target_os = "macos")]
+        if let Input::Drag { phase, x, y } = input {
+            native::on_main(&app, move || native::wheel(&id, phase, x, y)).await??;
+            return Ok(None);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(steps) = tap_steps(&input) {
+            let mid = id.clone();
+            native::on_main(&app, move || native::mouse(&mid, &steps)).await??;
+            tokio::time::sleep(std::time::Duration::from_millis(FIELD_AFTER_CLICK_MS)).await;
+            let answer = native::ask(&app, id, |v| input_script(&Input::Field, v.zoom)).await?;
+            return Ok(answer.and_then(|(json, url)| parse_field(&json, &origin_of(&url)?)));
+        }
         let wants_field = matches!(input, Input::Tap { .. } | Input::Field);
         let answer = native::ask(&app, id, move |v| input_script(&input, v.zoom)).await?;
         if !wants_field {
@@ -606,6 +804,27 @@ pub async fn web_view_type(app: tauri::AppHandle, window: tauri::Window, feed: S
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (app, origin, text, submit);
+        Err(UNSUPPORTED.into())
+    }
+}
+
+/// Open a web page in a window of its own on this computer, sharing the Edge's web page data,
+/// so the user signs in with the keyboard and the Edge's pages stay signed in. Only Settings
+/// asks, from a placement's or a widget's web page address.
+#[tauri::command]
+pub async fn web_view_sign_in(app: tauri::AppHandle, window: tauri::Window, address: String) -> Result<(), String> {
+    if window.label() != "settings" {
+        return Err("Sign in from Settings".into());
+    }
+    let address = dashledge_package_core::manifest::page_address(&address).map_err(String::from)?;
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        let handle = app.clone();
+        native::on_main(&app, move || native::sign_in(&handle, address)).await?
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (app, address);
         Err(UNSUPPORTED.into())
     }
 }
@@ -697,6 +916,37 @@ mod tests {
         assert_eq!(origin_of("tauri://localhost/"), None);
         assert_eq!(typed_text("a\u{0}b\nc").as_str(), "ab\nc");
         assert_eq!(typed_text(&"x".repeat(5000)).len(), TYPE_MAX);
+    }
+
+    #[test]
+    fn a_tap_on_the_mac_is_a_real_click() {
+        assert_eq!(tap_steps(&Input::Tap { x: 12.0, y: 30.5 }), Some(vec![(0, 12.0, 30.5), (1, 12.0, 30.5), (3, 12.0, 30.5)]));
+        assert_eq!(tap_steps(&Input::Tap { x: f64::NAN, y: 0.0 }), None);
+        assert_eq!(tap_steps(&Input::Tap { x: 1e9, y: 0.0 }), None);
+        assert_eq!(tap_steps(&Input::Scroll { x: 0.0, y: 0.0, dx: 0.0, dy: 5.0 }), None);
+        assert_eq!(tap_steps(&Input::Drag { phase: DragPhase::Start, x: 0.0, y: 0.0 }), None);
+    }
+
+    #[test]
+    fn a_handed_over_drag_on_the_mac_is_a_trackpad_scroll_where_it_began() {
+        let mut drag = None;
+        assert_eq!(wheel_step(&mut drag, DragPhase::Start, 100.0, 200.0), None);
+        assert_eq!(wheel_step(&mut drag, DragPhase::Move, 104.0, 190.0), Some((100.0, 200.0, 4.0, -10.0, 1)));
+        assert_eq!(wheel_step(&mut drag, DragPhase::Move, 110.0, 185.0), Some((100.0, 200.0, 6.0, -5.0, 2)));
+        assert_eq!(wheel_step(&mut drag, DragPhase::End, 110.0, 185.0), Some((100.0, 200.0, 0.0, 0.0, 4)));
+        assert_eq!(drag, None);
+        // A move or an end without a start sends nothing; a drag that never moved ends quietly.
+        assert_eq!(wheel_step(&mut drag, DragPhase::Move, 1.0, 1.0), None);
+        assert_eq!(wheel_step(&mut drag, DragPhase::End, 1.0, 1.0), None);
+        wheel_step(&mut drag, DragPhase::Start, 5.0, 5.0);
+        assert_eq!(wheel_step(&mut drag, DragPhase::End, 5.0, 5.0), None);
+        assert_eq!(wheel_step(&mut drag, DragPhase::Start, f64::INFINITY, 5.0), None);
+    }
+
+    #[test]
+    fn a_sign_in_window_is_named_for_its_host() {
+        assert_eq!(sign_in_title("https://grafana.lan:3000/d/x?kiosk"), "Sign in to grafana.lan");
+        assert_eq!(sign_in_title("https://10.0.0.5/"), "Sign in to 10.0.0.5");
     }
 
     #[test]

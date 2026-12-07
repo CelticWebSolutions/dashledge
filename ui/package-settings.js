@@ -2,7 +2,8 @@
 // permission. Rust validates each manifest's setting schema; this module resolves a
 // placement's values against it and draws the one editor that Pages & layouts and the
 // package's own gear on the dashboard both open.
-import {el, button, field} from './common.js';
+import {el, button, field, invoke} from './common.js';
+import {system, thisComputerLower} from './platform.js';
 import {openTouchKeyboard} from './search-keyboard.js';
 import {CHOICE_VALUE, MAX_CHOICES, MAX_GROUPS, readChoices, requestRefresh, watchChoices} from './package-choices.js';
 
@@ -134,7 +135,9 @@ export function settingValues(schema = [], saved = {}) {
 // `draft` and calls `onChange(draft)`. The dialog below and the inline placement panel
 // in Pages & layouts both use it, so a package's settings look the same everywhere.
 // `choices` ({kind, source}) names the placement whose offered options dynamic settings list.
-export function settingsForm({schema = [], draft, touch = false, brand = '', icon = '', choices = null, onChange = () => {}}) {
+// `webview` names the text setting that holds a `webview` package's page address: on the Mac
+// and Windows, outside the Edge, it gets a button that opens the page in a window to sign in.
+export function settingsForm({schema = [], draft, webview = '', touch = false, brand = '', icon = '', choices = null, onChange = () => {}}) {
   const form = el('div', 'package-settings-form');
   const changed = () => onChange(draft);
   // Lists of offered options redraw when a view offers new ones, in any window.
@@ -144,6 +147,7 @@ export function settingsForm({schema = [], draft, touch = false, brand = '', ico
     const control = editor(setting);
     const wrap = ['multi', 'names', 'groups'].includes(setting.type) ? group(setting.label, control) : field(setting.label, control);
     if (setting.help) wrap.append(el('small', 'sub', setting.help));
+    if (webview && setting.id === webview && !touch && system !== 'linux') wrap.append(signIn(setting));
     form.append(wrap);
   }
   if (choices && redraws.length) {
@@ -157,6 +161,27 @@ export function settingsForm({schema = [], draft, touch = false, brand = '', ico
   }
   return form;
 
+  // Opens the page in a window on this computer, in the Edge's web page data, so a sign-in
+  // there carries over to the Edge (`web_view_sign_in`). The Edge's pages reload as it closes.
+  function signIn(setting) {
+    const status = el('span', 'sub package-settings-status');
+    status.setAttribute('role', 'status');
+    const open = button('Sign in in a window', async () => {
+      const address = clean(draft[setting.id], textLimit(setting)).trim();
+      if (!address) { status.textContent = 'Type the page’s address first.'; return; }
+      status.textContent = '';
+      try {
+        await invoke('web_view_sign_in', {address});
+        status.textContent = 'Sign in there, then close the window. The page on the Edge reloads signed in.';
+      } catch (error) {
+        status.textContent = String(error?.message || error);
+      }
+    });
+    const line = el('div', 'package-settings-check');
+    line.append(open, status);
+    line.title = `Opens the page in a window on ${thisComputerLower}, with its keyboard`;
+    return line;
+  }
   function group(label, control) {
     const wrap = el('fieldset', 'package-settings-group');
     wrap.append(el('legend', '', label), control);

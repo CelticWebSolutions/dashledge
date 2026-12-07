@@ -522,7 +522,7 @@ function placementPanel(p,i,s,assign,vertical){
     const reset=button('Use widget defaults',()=>persist({packageSettings:defaultValues(config,s.kind,pkg.settings)}),'quiet');
     scope.append(el('span','scope-tag here','This placement'),delta,reset);
     paints.push(()=>{const n=differences(pkg.settings,settingValues(pkg.settings,draft.packageSettings),defaults);delta.textContent=n?n+' '+(n===1?'setting differs':'settings differ')+' from the widget’s defaults':'Same as the widget’s defaults';reset.hidden=!n||dirty()});
-    drafted.append(group('Widget settings',scope,settingsForm({schema:pkg.settings,draft:draft.packageSettings,brand:pkg.title,icon:'/widget-icon/'+encodeURIComponent(pkg.id),choices:{kind:s.kind,source:s.source||''},onChange:update})));
+    drafted.append(group('Widget settings',scope,settingsForm({schema:pkg.settings,draft:draft.packageSettings,webview:pkg.webview?.address||'',brand:pkg.title,icon:'/widget-icon/'+encodeURIComponent(pkg.id),choices:{kind:s.kind,source:s.source||''},onChange:update})));
   }
   drafted.append(bar);box.append(drafted);
   update();
@@ -1346,7 +1346,7 @@ function defaultsPanel(kind,pkg){
   const changed=()=>JSON.stringify(settingValues(schema,draft))!==JSON.stringify(defaultValues(config,kind,schema));
   const paint=()=>{save.disabled=!changed();status.textContent=changed()?'Not saved yet.':saved?'Saved for this widget.':'The widget’s own defaults.'};
   box.append(el('p','sub','New placements start with these. Each placement can still change its own; existing placements keep theirs.'),
-    settingsForm({schema,draft,brand:pkg.title,icon:'/widget-icon/'+encodeURIComponent(pkg.id),choices:{kind,source:defaultSource(config,kind)},onChange:paint}),
+    settingsForm({schema,draft,webview:pkg.webview?.address||'',brand:pkg.title,icon:'/widget-icon/'+encodeURIComponent(pkg.id),choices:{kind,source:defaultSource(config,kind)},onChange:paint}),
     row(save,apply,reset,status));
   paint();
   return box;
