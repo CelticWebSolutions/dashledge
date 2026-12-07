@@ -594,7 +594,6 @@ mod tests {
     fn auth_style_comes_from_the_widget_manifest() {
         use crate::package_manifest::Auth;
         assert_eq!(auth_for("emby", None), Auth::EmbyToken);
-        assert_eq!(auth_for("unraid", None), Auth::Bearer);
         assert_eq!(auth_for("json", None), Auth::Bearer);
     }
 

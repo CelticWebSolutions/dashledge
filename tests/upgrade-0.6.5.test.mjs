@@ -7,7 +7,7 @@ import {widgetSources} from '../ui/original-widgets.js';
 import {handOff, waitingHandoff} from '../ui/upgrade-handoff.js';
 
 // A layout saved by Dashledge 0.6.5, before bundled widgets were packages. Loading it
-// runs the hand-offs, as every load does: Proxmox has since become a plugin.
+// runs the hand-offs, as every load does: Proxmox and Unraid have since become plugins.
 const saved = () => ({
   version: 1, originalDashboards: true,
   pages: [
@@ -37,7 +37,8 @@ const loaded = () => { const config = saved(); handOff(config); return config; }
 test('every 0.6.5 placement still resolves to a bundled widget, or waits for its plugin', () => {
   const config = loaded();
   for (const page of config.pages) for (const slot of page.slots) {
-    if (slot.kind === 'plugin.dashledge.proxmox') { assert.equal(waitingHandoff(config, slot.kind).from, 'proxmox'); continue; }
+    const waiting = {'plugin.dashledge.proxmox': 'proxmox', 'plugin.dashledge.unraid': 'unraid'}[slot.kind];
+    if (waiting) { assert.equal(waitingHandoff(config, slot.kind).from, waiting); continue; }
     assert.ok(installed(config, slot.kind), slot.kind + ' is installed');
     const info = widgetInfo(config, slot.kind);
     assert.equal(info.title, titles[slot.kind]);
@@ -53,7 +54,7 @@ test('saved connections and defaults still apply', () => {
   assert.deepEqual(widgetSources('comfy', 'c1', config.sources).map(s => s.name), ['Worker', 'Worker 2']);
   assert.deepEqual(widgetSources('comfy', 'c1', config.sources)[0].gpuGuests, {ssh: {target: 'root@worker.local'}});
   assert.equal(widgetSources('omlx', 'o2', config.sources)[0].name, 'Laptop');
-  assert.equal(widgetSources('unraid', 'u1', config.sources).length, 1);
+  assert.deepEqual(config.sources.find(s => s.id === 'u1'), {id: 'u1', kind: 'plugin.dashledge.unraid', name: 'Tower', address: 'http://tower.local:8043/api/v1/'});
 });
 
 test('an upgraded layout gets no duplicate dashboard pages', () => {

@@ -65,6 +65,8 @@ Every widget with its own view is a **package**: a folder with a `widget.json` m
 
 Proxmox has moved to `plugin.dashledge.proxmox`. Its GPU load over SSH is dropped; pair a Host Helper on the GPU machine with ComfyUI or System instead. Its hand-off's `carry` turns each GPU guest it kept into GPU load over SSH on the ComfyUI connection at the same host, unless that connection already has one. AI Plan Monitor, Parallels and Reminders read this Mac, so they stay bundled.
 
+Unraid has moved to `plugin.dashledge.unraid`. It reads the same Unraid Management Agent at the same address with the same bearer token, so its hand-off needs no `carry`, and the credential moves with the connection.
+
 The validator refuses a collector in an installed or unpacked package. A view on its own (no data) is allowed too, bundled or installed: a bundled view-only package (Reminders) opens a feed with no collector process, and gets its data through bridge capabilities.
 
 ## How data reaches a view

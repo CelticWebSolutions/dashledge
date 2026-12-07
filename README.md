@@ -84,7 +84,7 @@ Each screenshot is one page at the EDGE’s native 2560 × 720. Open [dashledge.
   </tr>
   <tr>
     <td><img src="docs/screenshots/proxmox.jpg" alt="Proxmox cluster with running VMs, cluster load and node utilization"><br><b>Proxmox.</b> Nodes, VMs and cluster load, from the Plugin Directory.</td>
-    <td><img src="docs/screenshots/unraid.jpg" alt="Unraid array, performance graphs, disk health and Docker containers"><br><b>Unraid.</b> Array health, I/O and containers.</td>
+    <td><img src="docs/screenshots/unraid.jpg" alt="Unraid array, performance graphs, disk health and Docker containers"><br><b>Unraid.</b> Array health, I/O and containers, from the Plugin Directory.</td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/comfy.jpg" alt="ComfyUI render monitor with two workers rendering"><br><b>ComfyUI.</b> Render queues and GPU load per worker.</td>
@@ -264,7 +264,7 @@ The page selector marks pages with tiles that need a fix. In Settings, the **Ove
 
 | Widget | What you can see or do |
 | --- | --- |
-| Unraid | Check array health, storage activity, and containers. |
+| Unraid | Check array health, storage activity, and containers. Install it from the Plugin Directory; it replaces the built-in widget and keeps your placements and connection. |
 | Proxmox | Monitor cluster nodes, virtual machines and containers, and cluster load. Install it from the Plugin Directory; it replaces the built-in widget and keeps your placements and connection. |
 
 ## Connect a service

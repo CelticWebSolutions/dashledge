@@ -175,3 +175,31 @@ test('Proxmox GPU guests become GPU load over SSH on the ComfyUI connection on t
   // A second load changes nothing.
   assert.equal(handOff(config), false);
 });
+
+test('Unraid placements and connections move to the plugin with their address, so the credential follows', () => {
+  // What the retired bundled widget declared, and what plugin.dashledge.unraid 1.0.0 declares
+  // (dashledge-official-plugins, plugins/unraid/widget.json). The vault keys a credential by
+  // kind and endpoint(address), and the hand-off changes only the kind: the same auth and
+  // address handling mean the token Rust moves still answers at the same base.
+  const bundled = {auth: 'bearer', address: 'path', test: ['system', 'array']};
+  const plugin = {auth: 'bearer', address: 'path', test: ['system', 'array']};
+  assert.deepEqual(plugin, bundled);
+  const config = {
+    pages: [{id: 'p', name: 'Servers', preset: 'Two', slots: [
+      {id: 's1', kind: 'unraid', source: 'u1', volume: ''},
+      {id: 's2', kind: 'omlx', source: 'o1', volume: ''}]}],
+    sources: [
+      {id: 'u1', kind: 'unraid', name: 'Tower', address: 'http://tower.local:8043/api/v1/'},
+      {id: 'o1', kind: 'omlx', name: 'Studio', address: 'http://localhost:8000'},
+    ],
+    widgetDefaults: {unraid: 'u1'},
+    plugins: [],
+  };
+  assert.equal(handOff(config), true);
+  assert.deepEqual(config.pages[0].slots.map(s => [s.kind, s.source]), [['plugin.dashledge.unraid', 'u1'], ['omlx', 'o1']]);
+  assert.deepEqual(config.sources[0], {id: 'u1', kind: 'plugin.dashledge.unraid', name: 'Tower', address: 'http://tower.local:8043/api/v1/'});
+  assert.deepEqual(config.widgetDefaults, {'plugin.dashledge.unraid': 'u1'});
+  assert.deepEqual(config.handoffs, {'plugin.dashledge.unraid': {from: 'unraid', title: 'Unraid'}});
+  assert.equal(waitingHandoff(config, 'plugin.dashledge.unraid').from, 'unraid');
+  assert.equal(handOff(config), false);
+});
