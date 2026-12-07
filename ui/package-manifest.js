@@ -49,8 +49,7 @@ const capabilityLines = {
   media: 'Plays video and audio clips from that connection, such as game highlights, and keeps them on ' + thisComputerLower + ' for a while.',
   stream: 'Plays live streams from that connection, such as camera video or TV channels.',
   audio: 'Plays audiobooks and podcasts from that connection through ' + thisComputerLower + ', streaming as it goes, and keeps playing when you change pages until you pause or stop it.',
-  // Dashledge speaks only on the Mac for now (src-tauri/src/kokoro.rs AVAILABLE).
-  speech: 'Speak aloud: can say things in your Dashledge voice while it’s on screen.' + (onMac ? '' : ' Voice isn’t available on this system yet.'),
+  speech: 'Speak aloud: can say things in your Dashledge voice while it’s on screen.',
   // web_view.rs: macOS and Windows only for now.
   webview: 'Shows a web page you choose on the Edge, in a browser view of Dashledge’s own. Sign-ins stay in that view; the widget never sees the page, and the page can’t reach Dashledge.' +
     (system === 'linux' ? ' Web pages aren’t available on Linux yet.' : ''),

@@ -1,9 +1,9 @@
 //! Stand-ins, on systems other than the Mac, for the native code the Mac build links:
-//! the Objective-C in `*.m` (Apple Music, Photos, Reminders, Calendar, speech, Spaces,
-//! windows). Each answers the way the Mac's code does when a feature is unavailable, so the
-//! Rust that calls it needs no changes:
+//! the Objective-C in `*.m` (Apple Music, Photos, Reminders, Calendar, Spaces, windows).
+//! Speech has its own player off the Mac (`speech_player.rs`). Each answers the way the
+//! Mac's code does when a feature is unavailable, so the Rust that calls it needs no changes:
 //! - a null string: callers report the feature as unavailable and free nothing;
-//! - no GPU reading, no Reminders changes, no speech (it ends at once);
+//! - no GPU reading, no Reminders changes;
 //!
 //! A feature that gets a real implementation on another system replaces its stand-in.
 
@@ -72,10 +72,3 @@ pub extern "C" fn ew_watch_spaces(_changed: extern "C" fn()) {}
 pub extern "C" fn ew_desktop_window(_window: *mut c_void, _every_space: bool, _above: bool) {}
 #[no_mangle]
 pub extern "C" fn ew_window_aspect(_window: *mut c_void, _w: f64, _h: f64) {}
-/// A clip of no length: it has already finished.
-#[no_mangle]
-pub extern "C" fn speech_play_file(_path: *const c_char, _volume: f32) -> f64 {
-    0.0
-}
-#[no_mangle]
-pub extern "C" fn speech_stop() {}

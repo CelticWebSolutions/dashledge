@@ -28,6 +28,9 @@ test('the .rpm is built, checked and attached beside the .deb', () => {
   assert.equal(rpm.postInstallScript, deb.postInstallScript);
   assert.equal(rpm.postRemoveScript, deb.postRemoveScript);
   for (const dep of rpm.depends) assert.match(dep, /^lib[\w.-]+\.so\.\d+\(\)\(64bit\)$/);
+  // The voice's player (speech_player.rs) links ALSA, so the app needs it to start.
+  assert.ok(rpm.depends.includes('libasound.so.2()(64bit)'));
+  assert.deepEqual(deb.depends, ['libasound2'], 'libasound2t64 provides it on Ubuntu 24.04 and Debian 13');
   assert.match(packages, /rpm -qlp "\$rpm"/);
   assert.match(packages, /bundle\/rpm\/\*\.rpm/);
   assert.match(packages, /take "Dashledge-\$\{version\}-1\.x86_64\.rpm" "Dashledge-\$\{TAG\}-linux-x64\.rpm"/);

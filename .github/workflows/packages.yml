@@ -133,12 +133,13 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      # Tauri's Linux build dependencies, plus file for the AppImage bundler and rpm to check the .rpm.
+      # Tauri's Linux build dependencies, ALSA for the voice's player, plus file for the
+      # AppImage bundler and rpm to check the .rpm.
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev \
             libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev libsoup-3.0-dev \
-            libjavascriptcoregtk-4.1-dev pkg-config file rpm
+            libjavascriptcoregtk-4.1-dev libasound2-dev pkg-config file rpm
       # A release builds from nothing, with no cache another run left behind.
       - if: github.event_name != 'release'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

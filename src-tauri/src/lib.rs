@@ -30,6 +30,7 @@ mod photos;
 mod reminders;
 mod voice;
 mod kokoro;
+mod speech_player;
 mod pronounce;
 mod general;
 mod updater;
