@@ -38,6 +38,7 @@ import {dismissMenus} from './menus.js';
 import {pageWallpaper,wallpaperUrl,tileAlpha,TILE_STYLES,DEFAULT_DIM,DEFAULT_TILES} from './page-wallpaper.js';
 import {addBundledDmdPage,ensure,state,current,activate,save,invoke,el,button,field,select} from './common.js';
 import {loadPackages,packageInfo,installedPackages} from './packages.js';
+import {handoffTitle,waitingHandoff,finishHandoffs,forgetHandoffs} from './upgrade-handoff.js';
 await loadPackages();
 let config=ensure();
 if(syncInstalled(config,[...installedPackages.values()]))save(config);
@@ -48,6 +49,15 @@ let marketIds=new Set();
 async function syncLayout(){
   const list=await invoke('list_packages');
   if(syncInstalled(config,list)){save(config);syncSourceTables();if(tab!=='Marketplace')render()}
+  await completeHandoffs();
+}
+// A bundled widget that became a plugin (upgrade-handoff.js): once the plugin is installed,
+// Rust moves each of its connections' credentials over. One that fails tries again next time.
+async function completeHandoffs(){
+  if(!config.handoffs)return;
+  const {finished,error}=await finishHandoffs(config,invoke);
+  if(finished.length&&change(()=>forgetHandoffs(config,finished),false))syncSourceTables();
+  if(error)notice('Couldn’t move a saved connection to its new plugin: '+error);
 }
 function loadMarketIds(){invoke('marketplace_installed').then(ids=>{marketIds=new Set(ids);if(tab==='Widget Studio'||tab==='Studio')render()}).catch(()=>{})}
 loadMarketIds();
@@ -684,7 +694,7 @@ function layouts(){
   // A click target over each section of the live page: select, add, remove, or drop a widget.
   st.hits.replaceChildren(...p.slots.map((s,i)=>{
     const empty=s.kind==='empty';
-    const name=empty?'Empty section':titles[s.kind]||config.plugins.find(x=>x.id===s.kind)?.title||'Missing plugin';
+    const name=empty?'Empty section':titles[s.kind]||config.plugins.find(x=>x.id===s.kind)?.title||handoffTitle(config,s.kind)||'Missing plugin';
     const hit=el('div','stage-hit'+(i===index?' selected':'')+(empty?' empty':''));hit.dataset.index=i;hit.hidden=true;
     const b=button('',()=>{index=i;render();if(empty)pickWidget(config,kind=>assign(i,kind),{stateOf})},'stage-select');
     b.setAttribute('aria-pressed',String(i===index));b.setAttribute('aria-label',(empty?'Add a widget to':name+',')+' section '+(i+1));
@@ -1562,6 +1572,7 @@ function installSheet(info,install,after){
     const saved=change(()=>recordPackage(config,installedInfo),false);
     if(!saved)throw Error('Could not save this package.');
     syncSourceTables();loadMarketIds();
+    await completeHandoffs();
     try{await after?.()}catch{}
     if(steps)setTimeout(()=>continueSetup(installedInfo.id,steps));
   },old?'Update widget':'Install widget');
@@ -1726,7 +1737,7 @@ function preference(key,type){
 let appVersion='',updateState=null,updateRunning=false,signalsSeen='';
 const signals={access:null,display:null};
 const bundledNeedsSource=slot=>!!packageInfo.get(slot.kind)?.sources&&!config.sources.some(s=>s.kind===slot.kind&&s.id===slot.source);
-const kindTitle=kind=>widgetInfo(config,kind)?.title||titles[kind]||kind;
+const kindTitle=kind=>widgetInfo(config,kind)?.title||titles[kind]||handoffTitle(config,kind)||kind;
 function needsList(){
   return needsYou(config,{stateOf,titleOf:kindTitle,bundledNeedsSource,access:signals.access,display:signals.display,directTouch:general().directTouch,dockLock:general().dockLock});
 }
@@ -2611,7 +2622,7 @@ function render(){
   if(tab==='Desktop')desktopTab();
   if(tab==='Appearance')appearanceTab();
   if(tab==='Updates')updatesTab();
-  if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading:(text,actions)=>text==='Marketplace'?widgetsHeading('Marketplace',actions):heading(text,actions),notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()},localState:stateOf,openWidget:widgetSettings,openTab:go},marketState);
+  if(tab==='Marketplace')renderMarketplace({main,invoke,el,button,row,heading:(text,actions)=>text==='Marketplace'?widgetsHeading('Marketplace',actions):heading(text,actions),notice,installSheet,removePackage:(id,title,done)=>removePackage({kind:id,title,package:true},done),syncLayout,rerender:()=>{if(tab==='Marketplace')render()},localState:stateOf,openWidget:widgetSettings,openTab:go,handoff:id=>waitingHandoff(config,id)},marketState);
   if(tab==='Connections')connectionsTab();
   if(tab==='Voice')voiceTab();
   // A new screen starts at the top; a refresh of the same screen keeps its place.
@@ -2650,6 +2661,7 @@ loadGeneral().then(()=>{if(['Overview','Display','Desktop','Appearance','Updates
 refreshSignals().catch(()=>document.querySelector('#device-status').textContent='Status unavailable');
 window.addEventListener('focus',()=>refreshSignals().catch(()=>{}));
 loadCatalogQuietly();
+completeHandoffs().catch(()=>{});
 
 addBundledDmdPage().then(added=>{if(added)syncEditor()});
 

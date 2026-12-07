@@ -25,6 +25,7 @@ import {applyWallpaper,wallpaperIds} from './page-wallpaper.js';
 import {desktopParams,desktopTarget,MISSING} from './desktop-host.js';
 import {TOUCH_TEST_KEY,TOUCH_RESULT_KEY,readRequest,placeTarget,judge} from './touch-test.js';
 import {onMac,thisComputer} from './platform.js';
+import {waitingHandoff,handoffTitle} from './upgrade-handoff.js';
 // Where the page selector's Edit button opens Settings. index.html says Mac; other systems
 // say this computer.
 const editWhere=onMac?'Mac':'this computer';
@@ -136,7 +137,7 @@ function renderTile(t){
   // A placement's own colors override General on this tile only.
   const colors=shown(s).colors;
   applyTileColors(box,{colors});
-  const title=titles[kind]||custom?.title||'Missing plugin';box.style.setProperty('--accent',colors?.accent||custom?.accent||'var(--highlight)');
+  const title=titles[kind]||custom?.title||handoffTitle(config,kind)||'Missing plugin';box.style.setProperty('--accent',colors?.accent||custom?.accent||'var(--highlight)');
   if(slackWidgets[kind]){renderSlack(box,s);return}
   if(kind==='applemusic'){renderAppleMusic(box);return}
   if(kind==='googledesk'){renderGoogle(box,s.id);return}
@@ -145,6 +146,14 @@ function renderTile(t){
   if(kind==='shortcuts'){t.dispose??=mountShortcuts(box,s,items=>saveSection(t,'shortcuts',{shortcutPins:items}));return}
   if(kind==='spotify'){renderSpotify(box);return}
   if(kind==='rundmd'){t.dispose??=mountDmd(box);return}
+  // A bundled widget that became a plugin: the section waits for it to be installed.
+  const moved=waitingHandoff(config,kind);
+  if(moved){
+    const note=el('div','package-disabled');
+    note.append(el('strong','',moved.title+' moved to the Plugin Directory'),el('p','','Dashledge’s '+moved.title+' widget is now a plugin. Install it to bring back this section and its connection.'));
+    note.append(button('Install '+moved.title,()=>openSettingsAt({tab:'Marketplace',widget:kind}).catch(e=>{note.querySelector('p').textContent=String(e)})));
+    box.replaceChildren(note);return;
+  }
   // A placement whose package is gone, such as an unpacked folder removed from Studio
   // with no installed copy. It keeps its section until the package comes back.
   if(!custom&&kind!=='empty'&&!Object.hasOwn(titles,kind)){

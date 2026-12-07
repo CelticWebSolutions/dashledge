@@ -59,10 +59,11 @@ Every widget with its own view is a **package**: a folder with a `widget.json` m
 | **Connector** (`connector`) | Anyone | Package JavaScript in an isolated QuickJS runtime with no files, processes or modules; a 2-second watchdog on synchronous work and a 128 MiB memory limit | Only the connections' origins and the manifest's `hosts`; Rust adds the credential or session; no redirects; size caps; requests time out after 15 s unless `timeout` asks for up to 600 s |
 | **Collector** (`collector`) | Bundled packages only | Node with full access to this computer | Anything |
 
-**Plugins first.** New widgets that talk to a server are plugins: declarative, or a connector when they need more (see AGENTS.md → Plugins first). A collector is for widgets that need this computer itself. When a plugin can't do something, extend the platform with a manifest field or capability rather than writing a collector. Bundled collectors that only reach a server are candidates to migrate: Emby, Unraid and Weather. Some also read this Mac, so they need a replacement first:
-- Proxmox, for its guest GPU telemetry over SSH;
-- oMLX, for its `system_profiler` memory reading;
-- ComfyUI, for its SSH GPU reading. AI Plan Monitor and Reminders read this Mac, so they stay bundled until a local-access tier exists.
+**Plugins first.** New widgets that talk to a server are plugins: declarative, or a connector when they need more (see AGENTS.md → Plugins first). A collector is for widgets that need this computer itself. When a plugin can't do something, extend the platform with a manifest field or capability rather than writing a collector. Bundled collectors that reach a server move to first-party plugins: Proxmox, Emby, Unraid, Weather, ComfyUI and oMLX. What a collector read from a machine itself now comes from a paired [Host Helper](https://github.com/dgruhin-hrizn/dashledge-helper) connection (a `sources.types` entry with `setup.pairingCode`):
+- ComfyUI's GPU load, which it read over SSH;
+- oMLX's chip and core counts, which it read with `system_profiler`.
+
+Proxmox's GPU load over SSH is dropped; pair a Host Helper on the GPU machine with ComfyUI or System instead. AI Plan Monitor, Parallels and Reminders read this Mac, so they stay bundled.
 
 The validator refuses a collector in an installed or unpacked package. A view on its own (no data) is allowed too, bundled or installed: a bundled view-only package (Reminders) opens a feed with no collector process, and gets its data through bridge capabilities.
 
@@ -232,7 +233,14 @@ Nothing else in the app changes: `list_packages` registers it in the catalog, th
 1. Copy its view, then replace the collector with declarative routes or a connector that emits the same data shape, so the view changes as little as possible.
 2. Move its `auth`, `test`, labels and `displayName` into the plugin manifest.
 3. If the plugin needs something only the collector could do, add it to the platform first, in its own commit with tests.
-4. Say in the PR what happens to existing placements and saved connections. The plugin has a new `plugin.` ID, and connections are keyed by widget kind.
+4. Keep the bundled widget's `sources.address` mode in the plugin. A saved credential is keyed by the widget kind and the address as that mode resolves it, so the hand-off below finds it only at the same base.
+5. Build and release it as a first-party plugin (`plugin.dashledge.<name>`) and list it in the Plugin Directory before Dashledge ships the hand-off.
+6. In the Dashledge PR that retires the bundled package, add the pair to `handoffs` in `ui/upgrade-handoff.js` and to `HANDOFFS` in `src-tauri/src/handoff.rs`. `tests/upgrade-handoff.test.mjs` checks the two agree. The PR says what happens to existing placements and saved connections.
+
+**The hand-off** (`ui/upgrade-handoff.js`, `src-tauri/src/handoff.rs`) carries a retired widget's users over to its plugin:
+- **On load,** `handOff` moves every placement and saved connection of the old kind to the plugin's ID, with the placement's own settings, colours and chosen connection, and moves the widget's default connection. A hidden flag for the old widget goes. `config.handoffs` remembers the plugin's title until it's installed. An entry's `carry(config)` runs once before the move, for anything the plugin can't keep that another widget reads.
+- **Until the plugin is installed,** its sections on the Edge say it moved and open its Plugin Directory page. Overview lists it under Needs you, and the Plugin Directory lists it under Needs your attention. Nothing installs on its own: the install sheet is where the user approves what the plugin may do.
+- **After the install,** Settings calls `handoff_credential` for each connection's address. Rust moves the whole saved credential (token, username, CA certificate, SNMP settings) from the old kind to the plugin's ID at the same address, keeping one the user already saved for the plugin. It does this only for a pair `HANDOFFS` lists, and only when the installed copy is the one the Plugin Directory recorded, so a package from a file or an unpacked folder with the same ID never inherits the credential. The credential never passes through JavaScript. A move that fails, such as with the credential store locked, is tried again the next time Settings opens.
 
 **Speaking aloud (any widget):** declare `"speech"` in `permissions`, then call `await Dashledge.speech.say('Build finished')`. Dashledge speaks only with its natural voices (Kokoro), which the user downloads in **Settings › Voice**; the Mac's built-in voices are never used. The widget never picks the voice, volume or quiet hours; those are the user's, for the whole app. `say` resolves with `{spoken: false, reason}` on Windows and Linux, which can't speak yet, and before the voices are installed (`unavailable`), when muted (`muted`), in quiet hours (`quiet`) or within a second of another widget's line (`busy`), so treat speech as a bonus and keep anything important on screen too. Lines are one line of at most 500 characters, and only views on screen may speak. The pieces are:
 - `src-tauri/src/voice.rs`: Dashledge-wide settings (`voice.json`), the speaker thread (sentence by sentence, the next made while one plays), `speech_line` for widgets, and the reminder alert loop, which prepares each alert's audio two minutes early.

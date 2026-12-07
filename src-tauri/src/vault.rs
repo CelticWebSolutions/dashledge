@@ -324,6 +324,29 @@ pub fn set_ca(kind: &str, base: &reqwest::Url, ca: Option<String>) -> Result<(),
         Ok(())
     })
 }
+/// Move a retired bundled widget's saved credential to the plugin that replaced it, at the
+/// same address: token, username, certificate and SNMP settings together. An entry the
+/// plugin already has wins and the old one goes. Returns whether the plugin now holds a
+/// credential there. Only `handoff.rs` calls it, after checking the pair and the package.
+pub(crate) fn hand_over(from: &str, to: &str, base: &reqwest::Url) -> Result<bool, String> {
+    // Bring any legacy Keychain entry of the old kind into the vault first.
+    get(from, base)?;
+    transaction(|entries| Ok(move_entry(entries, &id(from, base), &id(to, base))))
+}
+fn move_entry(entries: &mut Entries, from: &str, to: &str) -> bool {
+    let old = entries.remove(from);
+    let held = |c: &Credential| c.key.is_some() || c.snmp.is_some();
+    if entries.get(to).is_some_and(held) {
+        return true;
+    }
+    match old.filter(held) {
+        Some(credential) => {
+            entries.insert(to.to_owned(), credential);
+            true
+        }
+        None => false,
+    }
+}
 /// Where a package's sign-in to a music service is kept: one entry per service and household.
 fn music_base(id: u32, household: &str) -> Result<reqwest::Url, String> {
     if !crate::smapi::household_ok(household) {
@@ -518,6 +541,29 @@ mod tests {
         assert!(decode(&key, &bytes).unwrap() == entries);
         *bytes.last_mut().unwrap() ^= 1;
         assert!(decode(&key, &bytes).is_err());
+    }
+    #[test]
+    fn a_hand_over_moves_the_whole_credential_once_and_never_overwrites_the_plugin_s_own() {
+        let full = Credential { key: Some("tok".into()), ca: Some("pem".into()), user: Some("me".into()), snmp: None, music: None };
+        let mut entries = Entries::default();
+        entries.insert("proxmox|https://pve.local:8006".into(), full.clone());
+        assert!(move_entry(&mut entries, "proxmox|https://pve.local:8006", "plugin.dashledge.proxmox|https://pve.local:8006"));
+        assert!(entries.get("plugin.dashledge.proxmox|https://pve.local:8006") == Some(&full));
+        assert!(!entries.contains_key("proxmox|https://pve.local:8006"));
+        // Running again changes nothing and still reports the plugin's credential.
+        let after = entries.clone();
+        assert!(move_entry(&mut entries, "proxmox|https://pve.local:8006", "plugin.dashledge.proxmox|https://pve.local:8006"));
+        assert!(entries == after);
+        // A credential the user already saved for the plugin is kept; the old one goes.
+        let mine = Credential { key: Some("new".into()), ..Default::default() };
+        entries.insert("plugin.dashledge.proxmox|https://b".into(), mine.clone());
+        entries.insert("proxmox|https://b".into(), full);
+        assert!(move_entry(&mut entries, "proxmox|https://b", "plugin.dashledge.proxmox|https://b"));
+        assert!(entries.get("plugin.dashledge.proxmox|https://b") == Some(&mine));
+        assert!(!entries.contains_key("proxmox|https://b"));
+        // Nothing saved: nothing to move, and no empty entry appears.
+        assert!(!move_entry(&mut entries, "proxmox|https://c", "plugin.dashledge.proxmox|https://c"));
+        assert!(!entries.contains_key("plugin.dashledge.proxmox|https://c"));
     }
     #[test]
     fn a_new_token_keeps_the_certificate_and_only_remove_clears_it() {
