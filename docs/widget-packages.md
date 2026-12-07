@@ -59,10 +59,11 @@ Every widget with its own view is a **package**: a folder with a `widget.json` m
 | **Connector** (`connector`) | Anyone | Package JavaScript in an isolated QuickJS runtime with no files, processes or modules; a 2-second watchdog on synchronous work and a 128 MiB memory limit | Only the connections' origins and the manifest's `hosts`; Rust adds the credential or session; no redirects; size caps; requests time out after 15 s unless `timeout` asks for up to 600 s |
 | **Collector** (`collector`) | Bundled packages only | Node with full access to this computer | Anything |
 
-**Plugins first.** New widgets that talk to a server are plugins: declarative, or a connector when they need more (see AGENTS.md → Plugins first). A collector is for widgets that need this computer itself. When a plugin can't do something, extend the platform with a manifest field or capability rather than writing a collector. Bundled collectors that only reach a server are candidates to migrate: Emby, Unraid and Weather. Some also read this Mac, so they need a replacement first:
-- Proxmox, for its guest GPU telemetry over SSH;
-- oMLX, for its `system_profiler` memory reading;
-- ComfyUI, for its SSH GPU reading. AI Plan Monitor and Reminders read this Mac, so they stay bundled until a local-access tier exists.
+**Plugins first.** New widgets that talk to a server are plugins: declarative, or a connector when they need more (see AGENTS.md → Plugins first). A collector is for widgets that need this computer itself. When a plugin can't do something, extend the platform with a manifest field or capability rather than writing a collector. Bundled collectors that reach a server move to first-party plugins: Proxmox, Emby, Unraid, Weather, ComfyUI and oMLX. What a collector read from a machine itself now comes from a paired [Host Helper](https://github.com/dgruhin-hrizn/dashledge-helper) connection (a `sources.types` entry with `setup.pairingCode`):
+- ComfyUI's GPU load, which it read over SSH;
+- oMLX's chip and core counts, which it read with `system_profiler`.
+
+Proxmox's GPU load over SSH is dropped; pair a Host Helper on the GPU machine with ComfyUI or System instead. AI Plan Monitor, Parallels and Reminders read this Mac, so they stay bundled.
 
 The validator refuses a collector in an installed or unpacked package. A view on its own (no data) is allowed too, bundled or installed: a bundled view-only package (Reminders) opens a feed with no collector process, and gets its data through bridge capabilities.
 
