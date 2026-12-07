@@ -104,7 +104,7 @@ jobs:
           7z l "$installer" > contents.txt
           grep -Ei 'runtime[\\/]node\.exe' contents.txt
           grep -Ei 'runtime[\\/]Node\.LICENSE' contents.txt
-          grep -Ei 'widgets[\\/]packages[\\/]weather[\\/]widget\.json' contents.txt
+          grep -Ei 'widgets[\\/]packages[\\/]reminders[\\/]widget\.json' contents.txt
           if grep -Ei 'widget-runtime|\.tar\.xz|node-v24.*\.zip' contents.txt; then echo 'The download cache was packaged.'; exit 1; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
