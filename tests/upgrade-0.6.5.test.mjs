@@ -7,7 +7,7 @@ import {widgetSources} from '../ui/original-widgets.js';
 import {handOff, waitingHandoff} from '../ui/upgrade-handoff.js';
 
 // A layout saved by Dashledge 0.6.5, before bundled widgets were packages. Loading it
-// runs the hand-offs, as every load does: Proxmox has since become a plugin.
+// runs the hand-offs, as every load does: Proxmox and ComfyUI have since become plugins.
 const saved = () => ({
   version: 1, originalDashboards: true,
   pages: [
@@ -37,7 +37,8 @@ const loaded = () => { const config = saved(); handOff(config); return config; }
 test('every 0.6.5 placement still resolves to a bundled widget, or waits for its plugin', () => {
   const config = loaded();
   for (const page of config.pages) for (const slot of page.slots) {
-    if (slot.kind === 'plugin.dashledge.proxmox') { assert.equal(waitingHandoff(config, slot.kind).from, 'proxmox'); continue; }
+    const moved = {'plugin.dashledge.proxmox': 'proxmox', 'plugin.dashledge.comfyui': 'comfy'}[slot.kind];
+    if (moved) { assert.equal(waitingHandoff(config, slot.kind).from, moved); continue; }
     assert.ok(installed(config, slot.kind), slot.kind + ' is installed');
     const info = widgetInfo(config, slot.kind);
     assert.equal(info.title, titles[slot.kind]);
@@ -50,8 +51,11 @@ test('saved connections and defaults still apply', () => {
   const config = loaded();
   assert.deepEqual(connectionsFor(config, 'omlx').map(s => s.id), ['o1', 'o2']);
   assert.equal(defaultSource(config, 'omlx'), 'o2');
-  assert.deepEqual(widgetSources('comfy', 'c1', config.sources).map(s => s.name), ['Worker', 'Worker 2']);
-  assert.deepEqual(widgetSources('comfy', 'c1', config.sources)[0].gpuGuests, {ssh: {target: 'root@worker.local'}});
+  // ComfyUI's connections wait for its plugin; the Proxmox guest on its worker could only
+  // become GPU load over SSH, which the plugin doesn't read, so it's named for Host Helper.
+  assert.deepEqual(config.sources.filter(s => s.kind === 'plugin.dashledge.comfyui').map(s => [s.id, s.type, s.gpuSsh]),
+    [['c1', 'comfyui', undefined], ['c2', 'comfyui', undefined]]);
+  assert.match(waitingHandoff(config, 'plugin.dashledge.comfyui').note, /Pair Dashledge Host Helper on worker\.local/);
   assert.equal(widgetSources('omlx', 'o2', config.sources)[0].name, 'Laptop');
   assert.equal(widgetSources('unraid', 'u1', config.sources).length, 1);
 });

@@ -33,8 +33,8 @@ export function widgetSources(kind, selected, sources) {
   if (!limit) return [];
   const primary = sources.find(source => source.kind === kind && source.id === selected);
   if (!primary) return [];
-  // ComfyUI's render wall pairs workers and oMLX's switcher lists every saved server,
-  // up to the connection count each manifest declares.
+  // oMLX's switcher lists every saved server, up to the connection count its manifest
+  // declares.
   const endpoints = new Set();
   return [primary, ...sources.filter(source => source.kind === kind)]
     .filter(source => {
@@ -46,12 +46,8 @@ export function widgetSources(kind, selected, sources) {
     .slice(0, limit)
     .map(source => {
       // Collectors label workers and servers with this; a blank name means automatic.
-      const {address, gpuGuests} = source, name = connectionLabel(source);
-      if (kind === 'comfy') {
-        // GPU telemetry for a worker: SSH from its connection.
-        if (source.gpuSsh?.target) return {name, address, gpuGuests: {ssh: source.gpuSsh}};
-      }
-      return source.type ? {name, address, gpuGuests, type: source.type} : {name, address, gpuGuests};
+      const {address} = source, name = connectionLabel(source);
+      return source.type ? {name, address, type: source.type} : {name, address};
     });
 }
 

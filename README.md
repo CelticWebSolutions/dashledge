@@ -87,7 +87,7 @@ Each screenshot is one page at the EDGE’s native 2560 × 720. Open [dashledge.
     <td><img src="docs/screenshots/unraid.jpg" alt="Unraid array, performance graphs, disk health and Docker containers"><br><b>Unraid.</b> Array health, I/O and containers.</td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/comfy.jpg" alt="ComfyUI render monitor with two workers rendering"><br><b>ComfyUI.</b> Render queues and GPU load per worker.</td>
+    <td><img src="docs/screenshots/comfy.jpg" alt="ComfyUI render monitor with two workers rendering"><br><b>ComfyUI.</b> Render queues, live previews and GPU load, from the Plugin Directory.</td>
     <td align="center"><a href="https://dashledge.com"><b>Tap through the live demo →</b></a><br><sub>Spotify, Emby and more are on the site.</sub></td>
   </tr>
 </table>
@@ -258,7 +258,7 @@ The page selector marks pages with tiles that need a fix. In Settings, the **Ove
 | --- | --- |
 | AI Plan Monitor | See the tightest Claude or Codex allowance on a dial, when it resets, and whether your current pace runs it out before then. Each account shows its plan (Max, Pro, Plus…), its other windows, a reached limit and any banked Codex resets. An account without a reading says why, such as which profile to sign in to, and a reading that couldn’t be refreshed shows its age. The Edge shows readings only. Choose the accounts each placement shows, and name them, in its card on the **Edge** tab; one chosen account fills the tile. The list shows each account’s status and offers **Check now**. Sign in to Claude Code or Codex on your Mac. Dashledge bundles Anthropic’s Claude Agent and TypeScript SDKs and OpenAI’s Codex SDK to read subscription windows without sending prompts. It also discovers named profiles in `~/.claude-NAME` and `~/.codex-NAME` with their provider settings file. Provider artwork from LobeHub ships inside the app. |
 | oMLX | Watch live decode speed with request markers, memory split by loaded model, cache hits, and a week of usage. Load, unload and compare models by how they fit in memory. |
-| ComfyUI | Follow render queues and worker activity, and preview generated images. GPU load comes from the Crystools node, this Mac, or SSH to the ComfyUI host (NVIDIA, AMD, Intel, Apple or Windows counters), whichever answers first. A GPU guest saved on the old Proxmox widget becomes that worker’s SSH setting. |
+| ComfyUI | Follow render queues and worker activity, live sampler previews and the latest image. GPU load comes from Dashledge Host Helper paired on the ComfyUI machine, or the Crystools node. Install it from the Plugin Directory; it replaces the built-in widget and keeps your placements and connections. GPU load over SSH doesn’t carry over: Dashledge names the machines to pair Host Helper on. |
 
 ### Servers & storage
 

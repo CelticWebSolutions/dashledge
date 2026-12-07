@@ -77,8 +77,7 @@ test('Settings, the Edge, Run-DMD and the player name the computer by system', a
 
 test('bundled setup steps read right on every system', async () => {
   const steps = async kind => JSON.parse(await source('widgets/packages/' + kind + '/widget.json')).sources.setup.steps.join(' ');
-  const comfy = await steps('comfy'), omlx = await steps('omlx');
-  assert.match(comfy, /start it with --listen so Dashledge can reach it\./);
+  const omlx = await steps('omlx');
   assert.match(omlx, /usually http:\/\/localhost:8000 when Dashledge runs on the same Mac, otherwise the address of the Mac running oMLX\./);
-  assert.doesNotMatch(comfy + omlx, /this Mac/);
+  assert.doesNotMatch(omlx, /this Mac/);
 });

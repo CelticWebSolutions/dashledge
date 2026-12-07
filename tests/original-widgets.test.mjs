@@ -26,7 +26,7 @@ test('a fresh layout gets no AI Plan Monitor page; the other bundled widgets kee
   addOriginalPages(layout);
   const solo=kind=>layout.pages.filter(p=>p.slots.length===1&&p.slots[0].kind===kind).length;
   assert.equal(solo('plans'),0);
-  for(const kind of ['comfy','emby','omlx','unraid'])assert.equal(solo(kind),1,kind);
+  for(const kind of ['emby','omlx','unraid'])assert.equal(solo(kind),1,kind);
 });
 
 test('a layout that already has an AI Plan Monitor page keeps it',()=>{
@@ -36,12 +36,10 @@ test('a layout that already has an AI Plan Monitor page keeps it',()=>{
   assert.equal(layout.pages.filter(p=>p.slots.length===1&&p.slots[0].kind==='plans').length,1);
 });
 
-test('the worker wall and server selector start with the assigned endpoint',()=>{
-  const sources=['a','b','c','duplicate'].map(id=>({kind:'comfy',id,name:id,address:'http://'+(id==='duplicate'?'a':id)+'/'}));
-  const names=(kind,ids)=>widgetSources(kind,'b',ids).map(s=>s.name);
-  assert.deepEqual(names('comfy',sources),['b','a']);
-  assert.deepEqual(names('omlx',sources.map(s=>({...s,kind:'omlx'}))),['b','a','c']);
-  assert.deepEqual(widgetSources('comfy','removed',sources),[]);
+test('the server selector starts with the assigned endpoint',()=>{
+  const sources=['a','b','c','duplicate'].map(id=>({kind:'omlx',id,name:id,address:'http://'+(id==='duplicate'?'a':id)+'/'}));
+  assert.deepEqual(widgetSources('omlx','b',sources).map(s=>s.name),['b','a','c']);
+  assert.deepEqual(widgetSources('omlx','removed',sources),[]);
 });
 
 test('model action uses the selected server, acknowledges the viewer and consumes a tap once',async()=>{
@@ -60,16 +58,6 @@ test('model action uses the selected server, acknowledges the viewer and consume
     assert.equal(controls.receipts()[viewer].id,tap.id);
     assert.equal(controls.receipts()[viewer].status,'success');
   }finally{await rm(dir,{recursive:true,force:true});}
-});
-
-test('a ComfyUI connection’s SSH telemetry reaches its collector', () => {
-  const sources = [
-    {id: 'c1', kind: 'comfy', name: 'Worker', address: 'http://worker.local:8188', gpuSsh: {target: 'me@worker.local'}},
-    {id: 'c2', kind: 'comfy', name: 'Plain', address: 'http://plain.local:8188'},
-  ];
-  const [worker, plain] = widgetSources('comfy', 'c1', sources);
-  assert.deepEqual(worker.gpuGuests, {ssh: {target: 'me@worker.local'}});
-  assert.equal(plain.gpuGuests, undefined);
 });
 
 test('an installed package gets its chosen connection first, then its others, one per address', () => {

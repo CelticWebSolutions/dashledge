@@ -33,10 +33,9 @@ test('the observer ZIP holds one dashledge_observer folder with its README and L
   ]);
 });
 
-test('the ComfyUI widget links the observer download', () => {
-  const manifest = JSON.parse(readFileSync(new URL('../widgets/packages/comfy/widget.json', import.meta.url), 'utf8'));
+// The ComfyUI plugin (dashledge-official-plugins) links this download from its connection form.
+test('the observer download is linked from its README and attached by the release workflow', () => {
   const url = 'https://github.com/dgruhin-hrizn/dashledge/releases/latest/download/dashledge-comfyui-observer.zip';
-  assert.deepEqual(manifest.sources.setup.link, {label: 'Download the Dashledge observer', url});
   const readme = readFileSync(new URL('../integrations/comfyui-observer/README.md', import.meta.url), 'utf8');
   assert.ok(readme.includes(`[Download the Dashledge observer](${url})`));
   const workflow = readFileSync(new URL('../.github/workflows/comfyui-observer.yml', import.meta.url), 'utf8');

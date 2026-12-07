@@ -7,10 +7,12 @@
 //
 // `handoffs` maps a retired bundled kind to {id, title, carry?}. `carry(config)` runs once,
 // before the move, for anything the bundled widget kept that the plugin can't, such as
-// settings another widget reads. Keep the pairs in step with HANDOFFS in handoff.rs;
-// tests/upgrade-handoff.test.mjs checks they agree.
+// settings another widget reads. A carry that returns text has left something behind: the
+// text says what, and shows wherever the hand-off waits for its plugin. Keep the pairs in
+// step with HANDOFFS in handoff.rs; tests/upgrade-handoff.test.mjs checks they agree.
 export const handoffs = {
   proxmox: {id: 'plugin.dashledge.proxmox', title: 'Proxmox', carry: carryGpuGuests},
+  comfy: {id: 'plugin.dashledge.comfyui', title: 'ComfyUI', carry: carryComfyGpu},
 };
 
 // The bundled Proxmox widget kept SSH destinations for its GPU guests, and the bundled
@@ -32,6 +34,28 @@ export function carryGpuGuests(config) {
   for (const source of sources) if (source?.kind === 'proxmox') delete source.gpuGuests;
 }
 
+// The bundled ComfyUI read GPU load over SSH (`gpuSsh` on its connection, or a Proxmox GPU
+// guest on its worker's host). The plugin reads it from Dashledge Host Helper, paired as a
+// connection of its own with a token Dashledge can't make up, so SSH doesn't carry over:
+// each setting goes, and the note names the machines to pair a helper on. Proxmox's guests
+// are folded in first, so the order the two hand-offs run in doesn't matter. The saved
+// connections become the plugin's `comfyui` type, the one they always were.
+export function carryComfyGpu(config) {
+  carryGpuGuests(config);
+  const hosts = [];
+  for (const source of config.sources || []) {
+    if (source?.kind !== 'comfy') continue;
+    source.type ??= 'comfyui';
+    const target = source.gpuSsh?.target;
+    delete source.gpuSsh;
+    const host = typeof target === 'string' ? target.split('@').pop().toLowerCase() : '';
+    if (host && !hosts.includes(host)) hosts.push(host);
+  }
+  if (!hosts.length) return undefined;
+  const list = hosts.length === 1 ? hosts[0] : hosts.slice(0, -1).join(', ') + ' and ' + hosts.at(-1);
+  return 'GPU load over SSH doesn’t move to the plugin. Pair Dashledge Host Helper on ' + list + ' for GPU load.';
+}
+
 // Move a retired widget's placements, connections and defaults to its plugin. Runs on
 // every load and changes nothing once applied. Returns whether it changed the layout.
 export function handOff(config, table = handoffs) {
@@ -40,11 +64,11 @@ export function handOff(config, table = handoffs) {
     const slots = (config.pages || []).flatMap(page => page.slots || []).filter(slot => slot?.kind === from);
     const sources = (config.sources || []).filter(source => source?.kind === from);
     if (slots.length || sources.length) {
-      plugin.carry?.(config);
+      const note = plugin.carry?.(config);
       for (const slot of slots) slot.kind = plugin.id;
       for (const source of sources) source.kind = plugin.id;
       // The plugin's own catalog entry arrives with the install; until then this names it.
-      config.handoffs = {...config.handoffs, [plugin.id]: {from, title: plugin.title}};
+      config.handoffs = {...config.handoffs, [plugin.id]: {from, title: plugin.title, ...(typeof note === 'string' ? {note} : {})}};
       changed = true;
     }
     if (config.widgetDefaults && from in config.widgetDefaults) {

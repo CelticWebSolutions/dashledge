@@ -26,8 +26,6 @@ use tempfile::TempDir;
 pub struct Source {
     name: String,
     address: String,
-    #[serde(default)]
-    gpu_guests: Value,
     /// The manifest's connection type this connection was made for, if it has types.
     #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
     source_type: Option<String>,
@@ -193,7 +191,7 @@ fn launch(kind: &str, sources: &[Source], assets: &Path, node: &Path) -> Result<
         // the same one Test uses.
         let (key, ca) = widget_credentials(kind, &endpoint(&source.address)?)?;
         let base = resolve(kind, &source.address)?;
-        settings.push(json!({"address":base.as_str(),"name":source.name,"key":key,"ca":ca,"gpuGuests":source.gpu_guests,"type":source.source_type}));
+        settings.push(json!({"address":base.as_str(),"name":source.name,"key":key,"ca":ca,"type":source.source_type}));
     }
     let directory = collector_dir().map_err(|e| e.to_string())?;
     let child = match &plan.entry {

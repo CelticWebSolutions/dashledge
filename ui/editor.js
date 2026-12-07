@@ -877,15 +877,7 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
     level.value=info.level;if(info.authProtocol)authProtocol.value=info.authProtocol;if(info.privProtocol)privProtocol.value=info.privProtocol;
     privacySaved=!!info.privacySaved;describe();
   }).catch(()=>{});
-  // ComfyUI: optional SSH access to the worker for GPU load when Crystools isn't installed.
-  const sshTarget=input(existing?.gpuSsh?.target||''),sshKey=input(existing?.gpuSsh?.identityFile||'');
-  sshTarget.placeholder='user@worker.local';sshKey.placeholder='~/.ssh/id_ed25519 (optional)';
   const extra=[];
-  if(kind==='comfy'){
-    const more=el('details','connection-more');more.open=!!existing?.gpuSsh;
-    more.append(el('summary','','GPU load over SSH'),el('p','sub','GPU load comes from the Crystools node when it’s installed, or from '+thisComputerLower+' when ComfyUI runs here. Otherwise add SSH access to the worker.'),field('SSH destination',sshTarget),field('SSH key file',sshKey));
-    extra.push(more);
-  }
   // A CA certificate, for a package whose requests Dashledge makes itself (no collector,
   // so data, actions, connector, streams and images all trust it) or whose collector says
   // it trusts one. Offered for an https:// address on a form that signs in.
@@ -923,13 +915,6 @@ function sourceForm(widget,existing,{step=null,onSaved=null}={}){
     if(typed)obj.type=typePicker.value;
     if(existing?.widgets)obj.widgets=existing.widgets;
     if(existing?.owner||(!existing&&kind==='json'))obj.owner=existing?.owner||widget;
-    if(existing?.gpuGuests&&existing.kind===obj.kind&&existing.address===obj.address)obj.gpuGuests=existing.gpuGuests;
-    if(kind==='comfy'&&sshTarget.value.trim()){
-      const target=sshTarget.value.trim(),identityFile=sshKey.value.trim();
-      if(!/^(?:[a-z_][a-z0-9_.-]*@)?[a-z0-9][a-z0-9.-]*$/i.test(target))throw Error('Enter the SSH destination as user@host');
-      if(identityFile&&!/^(~|\/)[^\0]*$/.test(identityFile))throw Error('Enter the full path of the SSH key file');
-      obj.gpuSsh=identityFile?{target,identityFile}:{target};
-    }
     const user=f.username?username.value.trim():'',key=f.credential&&!secretRow.field.hidden?secret.value:'';
     // SNMPv3 settings first: Rust refuses an incomplete set before anything is saved.
     if(f.snmp?.version==='v3'){
@@ -1314,7 +1299,6 @@ function connections(widget){
     if(s.id===fallback)tags.append(el('span','service-default','Default'));
     details.append(tags);
     details.append(el('code','endpoint',s.address));
-    if(s.gpuGuests)details.append(el('small','sub',Object.keys(s.gpuGuests).length+' saved guest SSH mappings'));
     const test=button('Test',async()=>{
       test.disabled=true;said('Testing…');
       try{await invoke('source_read',{kind:s.kind,address:s.address,sourceType:s.type||null});said('Connected')}
