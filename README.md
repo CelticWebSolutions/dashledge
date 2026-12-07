@@ -128,7 +128,7 @@ shasum -a 256 -c Dashledge-v<version>-macOS-arm64.zip.sha256
 Each release also has a Windows installer and Linux packages, beside the Mac build, on the [latest release](https://github.com/dgruhin-hrizn/dashledge/releases/latest) page. Some widgets, such as Reminders and Parallels, need a Mac and don't appear there. Some Mac features are left out on purpose: Voice, macOS permissions and the **Mac access** list in Connections, and the **Dock** card. Touch works on both: on Windows the EDGE's touch panel stays the system's own touchscreen, and Linux has direct touch.
 
 - **Windows:** download `Dashledge-v<version>-windows-x64-setup.exe`, or `Dashledge-v<version>-windows-arm64-setup.exe` on a Windows on Arm PC, and run it. The installer isn't code-signed yet, so the first time Windows says **Windows protected your PC**. Choose **More info**, then **Run anyway**. On a PC with **Smart App Control** turned on, Windows blocks unsigned apps without offering that choice. Releases before 0.42.0 have only the x64 installer, which Windows on Arm runs too.
-- **Linux:** pick the package for your system:
+- **Linux:** pick the package for your system. Each comes for x64 and, from 0.42.1, for Arm (`linux-arm64` in place of `linux-x64`):
   - **Debian, Ubuntu and Mint:** download `Dashledge-v<version>-linux-x64.deb` and run `sudo apt install ./Dashledge-v<version>-linux-x64.deb`.
   - **Fedora and RHEL:** download `Dashledge-v<version>-linux-x64.rpm` and run `sudo dnf install ./Dashledge-v<version>-linux-x64.rpm`. On openSUSE, run `sudo zypper install ./Dashledge-v<version>-linux-x64.rpm`.
   - **Any other distribution:** download `Dashledge-v<version>-linux-x64.AppImage`, make it executable and run it.

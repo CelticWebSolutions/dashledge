@@ -56,3 +56,20 @@ test('an Arm Windows installer is built natively, checked and attached beside th
   const general = readFileSync(new URL('../src-tauri/src/general.rs', import.meta.url), 'utf8');
   assert.match(general, /format!\("Dashledge-\{tag\}-windows-arm64-setup\.exe"\)/);
 });
+
+// Linux on Arm gets its own AppImage, .deb and .rpm, built natively so each carries the Arm
+// Node: an x64 package can't run on Arm Linux, so an Arm copy is offered only these
+// (general::release_asset), under the names the attach job gives them.
+test('Arm Linux packages are built natively, checked and attached beside the x64 ones', () => {
+  assert.match(packages, /\{name: Package \(Linux\), runner: ubuntu-24\.04, arch: x64, deb: amd64, rpm: x86_64, appimage: amd64, elf: x86-64, rust: x86_64-unknown-linux-gnu, node: x64\}/);
+  assert.match(packages, /\{name: Package \(Linux Arm\), runner: ubuntu-24\.04-arm, arch: arm64, deb: arm64, rpm: aarch64, appimage: aarch64, elf: aarch64, rust: aarch64-unknown-linux-gnu, node: arm64\}/);
+  assert.equal([...packages.matchAll(/grep -qx 'host: \$\{\{ matrix\.rust \}\}' rustc\.txt/g)].length, 2, 'both jobs check the toolchain is native');
+  assert.match(packages, /file src-tauri\/target\/release\/edge-starter src-tauri\/runtime\/node/);
+  assert.match(packages, /grep -c 'ELF 64-bit\.\*\$\{\{ matrix\.elf \}\}' elf\.txt\)" = 2/);
+  assert.match(packages, /name: dashledge-linux-\$\{\{ matrix\.arch \}\}-unsigned/);
+  for (const [built, asset] of [['Dashledge_${version}_aarch64.AppImage', 'linux-arm64.AppImage'], ['Dashledge_${version}_arm64.deb', 'linux-arm64.deb'], ['Dashledge-${version}-1.aarch64.rpm', 'linux-arm64.rpm']]) {
+    assert.ok(packages.includes(`take "${built}" "Dashledge-\${TAG}-${asset}"`), asset);
+  }
+  const general = readFileSync(new URL('../src-tauri/src/general.rs', import.meta.url), 'utf8');
+  for (const kind of ['AppImage', 'deb', 'rpm']) assert.ok(general.includes(`format!("Dashledge-{tag}-linux-{arch}.${kind}")`), kind);
+});
