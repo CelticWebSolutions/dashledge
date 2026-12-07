@@ -18,18 +18,12 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, CString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::Manager;
-
-extern "C" {
-    fn speech_play_file(path: *const c_char, volume: f32) -> f64;
-    fn speech_stop();
-}
 
 /// The longest line a widget may have spoken.
 pub const MAX_SPEECH: usize = 500;
@@ -203,10 +197,7 @@ fn prepare_line(text: &str, dir: &Path) -> (String, Option<PathBuf>) {
 }
 
 fn play(file: &Path, volume: f32) -> f64 {
-    match CString::new(file.to_string_lossy().as_bytes()) {
-        Ok(path) => unsafe { speech_play_file(path.as_ptr(), volume) },
-        Err(_) => 0.0,
-    }
+    crate::speech_player::play(file, volume)
 }
 
 /// Says one line. Its sentences are made two at a time, each in its own file, and
@@ -255,7 +246,7 @@ fn speak_now(text: &str, voice: &Voice, queued: u64) {
             let seconds = play(&file, voice.volume);
             playing_until = Instant::now() + Duration::from_secs_f64(seconds.max(0.0)) + Duration::from_millis(80);
         }
-        // AVAudioPlayer has read the file by now; it never piles up.
+        // The player has read the whole file by now; it never piles up.
         let _ = std::fs::remove_file(&file);
     }
     std::thread::sleep(playing_until.saturating_duration_since(Instant::now()));
@@ -481,7 +472,7 @@ fn save(next: Voice) -> Result<Voice, String> {
     }
     std::fs::write(&store.path, json).map_err(|e| e.to_string())?;
     if next.muted {
-        unsafe { speech_stop() };
+        crate::speech_player::stop();
     }
     store.voice = next.clone();
     Ok(next)
@@ -494,7 +485,7 @@ pub fn voice_settings() -> Value {
     serde_json::json!({
         "settings": current(),
         "voices": voice_list(),
-        "natural": {"status": crate::kokoro::status(), "sizeMb": crate::kokoro::download_mb(), "available": crate::kokoro::AVAILABLE},
+        "natural": {"status": crate::kokoro::status(), "sizeMb": crate::kokoro::download_mb(), "available": crate::kokoro::available()},
         "sample": SAMPLE,
     })
 }
@@ -524,7 +515,7 @@ pub async fn voice_install() -> Result<(), String> {
 
 #[tauri::command]
 pub fn voice_remove() -> Result<(), String> {
-    unsafe { speech_stop() };
+    crate::speech_player::stop();
     crate::kokoro::remove()?;
     let _ = std::fs::remove_dir_all(audio_dir());
     Ok(())
@@ -567,7 +558,7 @@ pub fn speech_line(text: String) -> Value {
 pub fn speech_stop_all() {
     // First, so the speaker skips what's queued and stops between sentences.
     STOPS.fetch_add(1, Ordering::SeqCst);
-    unsafe { speech_stop() };
+    crate::speech_player::stop();
 }
 
 #[cfg(test)]

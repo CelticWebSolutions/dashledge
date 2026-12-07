@@ -64,14 +64,13 @@ let tab='Overview',chosen=current(config).id,index=0,undo=[],statusTimer,trayCat
 const main=document.querySelector('#editor');
 // Route keys (settings-route.js) name every screen: keep them stable. The top bar maps them (paintNav).
 // Tabs that were split or merged, so an old route or button still lands somewhere.
-// Off the Mac Dashledge can't speak yet, so Voice isn't there and its route opens Display.
-const tabAlias={General:'Display',About:'Updates',...(onMac?{}:{Voice:'Display'})};
+const tabAlias={General:'Display',About:'Updates'};
 const sourcesStatus=new Map();
 function decorated(label,action,symbol,cls=''){const b=button(label,action,cls);b.prepend(icon(symbol));return b}
 function heading(text,actions){const h=el('header','admin-heading');h.append(el('h1','',text));if(actions)h.append(actions);return h}
-// This Mac (This computer off the Mac): Display & touch, Appearance and Voice, one switch
-// apart; Voice only on the Mac. The keys are routes.
-const macTabs=[['Display','Display & touch'],['Appearance','Appearance'],...(onMac?[['Voice','Voice']]:[])];
+// This Mac (This computer off the Mac): Display & touch, Appearance and Voice, one switch apart.
+// The keys are routes.
+const macTabs=[['Display','Display & touch'],['Appearance','Appearance'],['Voice','Voice']];
 function macHeading(current,actions){
   const h=heading(thisComputer,actions),views=el('div','segments mac-switch');
   views.setAttribute('role','group');views.setAttribute('aria-label',thisComputer);
@@ -2482,7 +2481,7 @@ function voiceTab(){
   main.append(macHeading('Voice'));
   const intro=el('section','panel voice-intro');
   intro.append(el('h2','','Dashledge can talk'),
-    el('p','','Dashledge can say your reminders out loud when they’re due, and read out what widgets want you to hear. It speaks with Kokoro, a free, natural-sounding voice that runs entirely on this Mac. What it says is never sent anywhere.'),
+    el('p','','Dashledge can say your reminders out loud when they’re due, and read out what widgets want you to hear. It speaks with Kokoro, a free, natural-sounding voice that runs entirely on '+thisComputerLower+'. What it says is never sent anywhere.'),
     el('p','sub','Dashledge stays silent until you download the natural voices. Everything on this page applies to the whole app.'));
   const install=panel('Natural voices'),choose=panel('Voice and volume'),quiet=panel('Quiet hours');
   const how=panel('How it works'),who=panel('What can speak');
@@ -2497,8 +2496,16 @@ function voiceTab(){
     const {settings:v,voices,natural}=data,status=natural.status,ready=status.state==='ready';
     // Natural voices: download, progress, remove.
     const state=el('div','voice-natural'),text=el('div','voice-natural-text');
+    // No speech runtime is published for this processor (an Intel Mac, a 32-bit system).
+    if(!natural.available&&!ready){
+      text.append(el('strong','','Not available'),el('small','sub','The speech engine isn’t made for '+thisComputerLower+'’s processor, so Dashledge can’t speak here.'));
+      state.append(text);
+      install.replaceChildren(el('h2','','Natural voices'),state);
+      choose.hidden=quiet.hidden=true;
+      return;
+    }
     text.append(el('strong','',ready?'Installed':status.state==='downloading'?'Downloading…':status.state==='failed'?'Download failed':'Not installed'),
-      el('small','sub',ready?'Eleven voices, US and UK, about '+Math.round(natural.sizeMb*1.5)+' MB on this Mac.'
+      el('small','sub',ready?'Eleven voices, US and UK, about '+Math.round(natural.sizeMb*1.5)+' MB on '+thisComputerLower+'.'
         :status.state==='downloading'?Math.round(status.progress*100)+'% of about '+natural.sizeMb+' MB'
         :status.state==='failed'?status.detail
         :'A free download of about '+natural.sizeMb+' MB from the open-source sherpa-onnx project.'));
@@ -2517,7 +2524,7 @@ function voiceTab(){
     const hear=button('Hear it',()=>invoke('voice_test',{patch:null}).catch(e=>notice(String(e))));hear.disabled=!ready;
     choose.replaceChildren(el('h2','','Voice and volume'),settingRow('Voice',pick),settingRow('Volume',volume,hear),
       settingRow('Mute Dashledge’s voice',toggle('voice-muted',v.muted,on=>update({muted:on}))),
-      el('small','sub',ready?'Hear it says: “'+data.sample+'” Volume and mute change only Dashledge, never your Mac’s volume.':'Download the natural voices to choose one.'));
+      el('small','sub',ready?'Hear it says: “'+data.sample+'” Volume and mute change only Dashledge, never '+(onMac?'your Mac’s':'the system')+' volume.':'Download the natural voices to choose one.'));
     // Quiet hours.
     const from=el('input'),until=el('input');
     for(const [input,key] of [[from,'quietStart'],[until,'quietEnd']]){
@@ -2530,7 +2537,7 @@ function voiceTab(){
     if(status.state==='downloading')timer=setTimeout(load,1000);
   }
   how.append(bullets([
-    'Each line is made on this Mac in about a second by the speech engine, which then closes. Nothing stays in memory between lines.',
+    'Each line is made on '+thisComputerLower+' in about a second by the speech engine, which then closes. Nothing stays in memory between lines.',
     'Longer lines start with their first sentence while the rest is made. Reminders are prepared a minute or two early, so they play right on time.',
     'Numbers, times, money and symbols are read as words (“9:30 AM” is “nine thirty a m”). Names and words the voice doesn’t know get a pronunciation worked out from their spelling, so nothing is skipped.',
     'Audio is a few working files that are overwritten each time and cleared when Dashledge starts. No recordings are kept.',

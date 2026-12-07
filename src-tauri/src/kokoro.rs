@@ -1,16 +1,21 @@
 //! Natural voices: Kokoro-82M (Apache-2.0) run by sherpa-onnx (Apache-2.0), downloaded
 //! on request from the official k2-fsa/sherpa-onnx GitHub releases and never bundled.
-//! Every file is checked against a pinned SHA-256 before it is unpacked.
+//! Every file is checked against a pinned SHA-256 before it is unpacked, and unpacking
+//! (in Rust, on every system) refuses links and paths that leave the folder.
 //!
 //! Speaking runs the downloaded `sherpa-onnx-offline-tts` as a separate process for
-//! each line, writing a WAV that `speech.m` plays at Dashledge's own volume. Nothing
-//! stays in memory between lines, and a separate process means macOS never has to
-//! load unsigned code into Dashledge itself.
+//! each line, writing a WAV that `speech_player.rs` plays at Dashledge's own volume.
+//! Nothing stays in memory between lines, and a separate process means macOS never has
+//! to load unsigned code into Dashledge itself.
+//!
+//! The runtime is the one prebuilt for this system (`runtime_for`): the Mac on Apple
+//! silicon, and Windows and Linux on x64 and Arm. The model and dictionary are the same
+//! everywhere.
 
 use ring::digest::{Context, SHA256};
 use serde::Serialize;
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::io::{Read, Write};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
@@ -22,30 +27,94 @@ struct Download {
     size: u64,
 }
 
-const DOWNLOADS: [Download; 3] = [
-    Download {
-        name: "model",
-        url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-en-v0_19.tar.bz2",
-        sha256: "c9f0dd393615805b0bab050c340834d5e684e732aec91c0e860cd30e982c08bd",
-        size: 103_000_000,
-    },
-    Download {
-        name: "runtime",
-        url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-osx-arm64-shared.tar.bz2",
-        sha256: "14afb4ed15dc4f376c69be5a795039824e47f5ffcfc2488556f796ecaf420d07",
-        size: 21_000_000,
-    },
-    Download {
-        name: "lexicon",
-        url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt",
-        sha256: "8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a",
-        size: 6_500_000,
-    },
+const MODEL: Download = Download {
+    name: "model",
+    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-en-v0_19.tar.bz2",
+    sha256: "c9f0dd393615805b0bab050c340834d5e684e732aec91c0e860cd30e982c08bd",
+    size: 103_000_000,
+};
+
+const LEXICON: Download = Download {
+    name: "lexicon",
+    url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt",
+    sha256: "8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a",
+    size: 6_500_000,
+};
+
+/// The speech runtime, sherpa-onnx v2.0.3's shared build, by `std::env::consts::{OS, ARCH}`.
+/// Each SHA-256 is the one GitHub lists for the asset on the v2.0.3 release. Windows takes
+/// the `MT` build, whose program needs only `onnxruntime.dll` beside it and no Visual C++
+/// runtime installed.
+const RUNTIMES: [(&str, &str, Download); 5] = [
+    (
+        "macos",
+        "aarch64",
+        Download {
+            name: "runtime",
+            url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-osx-arm64-shared.tar.bz2",
+            sha256: "14afb4ed15dc4f376c69be5a795039824e47f5ffcfc2488556f796ecaf420d07",
+            size: 21_900_000,
+        },
+    ),
+    (
+        "linux",
+        "x86_64",
+        Download {
+            name: "runtime",
+            url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-linux-x64-shared.tar.bz2",
+            sha256: "615b1bf0140bf09051c15fde6579e48543696352ebd477217d2e69b49d9aec13",
+            size: 29_900_000,
+        },
+    ),
+    (
+        "linux",
+        "aarch64",
+        Download {
+            name: "runtime",
+            url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-linux-aarch64-shared-cpu.tar.bz2",
+            sha256: "c42748225180235bdd4ba10f8c4575b54beb8d5b26a5303bb3051026a0fe4e53",
+            size: 29_500_000,
+        },
+    ),
+    (
+        "windows",
+        "x86_64",
+        Download {
+            name: "runtime",
+            url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-win-x64-shared-MT-Release.tar.bz2",
+            sha256: "1d2414ac8921f718ba3188782f80475f525a3d82eeb59cef75ceb9360fbf8182",
+            size: 32_200_000,
+        },
+    ),
+    (
+        "windows",
+        "aarch64",
+        Download {
+            name: "runtime",
+            url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-win-arm64-shared-MT-Release.tar.bz2",
+            sha256: "9a5cf7347efb3850eaeb678706bce867a5442d27be02170b60013c9d1afe7240",
+            size: 29_700_000,
+        },
+    ),
 ];
+
+/// The runtime prebuilt for `os` and `arch`, if sherpa-onnx publishes one Dashledge pins.
+fn runtime_for(os: &str, arch: &str) -> Option<&'static Download> {
+    RUNTIMES.iter().find(|(o, a, _)| *o == os && *a == arch).map(|(.., download)| download)
+}
+
+/// Everything installing downloads on this system, or nothing where no runtime is pinned.
+fn downloads() -> Vec<&'static Download> {
+    downloads_for(std::env::consts::OS, std::env::consts::ARCH)
+}
+
+fn downloads_for(os: &str, arch: &str) -> Vec<&'static Download> {
+    runtime_for(os, arch).map(|runtime| vec![&MODEL, runtime, &LEXICON]).unwrap_or_default()
+}
 
 /// The download size shown before installing, in megabytes.
 pub fn download_mb() -> u64 {
-    DOWNLOADS.iter().map(|d| d.size).sum::<u64>() / 1_000_000
+    downloads().iter().map(|d| d.size).sum::<u64>() / 1_000_000
 }
 
 /// Kokoro v0.19's speakers, by speaker id: (id, name, accent).
@@ -107,11 +176,16 @@ struct Paths {
     lexicon: PathBuf,
 }
 
+/// The runtime's program: `sherpa-onnx-offline-tts`, with `.exe` on Windows.
+fn program() -> String {
+    format!("sherpa-onnx-offline-tts{}", std::env::consts::EXE_SUFFIX)
+}
+
 fn paths() -> Option<Paths> {
     let root = root()?;
     let model = root.join("model");
     Some(Paths {
-        bin: root.join("runtime").join("bin").join("sherpa-onnx-offline-tts"),
+        bin: root.join("runtime").join("bin").join(program()),
         model: model.join("model.int8.onnx"),
         voices: model.join("voices.bin"),
         tokens: model.join("tokens.txt"),
@@ -128,14 +202,16 @@ pub fn status() -> Status {
     status_cell().lock().unwrap().clone()
 }
 
-/// Whether this system can speak. The runtime download and the player (`speech.m`) are the
-/// Mac's; other systems have neither yet, so their Settings leave Voice out.
-pub const AVAILABLE: bool = cfg!(target_os = "macos");
+/// Whether this system can speak: sherpa-onnx publishes a runtime for it that Dashledge
+/// pins. Settings › Voice says so where it can't (an Intel Mac, a 32-bit system).
+pub fn available() -> bool {
+    runtime_for(std::env::consts::OS, std::env::consts::ARCH).is_some()
+}
 
 /// Downloads, checks and unpacks everything. Runs once at a time.
 pub async fn install() -> Result<(), String> {
-    if !AVAILABLE {
-        return Err("Natural voices work only on the Mac for now.".into());
+    if !available() {
+        return Err("Natural voices aren't available for this computer.".into());
     }
     {
         let mut status = status_cell().lock().unwrap();
@@ -158,9 +234,10 @@ async fn install_inner() -> Result<(), String> {
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
     let client = reqwest::Client::builder().user_agent("Dashledge").build().map_err(|e| e.to_string())?;
-    let total: u64 = DOWNLOADS.iter().map(|d| d.size).sum();
+    let downloads = downloads();
+    let total: u64 = downloads.iter().map(|d| d.size).sum();
     let mut done = 0u64;
-    for download in &DOWNLOADS {
+    for download in downloads {
         let file = staging.join(download.name);
         fetch(&client, download, &file, done, total).await?;
         done += download.size;
@@ -181,8 +258,19 @@ async fn install_inner() -> Result<(), String> {
         .ok_or("The speech runtime download wasn't what Dashledge expected.")?;
     let runtime = staging.join("runtime-files");
     std::fs::create_dir_all(runtime.join("bin")).map_err(|e| e.to_string())?;
-    std::fs::rename(runtime_dir.join("lib"), runtime.join("lib")).map_err(|e| e.to_string())?;
-    std::fs::rename(runtime_dir.join("bin").join("sherpa-onnx-offline-tts"), runtime.join("bin").join("sherpa-onnx-offline-tts")).map_err(|e| e.to_string())?;
+    std::fs::rename(runtime_dir.join("bin").join(program()), runtime.join("bin").join(program())).map_err(|e| e.to_string())?;
+    if cfg!(windows) {
+        // Windows finds a program's DLLs beside it: onnxruntime.dll and its provider.
+        for entry in std::fs::read_dir(runtime_dir.join("bin")).map_err(|e| e.to_string())?.filter_map(Result::ok) {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dll")) {
+                std::fs::rename(&path, runtime.join("bin").join(entry.file_name())).map_err(|e| e.to_string())?;
+            }
+        }
+    } else {
+        // The program looks in `../lib` (its rpath).
+        std::fs::rename(runtime_dir.join("lib"), runtime.join("lib")).map_err(|e| e.to_string())?;
+    }
 
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
@@ -193,7 +281,7 @@ async fn install_inner() -> Result<(), String> {
     if !ready() {
         return Err("Natural voices didn't install completely.".into());
     }
-    // A short line proves the runtime starts on this Mac.
+    // A short line proves the runtime starts on this computer.
     synthesize("Ready.", 1, None, &root.join("check.wav"))?;
     let _ = std::fs::remove_file(root.join("check.wav"));
     Ok(())
@@ -222,12 +310,81 @@ async fn fetch(client: &reqwest::Client, download: &Download, file: &Path, done:
     Ok(())
 }
 
+/// Unpacks a `.tar.bz2` into `into`, then deletes it.
 fn untar(archive: &Path, into: &Path) -> Result<(), String> {
-    let status = Command::new("/usr/bin/tar").arg("-xjf").arg(archive).arg("-C").arg(into).status().map_err(|e| e.to_string())?;
-    if !status.success() {
-        return Err("Couldn't unpack the natural-voice download.".into());
-    }
+    let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
+    unpack(bzip2::read::BzDecoder::new(std::io::BufReader::new(file)), into)?;
     let _ = std::fs::remove_file(archive);
+    Ok(())
+}
+
+/// The most an archive may unpack to, and the most entries it may hold. The model is
+/// about 330 MB in a few hundred files.
+const UNPACK_BYTES: u64 = 1024 * 1024 * 1024;
+const UNPACK_ENTRIES: usize = 20_000;
+
+/// Unpacks a tar stream into `into`: plain files and folders only. A link of any kind, a
+/// device, or a path that is absolute or steps out with `..` refuses the whole archive.
+/// Files keep their owner's execute bit and nothing else (no setuid, no other owners).
+fn unpack<R: std::io::Read>(stream: R, into: &Path) -> Result<(), String> {
+    let refused = || "The natural-voice download wasn't what Dashledge expected, so it wasn't unpacked.".to_string();
+    let mut archive = tar::Archive::new(stream);
+    let (mut bytes, mut count) = (0u64, 0usize);
+    for entry in archive.entries().map_err(|_| refused())? {
+        let mut entry = entry.map_err(|_| refused())?;
+        count += 1;
+        if count > UNPACK_ENTRIES {
+            return Err(refused());
+        }
+        let kind = entry.header().entry_type();
+        // Extended headers carry a following entry's name or times; tar reads them itself.
+        if matches!(kind, tar::EntryType::XGlobalHeader | tar::EntryType::XHeader) {
+            continue;
+        }
+        let path = entry.path().map_err(|_| refused())?.into_owned();
+        let mut relative = PathBuf::new();
+        for part in path.components() {
+            match part {
+                Component::Normal(name) => relative.push(name),
+                Component::CurDir => {}
+                Component::ParentDir | Component::RootDir | Component::Prefix(_) => return Err(refused()),
+            }
+        }
+        if relative.as_os_str().is_empty() {
+            continue;
+        }
+        let target = into.join(&relative);
+        match kind {
+            tar::EntryType::Directory => std::fs::create_dir_all(&target).map_err(|e| e.to_string())?,
+            tar::EntryType::Regular => {
+                let size = entry.size();
+                bytes = bytes.saturating_add(size);
+                if bytes > UNPACK_BYTES {
+                    return Err(refused());
+                }
+                if let Some(parent) = target.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                // A file never replaces anything: not a folder, and not a file a link
+                // could have put there (links are refused, but check anyway).
+                if std::fs::symlink_metadata(&target).is_ok() {
+                    return Err(refused());
+                }
+                let mut out = std::fs::File::create_new(&target).map_err(|e| e.to_string())?;
+                let copied = std::io::copy(&mut (&mut entry).take(size), &mut out).map_err(|e| e.to_string())?;
+                if copied != size {
+                    return Err(refused());
+                }
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let mode = if entry.header().mode().unwrap_or(0) & 0o100 != 0 { 0o755 } else { 0o644 };
+                    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode)).map_err(|e| e.to_string())?;
+                }
+            }
+            _ => return Err(refused()),
+        }
+    }
     Ok(())
 }
 
@@ -258,7 +415,15 @@ pub fn synthesize(text: &str, speaker: u32, extra: Option<&Path>, out: &Path) ->
     };
     // Two sentences are made at once, so each takes half the cores (up to four).
     let threads = std::thread::available_parallelism().map(|n| (n.get() / 2).clamp(1, 4)).unwrap_or(2);
-    let output = Command::new(&p.bin)
+    let mut command = Command::new(&p.bin);
+    #[cfg(windows)]
+    {
+        // A console program started from Dashledge would otherwise flash a window.
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let output = command
         .arg(format!("--kokoro-model={}", p.model.display()))
         .arg(format!("--kokoro-voices={}", p.voices.display()))
         .arg(format!("--kokoro-tokens={}", p.tokens.display()))
@@ -281,13 +446,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn natural_voices_install_only_where_they_can_speak() {
-        assert_eq!(AVAILABLE, cfg!(target_os = "macos"));
-        if !AVAILABLE {
-            let refused = tauri::async_runtime::block_on(install()).unwrap_err();
-            assert_eq!(refused, "Natural voices work only on the Mac for now.");
-            assert_ne!(status(), Status::Downloading { progress: 0.0 }, "nothing starts downloading");
-        }
+    fn each_system_downloads_its_own_runtime() {
+        let runtime = |os, arch| runtime_for(os, arch).map(|d| d.url.rsplit('/').next().unwrap());
+        assert_eq!(runtime("macos", "aarch64"), Some("sherpa-onnx-v2.0.3-osx-arm64-shared.tar.bz2"));
+        assert_eq!(runtime("linux", "x86_64"), Some("sherpa-onnx-v2.0.3-linux-x64-shared.tar.bz2"));
+        assert_eq!(runtime("linux", "aarch64"), Some("sherpa-onnx-v2.0.3-linux-aarch64-shared-cpu.tar.bz2"));
+        assert_eq!(runtime("windows", "x86_64"), Some("sherpa-onnx-v2.0.3-win-x64-shared-MT-Release.tar.bz2"));
+        assert_eq!(runtime("windows", "aarch64"), Some("sherpa-onnx-v2.0.3-win-arm64-shared-MT-Release.tar.bz2"));
+        // No runtime, no download and no Voice: an Intel Mac, a 32-bit system.
+        assert_eq!(runtime("macos", "x86_64"), None);
+        assert_eq!(runtime("linux", "arm"), None);
+        assert!(downloads_for("macos", "x86_64").is_empty());
+        let names: Vec<_> = downloads_for("windows", "x86_64").iter().map(|d| d.name).collect();
+        assert_eq!(names, ["model", "runtime", "lexicon"], "the model comes first, so install unpacks it first");
+    }
+
+    #[test]
+    fn this_system_can_speak() {
+        // Every system Dashledge ships for: the Mac on Apple silicon, Windows and Linux on x64 and Arm.
+        let shipped = matches!((std::env::consts::OS, std::env::consts::ARCH), ("macos" | "linux" | "windows", "aarch64") | ("linux" | "windows", "x86_64"));
+        assert_eq!(available(), shipped);
+        assert_eq!(program().ends_with(".exe"), cfg!(windows));
     }
 
     #[test]
@@ -316,11 +495,93 @@ mod tests {
 
     #[test]
     fn downloads_are_pinned() {
-        for download in &DOWNLOADS {
-            assert!(download.url.starts_with("https://github.com/k2-fsa/sherpa-onnx/releases/download/"));
-            assert_eq!(download.sha256.len(), 64);
-            assert!(download.sha256.bytes().all(|b| b.is_ascii_hexdigit()));
+        for (os, arch, _) in &RUNTIMES {
+            for download in downloads_for(os, arch) {
+                assert!(download.url.starts_with("https://github.com/k2-fsa/sherpa-onnx/releases/download/"));
+                assert_eq!(download.sha256.len(), 64);
+                assert!(download.sha256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
+            }
+            let mb = downloads_for(os, arch).iter().map(|d| d.size).sum::<u64>() / 1_000_000;
+            assert!((125..150).contains(&mb), "{os} {arch}: {mb} MB");
         }
-        assert!((120..140).contains(&download_mb()));
+    }
+
+    /// A tar entry written byte for byte, so a hostile name or type gets through as is
+    /// (`tar::Builder` refuses `..` itself).
+    fn entry(out: &mut Vec<u8>, name: &str, kind: tar::EntryType, body: &[u8], link: &str) {
+        let mut header = tar::Header::new_old();
+        header.as_old_mut().name[..name.len()].copy_from_slice(name.as_bytes());
+        header.as_old_mut().linkname[..link.len()].copy_from_slice(link.as_bytes());
+        header.set_entry_type(kind);
+        header.set_size(body.len() as u64);
+        header.set_mode(0o755);
+        header.set_cksum();
+        out.extend_from_slice(header.as_bytes());
+        out.extend_from_slice(body);
+        out.resize(out.len().div_ceil(512) * 512, 0);
+    }
+
+    fn archive(entries: &[(&str, tar::EntryType, &[u8], &str)]) -> Vec<u8> {
+        let mut tar = Vec::new();
+        for (name, kind, body, link) in entries {
+            entry(&mut tar, name, *kind, body, link);
+        }
+        tar.resize(tar.len() + 1024, 0);
+        let mut packed = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::fast());
+        packed.write_all(&tar).unwrap();
+        packed.finish().unwrap()
+    }
+
+    fn unpacks(entries: &[(&str, tar::EntryType, &[u8], &str)]) -> (tempfile::TempDir, Result<(), String>) {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("download");
+        std::fs::write(&file, archive(entries)).unwrap();
+        let into = dir.path().join("into");
+        std::fs::create_dir(&into).unwrap();
+        let result = untar(&file, &into);
+        (dir, result)
+    }
+
+    #[test]
+    fn unpacking_keeps_files_folders_and_the_programs_execute_bit() {
+        use tar::EntryType::{Directory, Regular};
+        let (dir, result) = unpacks(&[
+            ("sherpa-onnx-v2.0.3/", Directory, b"", ""),
+            ("./sherpa-onnx-v2.0.3/bin/sherpa-onnx-offline-tts", Regular, b"#!program", ""),
+            ("sherpa-onnx-v2.0.3/lib/libonnxruntime.so", Regular, b"library", ""),
+        ]);
+        result.expect("unpacks");
+        let into = dir.path().join("into").join("sherpa-onnx-v2.0.3");
+        assert_eq!(std::fs::read(into.join("bin/sherpa-onnx-offline-tts")).unwrap(), b"#!program");
+        assert_eq!(std::fs::read(into.join("lib/libonnxruntime.so")).unwrap(), b"library");
+        assert!(!dir.path().join("download").exists(), "the archive goes once it's unpacked");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(into.join("bin/sherpa-onnx-offline-tts")).unwrap().permissions().mode() & 0o7777, 0o755);
+        }
+    }
+
+    #[test]
+    fn unpacking_refuses_links_and_paths_outside_the_folder() {
+        use tar::EntryType::{Block, Fifo, Link, Regular, Symlink};
+        let hostile: [(&str, &[(&str, tar::EntryType, &[u8], &str)]); 7] = [
+            ("a .. path", &[("runtime/../../escaped", Regular, b"x", "")]),
+            ("a leading ..", &[("../escaped", Regular, b"x", "")]),
+            ("an absolute path", &[("/tmp/escaped", Regular, b"x", "")]),
+            ("a symbolic link", &[("runtime/lib", Symlink, b"", "/etc")]),
+            ("a hard link", &[("runtime/passwd", Link, b"", "/etc/passwd")]),
+            ("a device", &[("runtime/disk", Block, b"", "")]),
+            ("a pipe", &[("runtime/pipe", Fifo, b"", "")]),
+        ];
+        for (what, entries) in hostile {
+            let (dir, result) = unpacks(entries);
+            assert!(result.is_err(), "{what} is refused");
+            assert!(!dir.path().join("escaped").exists() && !dir.path().parent().unwrap().join("escaped").exists(), "{what} wrote nothing outside");
+            assert!(std::fs::symlink_metadata(dir.path().join("into/runtime/lib")).is_err(), "{what} left no link");
+        }
+        // A link anywhere refuses the whole archive, even after good files.
+        let (_dir, result) = unpacks(&[("runtime/ok", Regular, b"fine", ""), ("runtime/evil", Symlink, b"", "../../..")]);
+        assert!(result.is_err());
     }
 }

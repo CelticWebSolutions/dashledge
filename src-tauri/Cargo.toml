@@ -57,6 +57,12 @@ rcgen = { version = "0.13", default-features = false, features = ["pem", "ring"]
 rsa = { version = "0.10", default-features = false, features = ["std", "encoding"] }
 # Reads a saved CA certificate's subject and expiry for Settings.
 x509-parser = { version = "0.16", default-features = false }
+# Unpacks the natural voices' .tar.bz2 downloads in Rust, refusing links and paths outside
+# the folder (kokoro.rs); bzip2 decodes in pure Rust by default.
+tar = { version = "0.4", default-features = false }
+bzip2 = "0.6"
+# Reads the voice's WAV whole before it plays off the Mac (speech_player.rs).
+hound = "3.5"
 [dev-dependencies]
 # Tests sign pairing requests and rebuild CAs from PEM.
 rcgen = { version = "0.13", default-features = false, features = ["pem", "ring", "x509-parser"] }
@@ -78,6 +84,9 @@ libloading = "0.8"
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 # Bonjour where macOS's DNS-SD isn't: multicast DNS spoken directly, with no system daemon.
 mdns-sd = { version = "0.22", default-features = false }
+# Plays the natural voice's WAV files at Dashledge's own volume (speech_player.rs), as
+# speech.m does on the Mac: WASAPI on Windows, ALSA on Linux.
+rodio = { version = "0.23", default-features = false, features = ["playback"] }
 
 [target.'cfg(windows)'.dependencies]
 # ShellExecuteW, which opens a link in its app without a shell, Credential Manager,
