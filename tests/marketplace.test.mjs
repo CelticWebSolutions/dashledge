@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {marketplaceGroups, pluginStatus, pluginAction, pluginCanRemove, submissionSteps, isFirstParty, pluginPublisher, autoUpdateText} from '../ui/marketplace.js';
+import {readFileSync} from 'node:fs';
+import {marketplaceGroups, pluginStatus, pluginAction, pluginCanRemove, submissionSteps, isFirstParty, pluginPublisher, autoUpdateText, listingImage, listingInitial} from '../ui/marketplace.js';
 
 const plugin = (over = {}) => ({id: 'plugin.alice.queue', title: 'Queue', publisher: 'alice', summary: 'Downloads now.',
   category: 'Music & media', available: '1.1.0', versions: [{version: '1.1.0', published: 0}], ...over});
@@ -88,4 +89,65 @@ test('the Marketplace header says whether widgets update on their own, set in Up
   assert.equal(autoUpdateText(true), 'Widgets update automatically');
   assert.equal(autoUpdateText(false), 'Widget updates wait for you');
   assert.equal(autoUpdateText(undefined), '', 'nothing until the catalog loads');
+});
+
+// Just enough DOM for listingImage.
+const fakeEl = (tag, cls = '', text = '') => ({tag, className: cls, textContent: text, children: [], dataset: {}, attributes: {},
+  setAttribute(name, value) { this.attributes[name] = String(value); },
+  append(...nodes) { this.children.push(...nodes); },
+  replaceChildren(...nodes) { this.children = [...nodes]; }});
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return {promise, resolve, reject}; };
+
+test('a listing icon holds a skeleton in its box until the image is ready, and is reused on redraw', async () => {
+  const pending = deferred(), asked = [];
+  const ui = {el: fakeEl, images: new Map(), invoke: (command, args) => { asked.push([command, args]); return pending.promise; }};
+  const box = listingImage(ui, 'icons/plugin.alice.queue/1.0.0.png', {cls: 'market-icon', fallback: 'Q'});
+  assert.equal(box.className, 'market-icon market-art');
+  assert.equal(box.dataset.state, 'pending');
+  assert.deepEqual(box.children, [], 'no image element, so no broken-image glyph, while it loads');
+  const again = listingImage(ui, 'icons/plugin.alice.queue/1.0.0.png', {cls: 'market-icon', fallback: 'Q'});
+  assert.equal(again.dataset.state, 'pending');
+  pending.resolve('data:image/png;base64,AA==');
+  await settle();
+  for (const b of [box, again]) {
+    assert.equal(b.dataset.state, 'ready');
+    assert.equal(b.children[0].tag, 'img');
+    assert.equal(b.children[0].src, 'data:image/png;base64,AA==');
+  }
+  assert.equal(asked.length, 1, 'one request per image per session');
+  const redrawn = listingImage(ui, 'icons/plugin.alice.queue/1.0.0.png', {cls: 'market-icon large', fallback: 'Q'});
+  assert.equal(redrawn.dataset.state, 'ready', 'an image already here shows at once, without a skeleton');
+  assert.equal(asked.length, 1);
+});
+
+test('a listing icon that fails shows the plugin initial in the same box', async () => {
+  const ui = {el: fakeEl, images: new Map(), invoke: () => Promise.reject(new Error('Could not reach the Plugin Directory.'))};
+  const box = listingImage(ui, 'icons/plugin.alice.queue/1.0.0.png', {cls: 'market-icon', fallback: listingInitial('queue')});
+  await settle();
+  assert.equal(box.dataset.state, 'failed');
+  assert.deepEqual(box.children.map(c => [c.tag, c.className, c.textContent]), [['span', 'market-initial', 'Q']]);
+  const shot = listingImage(ui, 'screenshots/plugin.alice.queue/1.png', {cls: 'market-shot', alt: 'Queue screenshot 1'});
+  await settle();
+  assert.equal(shot.dataset.state, 'failed');
+  assert.deepEqual(shot.children, [], 'a screenshot keeps a plain tile');
+  assert.equal(shot.attributes['aria-label'], 'Queue screenshot 1');
+  // A broken image that Rust returned anyway also falls back.
+  const odd = listingImage({...ui, images: new Map(), invoke: () => Promise.resolve('data:image/png;base64,')}, 'icons/x.png', {cls: 'market-icon', fallback: 'X'});
+  await settle();
+  odd.children[0].onerror();
+  assert.equal(odd.dataset.state, 'failed');
+  assert.equal(odd.children[0].textContent, 'X');
+});
+
+test('listing initials and the skeleton style', () => {
+  assert.equal(listingInitial('queue'), 'Q');
+  assert.equal(listingInitial('  ☆ élan'), 'É');
+  assert.equal(listingInitial('3D printer'), '3');
+  assert.equal(listingInitial(''), '?');
+  const css = readFileSync(new URL('../ui/settings.css', import.meta.url), 'utf8');
+  const rules = css.split('\n').filter(line => /market-(art|icon|shot|initial|pulse)/.test(line)).join('\n');
+  assert.doesNotMatch(rules, /gradient/, 'no gradient over a loading image');
+  assert.match(css, /prefers-reduced-motion:reduce\)\{\.market-art\[data-state=pending\]\{animation:none\}/);
+  assert.match(css, /\.market-icon \{width:40px;height:40px/, 'the box keeps the icon size while loading');
 });

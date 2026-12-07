@@ -94,6 +94,50 @@ export function submissionFields(el, prepared) {
 // is only unlinked, which Widgets does.
 export const pluginCanRemove = plugin => !!plugin.installed && plugin.origin !== 'unpacked';
 
+// The letter a listing's icon falls back to when its image can't load.
+export const listingInitial = title => (String(title || '').trim().match(/[\p{L}\p{N}]/u)?.[0] || '?').toLocaleUpperCase();
+
+// An icon or screenshot from the catalog in a box of its final size. The box shows a flat
+// skeleton until Rust returns the image (from its disk cache or the registry), then the
+// image, or `fallback` (the plugin's initial) if it can't load, never a broken image.
+// `images` keeps each path's request for the session, so redrawing (searching, say)
+// neither asks again nor flashes the skeleton for an image already here.
+export function listingImage({el, invoke, images}, path, {cls, alt = '', fallback = ''}) {
+  const box = el('span', cls + ' market-art');
+  if (alt) { box.setAttribute('role', 'img'); box.setAttribute('aria-label', alt); }
+  const picture = src => {
+    const img = el('img');
+    img.alt = '';
+    img.decoding = 'async';
+    img.onerror = failed;
+    img.src = src;
+    return img;
+  };
+  const ready = img => { box.replaceChildren(img); box.dataset.state = 'ready'; };
+  function failed() {
+    box.dataset.state = 'failed';
+    box.replaceChildren();
+    if (fallback) box.append(el('span', 'market-initial', fallback));
+  }
+  let entry = images.get(path);
+  if (!entry) {
+    entry = {};
+    entry.request = invoke('marketplace_image', {path}).then(src => { entry.src = src; }, e => { entry.failed = true; throw e; });
+    images.set(path, entry);
+  }
+  if (entry.src) ready(picture(entry.src));
+  else if (entry.failed) failed();
+  else {
+    box.dataset.state = 'pending';
+    // Shown only once decoded, so the skeleton never gives way to a half-drawn image.
+    entry.request.then(() => {
+      const img = picture(entry.src);
+      return img.decode ? img.decode().then(() => ready(img)) : ready(img);
+    }).catch(failed);
+  }
+  return box;
+}
+
 export const publishedDate = seconds => new Date(seconds * 1000).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'});
 
 // Render the tab. `ui` carries the Settings page's helpers so this module has no
@@ -101,17 +145,11 @@ export const publishedDate = seconds => new Date(seconds * 1000).toLocaleDateStr
 export function renderMarketplace(ui, state) {
   const {main, invoke, el, button, row, heading, notice} = ui;
   const images = state.images ??= new Map();
-  const image = (path, alt, cls) => {
-    const img = el('img', cls);
-    img.alt = alt;
-    img.loading = 'lazy';
-    const cached = images.get(path);
-    if (cached) img.src = cached;
-    else invoke('marketplace_image', {path}).then(src => { images.set(path, src); img.src = src; }).catch(() => img.classList.add('missing'));
-    return img;
-  };
+  const icon = (plugin, cls) => listingImage({el, invoke, images}, plugin.icon, {cls, fallback: listingInitial(plugin.title)});
   const load = async refresh => {
     state.loading = true;
+    // Images that failed get another try with the next catalog.
+    for (const [path, entry] of images) if (entry.failed) images.delete(path);
     try {
       state.view = await invoke('marketplace_catalog', {refresh});
       state.error = '';
@@ -208,7 +246,7 @@ export function renderMarketplace(ui, state) {
     const open = button(plugin.title, () => { state.detail = plugin.id; ui.rerender(); }, 'market-open');
     open.setAttribute('aria-label', 'Open ' + plugin.title);
     name.append(open);
-    title.append(image(plugin.icon, '', 'market-icon'), name);
+    title.append(icon(plugin, 'market-icon'), name);
     article.append(title, el('p', 'card-description', plugin.summary || ''));
     const status = pluginStatus(plugin), action = pluginAction(plugin);
     // A pulled version or an update that asks for more says why on the card itself.
@@ -269,7 +307,7 @@ export function renderMarketplace(ui, state) {
     const by = el('p', 'card-meta', 'by ' + pluginPublisher(plugin));
     if (isFirstParty(plugin.id)) by.append(' ', firstPartyBadge());
     name.append(el('h2', '', plugin.title), by);
-    top.append(image(plugin.icon, '', 'market-icon large'), name);
+    top.append(icon(plugin, 'market-icon large'), name);
     section.append(top);
     if (plugin.summary) section.append(el('p', '', plugin.summary));
     const newest = plugin.versions[0];
@@ -296,7 +334,7 @@ export function renderMarketplace(ui, state) {
     }
     if (plugin.screenshots?.length) {
       const shots = el('div', 'market-shots');
-      plugin.screenshots.forEach((path, i) => shots.append(image(path, plugin.title + ' screenshot ' + (i + 1), 'market-shot')));
+      plugin.screenshots.forEach((path, i) => shots.append(listingImage({el, invoke, images}, path, {cls: 'market-shot', alt: plugin.title + ' screenshot ' + (i + 1)})));
       section.append(shots);
     }
     const history = el('ul', 'market-versions');
