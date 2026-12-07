@@ -60,6 +60,8 @@ x509-parser = { version = "0.16", default-features = false }
 [dev-dependencies]
 # Tests sign pairing requests and rebuild CAs from PEM.
 rcgen = { version = "0.13", default-features = false, features = ["pem", "ring", "x509-parser"] }
+# Dates test certificates the way Host Helper does, so macOS applies its limit on their life.
+time = { version = "0.3", default-features = false, features = ["std"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # File dialogs through GTK, which Tauri's Linux webview already needs.
