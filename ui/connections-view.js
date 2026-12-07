@@ -105,3 +105,22 @@ export function networkGroups(devices) {
     names: [...names.keys()].sort((a, b) => a.localeCompare(b)),
   })).sort((a, b) => b.count - a.count);
 }
+
+// Dashledge Host Helper: the installed widgets whose connection form takes its pairing
+// code (`sources.setup.pairingCode`), and the machines saved for them, one per host with
+// the widgets that read it. `formsOf(kind)` is the widget's connection forms.
+export const HOST_HELPER_RELEASES = 'https://github.com/dgruhin-hrizn/dashledge-helper/releases';
+export function helperMachines(kinds, sources, formsOf) {
+  const takes = (kind, type) => (formsOf(kind) || []).some(f => f.pairingCode && (!type || !f.type || f.type === type));
+  const widgets = [...new Set(kinds)].filter(kind => takes(kind));
+  const hosts = new Map();
+  for (const source of sources || []) {
+    if (!widgets.includes(source.kind) || !takes(source.kind, source.type)) continue;
+    const host = hostOf(source.address) || source.address;
+    if (!hosts.has(host)) hosts.set(host, {host, sources: []});
+    hosts.get(host).sources.push(source);
+  }
+  const machines = [...hosts.values()].sort((a, b) => a.host.localeCompare(b.host))
+    .map(m => ({...m, kinds: [...new Set(m.sources.map(s => s.kind))]}));
+  return {widgets, machines};
+}
