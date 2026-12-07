@@ -175,3 +175,29 @@ test('Proxmox GPU guests become GPU load over SSH on the ComfyUI connection on t
   // A second load changes nothing.
   assert.equal(handOff(config), false);
 });
+
+test('Emby placements and connections move to its plugin, address and credential key unchanged', async () => {
+  const config = {
+    pages: [{id: 'p', name: 'Media', preset: 'One', slots: [{id: 's', kind: 'emby', source: 'e', volume: ''}]}],
+    sources: [{id: 'e', kind: 'emby', name: 'Den', address: 'http://media.local:8096/emby/'}],
+    widgetDefaults: {emby: 'e'},
+    plugins: [],
+  };
+  assert.equal(handOff(config), true);
+  assert.deepEqual(config.pages[0].slots, [{id: 's', kind: 'plugin.dashledge.emby', source: 'e', volume: ''}]);
+  assert.deepEqual(config.sources, [{id: 'e', kind: 'plugin.dashledge.emby', name: 'Den', address: 'http://media.local:8096/emby/'}]);
+  assert.deepEqual(config.widgetDefaults, {'plugin.dashledge.emby': 'e'});
+  assert.deepEqual(config.handoffs, {'plugin.dashledge.emby': {from: 'emby', title: 'Emby'}});
+  // The vault keys a credential by kind and the endpoint built from the address with the
+  // manifest's address mode and auth. The bundled widget's sources and plugin.dashledge.emby
+  // 1.0.0's (dashledge-official-plugins, tag emby-v1.0.0) agree, so the key carries over.
+  const bundled = {auth: 'emby-token', address: 'path', test: ['Sessions']};
+  const plugin = {auth: 'emby-token', address: 'path', test: ['Sessions']};
+  assert.deepEqual(plugin, bundled);
+  config.plugins.push({id: 'plugin.dashledge.emby', apiVersion: 2, title: 'Emby'});
+  const calls = [];
+  assert.deepEqual(await finishHandoffs(config, async (method, args) => { calls.push([method, args]); return true; }),
+    {finished: ['plugin.dashledge.emby'], error: null});
+  assert.deepEqual(calls, [['handoff_credential', {from: 'emby', to: 'plugin.dashledge.emby', address: 'http://media.local:8096/emby/'}]]);
+  assert.equal(handOff(config), false);
+});

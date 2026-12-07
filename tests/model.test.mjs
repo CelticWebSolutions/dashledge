@@ -39,9 +39,9 @@ test('splits preserve existing tile identity and divide exactly the selected reg
 
 test('Add page activates a new numbered canvas without requiring a keyboard',async()=>{
   const {appendPage}=await import('../ui/page-actions.js');const cfg=initial();
-  cfg.pages[0].name='Page 5';
+  const n=cfg.pages.length;cfg.pages[0].name='Page '+(n+1);
   const added=appendPage(cfg);
-  assert.equal(added.name,'Page 6');assert.equal(added.slots[0].kind,'empty');
+  assert.equal(added.name,'Page '+(n+2),'the next number, skipping one a page already has');assert.equal(added.slots[0].kind,'empty');
 });
 
 test('clearing a widget then collapsing a nested split retains neighboring slots and restores the parent bounds',async()=>{

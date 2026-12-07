@@ -26,7 +26,7 @@ test('a fresh layout gets no AI Plan Monitor page; the other bundled widgets kee
   addOriginalPages(layout);
   const solo=kind=>layout.pages.filter(p=>p.slots.length===1&&p.slots[0].kind===kind).length;
   assert.equal(solo('plans'),0);
-  for(const kind of ['comfy','emby','omlx','unraid'])assert.equal(solo(kind),1,kind);
+  for(const kind of ['comfy','omlx','unraid'])assert.equal(solo(kind),1,kind);
 });
 
 test('a layout that already has an AI Plan Monitor page keeps it',()=>{

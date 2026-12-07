@@ -11,6 +11,7 @@
 // tests/upgrade-handoff.test.mjs checks they agree.
 export const handoffs = {
   proxmox: {id: 'plugin.dashledge.proxmox', title: 'Proxmox', carry: carryGpuGuests},
+  emby: {id: 'plugin.dashledge.emby', title: 'Emby'},
 };
 
 // The bundled Proxmox widget kept SSH destinations for its GPU guests, and the bundled
