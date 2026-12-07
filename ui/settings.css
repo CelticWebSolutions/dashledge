@@ -144,7 +144,16 @@
 .card-meta {margin-top:auto;color:#a3a29f;font-variant-numeric:tabular-nums}
 .settings .studio-card>.row {padding-top:9px;border-top:1px solid var(--border);justify-content:space-between}
 /* Marketplace */
-.market-icon {width:40px;height:40px;flex:none;border-radius:10px;object-fit:contain;background:#2c2b28}.market-icon.large {width:64px;height:64px;border-radius:14px}.market-icon.missing {visibility:hidden}
+/* Plugin Directory images (listingImage in marketplace.js): a box of the final size that shows a flat
+   skeleton while the image loads, then the image, or the plugin's initial if it can't load. The skeleton
+   pulses its own opacity, with no gradient, and holds still for reduced motion. */
+.market-art {display:grid;place-items:center;overflow:hidden;background:#2c2b28}
+.market-art>img {display:block;width:100%;height:100%;object-fit:contain}
+.market-art[data-state=pending] {animation:market-pulse 1.2s ease-in-out infinite alternate}
+@keyframes market-pulse {from{opacity:1}to{opacity:.5}}
+@media (prefers-reduced-motion:reduce){.market-art[data-state=pending]{animation:none}}
+.market-initial {font-size:var(--text-heading);font-weight:650;line-height:1;color:var(--sub)}
+.market-icon {width:40px;height:40px;flex:none;border-radius:10px}.market-icon.large {width:64px;height:64px;border-radius:14px}.market-icon.large .market-initial {font-size:var(--text-title)}
 .settings .market-open {min-height:44px;padding:0;border:0;background:none;color:var(--fg);font:inherit;text-align:left;display:inline-flex;align-items:center;cursor:pointer}.settings .market-open:hover {background:none;text-decoration:underline}.settings .market-open:focus-visible {outline:2px solid var(--lime);outline-offset:2px;border-radius:4px}
 .market-card .market-status {margin:0;font-size:var(--text-caption);line-height:var(--leading-body)}
 .market-search {width:min(100%,420px);min-height:44px;margin:4px 0 14px;padding:0 12px}
@@ -156,7 +165,7 @@
 .market-badge.ok,.market-status.ok {color:var(--ok)}.market-badge.accent {border-color:var(--lime);color:var(--lime)}.market-badge.warning,.market-status.warning {color:#ffc94d}.market-badge.danger,.market-status.danger {color:#ff9f8f}
 .market-empty,.market-note {color:var(--sub)}.market-note {padding:10px 12px;border:1px solid #5a4a1d;border-radius:8px}
 .market-detail {display:grid;gap:12px;max-width:820px}.market-detail h2 {margin:0}
-.market-shots {display:flex;gap:10px;overflow-x:auto;padding-bottom:6px}.market-shot {height:180px;border-radius:8px;border:1px solid var(--border)}
+.market-shots {display:flex;gap:10px;overflow-x:auto;padding-bottom:6px}.market-shot {height:180px;flex:none;border-radius:8px;border:1px solid var(--border)}.market-shot:not([data-state=ready]) {width:320px}.market-shot>img {width:auto}
 .market-versions {display:grid;gap:8px;margin:0;padding:0;list-style:none}.market-versions p {margin:.2em 0 0;color:var(--sub)}
 .market-detail {margin-top:12px}
 .admin-heading:has(.market-auto) {flex-wrap:wrap}.admin-heading .market-actions {flex-wrap:wrap;justify-content:flex-end}
