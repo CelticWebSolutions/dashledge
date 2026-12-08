@@ -546,7 +546,6 @@ mod tests {
         assert_eq!(with_mode(url("http://x/status.json"), None).as_str(), "http://x/status.json");
         // Bundled widgets: oMLX keeps a reverse-proxy prefix like the rest.
         assert_eq!(resolve("omlx", "https://proxy.local/omlx").unwrap().as_str(), "https://proxy.local/omlx/");
-        assert_eq!(resolve("emby", "http://media.local:8096/emby").unwrap().as_str(), "http://media.local:8096/emby/");
         assert_eq!(resolve("json", "http://x/status.json").unwrap().as_str(), "http://x/status.json");
     }
     #[test]
@@ -586,14 +585,13 @@ mod tests {
         for bad in ["", "snmp://", "user@switch", "switch/path", "switch?x=1", "switch#f", "switch:0", "switch:65536", "http://switch", "a b"] {
             assert!(snmp_endpoint(bad).is_err(), "{bad}");
         }
-        assert!(endpoint_for("emby", "snmp://switch:161").is_err(), "an HTTP widget refuses an SNMP address");
+        assert!(endpoint_for("json", "snmp://switch:161").is_err(), "an HTTP widget refuses an SNMP address");
         let base = snmp_endpoint("sw.local").unwrap();
         assert_eq!(account_ids("plugin.snmp", &base), ["plugin.snmp|snmp://sw.local:161"]);
     }
     #[test]
     fn auth_style_comes_from_the_widget_manifest() {
         use crate::package_manifest::Auth;
-        assert_eq!(auth_for("emby", None), Auth::EmbyToken);
         assert_eq!(auth_for("json", None), Auth::Bearer);
     }
 

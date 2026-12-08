@@ -15,7 +15,7 @@ test('a stored route is checked before Settings follows it', () => {
   assert.equal(readRoute(stored({tab: 'Secrets'}), now), null, 'an unknown tab leads nowhere');
   assert.equal(readRoute('{not json', now), null);
   assert.equal(readRoute(stored({widget: 7, slot: 'x'.repeat(201)}), now), null, 'odd values are dropped');
-  assert.equal(readRoute(stored({widget: 'emby', connect: 'yes'}), now).connect, false, 'only a literal true opens the form');
+  assert.equal(readRoute(stored({widget: 'plans', connect: 'yes'}), now).connect, false, 'only a literal true opens the form');
 });
 
 const status = {apiVersion: 2, id: 'plugin.status', title: 'Status', tier: 'declarative', origin: 'installed', version: '1.0.0',

@@ -31,7 +31,6 @@ test('widgets that follow General colors are the ones that can override them', (
   for (const kind of ['spotify', 'applemusic', 'photos', 'markets', 'rundmd', 'googledesk', 'empty']) assert.ok(!followsColors(kind), kind);
   assert.ok(!followsColors('slackmentions', {slack: true}));
   assert.ok(followsColors('omlx', {bundled: packageInfo.get('omlx')}));
-  assert.ok(!followsColors('emby', {bundled: packageInfo.get('emby')}));
   assert.ok(followsColors('plugin.x', {custom: packageEntry({id: 'plugin.x', title: 'X', tier: 'view', view: {theme: true}})}));
   assert.ok(!followsColors('plugin.y', {custom: packageEntry({id: 'plugin.y', title: 'Y', tier: 'view', view: {}})}));
   assert.ok(followsColors('plugin.v1', {custom: {id: 'plugin.v1', feed: 'mac'}}), 'single-value widgets use the tile colors');
@@ -43,7 +42,6 @@ test('a placement offers only the colors its widget shows', () => {
   for (const kind of ['spotify', 'markets', 'empty']) assert.deepEqual(colorKeys(kind), [], kind);
   assert.deepEqual(colorKeys('slackmentions', {slack: true}), []);
   assert.deepEqual(colorKeys('omlx', {bundled: packageInfo.get('omlx')}), ['accent', 'primary']);
-  assert.deepEqual(colorKeys('emby', {bundled: packageInfo.get('emby')}), []);
 });
 
 test('a package offers only the colors its manifest lists', () => {

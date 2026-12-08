@@ -231,7 +231,7 @@ The page selector marks pages with tiles that need a fix. In Settings, the **Ove
 | Apple Music | Browse playlists by cover, search your library, and see what follows the current song in album or playlist order. Choose AirPlay speakers, adjust EQ, rate a track, or read lyrics saved with it. |
 | Spotify | Browse playlists and recent plays, search for songs, add to the queue, switch playback devices, and watch a live audio spectrum. |
 | Apple Photos | Show your library, selected albums, or your iCloud Shared Photo Library on supported Macs. Choose Editorial montage, Instant prints, Filmstrip, Panorama gallery, or Daydream, where several photos drift and zoom across the screen. Set the speed and direction or tap to pause. |
-| Emby | See active streams, artwork, and bitrates, and control playback. |
+| Emby | See who's watching, with posters and how each stream plays, the server's tasks and what was recently added. Install it from the Plugin Directory; it replaces the built-in widget and keeps your placements and connection. |
 | Run-DMD | Turn the screen into a pinball dot-matrix clock with selectable animation groups and clips. |
 
 ### Desk & productivity

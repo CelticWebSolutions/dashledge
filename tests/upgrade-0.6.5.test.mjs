@@ -7,7 +7,7 @@ import {widgetSources} from '../ui/original-widgets.js';
 import {handOff, waitingHandoff} from '../ui/upgrade-handoff.js';
 
 // A layout saved by Dashledge 0.6.5, before bundled widgets were packages. Loading it
-// runs the hand-offs, as every load does: Proxmox and Unraid have since become plugins.
+// runs the hand-offs, as every load does: Proxmox, Unraid and Emby have since become plugins.
 const saved = () => ({
   version: 1, originalDashboards: true,
   pages: [
@@ -37,7 +37,7 @@ const loaded = () => { const config = saved(); handOff(config); return config; }
 test('every 0.6.5 placement still resolves to a bundled widget, or waits for its plugin', () => {
   const config = loaded();
   for (const page of config.pages) for (const slot of page.slots) {
-    const waiting = {'plugin.dashledge.proxmox': 'proxmox', 'plugin.dashledge.unraid': 'unraid'}[slot.kind];
+    const waiting = {'plugin.dashledge.proxmox': 'proxmox', 'plugin.dashledge.unraid': 'unraid', 'plugin.dashledge.emby': 'emby'}[slot.kind];
     if (waiting) { assert.equal(waitingHandoff(config, slot.kind).from, waiting); continue; }
     assert.ok(installed(config, slot.kind), slot.kind + ' is installed');
     const info = widgetInfo(config, slot.kind);

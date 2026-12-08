@@ -67,6 +67,8 @@ Proxmox has moved to `plugin.dashledge.proxmox`. Its GPU load over SSH is droppe
 
 Unraid has moved to `plugin.dashledge.unraid`. It reads the same Unraid Management Agent at the same address with the same bearer token, so its hand-off needs no `carry`, and the credential moves with the connection.
 
+Emby has moved to `plugin.dashledge.emby`. Its address and API key are kept as they were (`emby-token`, `path`), and it had no placement settings, so its hand-off has no `carry`.
+
 The validator refuses a collector in an installed or unpacked package. A view on its own (no data) is allowed too, bundled or installed: a bundled view-only package (Reminders) opens a feed with no collector process, and gets its data through bridge capabilities.
 
 ## How data reaches a view

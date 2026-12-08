@@ -15,6 +15,7 @@ export const handoffs = {
   // The plugin keeps the bundled widget's settings (location, units, show) by the same IDs
   // and values, so placements need no carry.
   weather: {id: 'plugin.dashledge.weather', title: 'Weather'},
+  emby: {id: 'plugin.dashledge.emby', title: 'Emby'},
 };
 
 // The bundled Proxmox widget kept SSH destinations for its GPU guests, and the bundled
