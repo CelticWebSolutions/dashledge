@@ -12,6 +12,9 @@
 export const handoffs = {
   proxmox: {id: 'plugin.dashledge.proxmox', title: 'Proxmox', carry: carryGpuGuests},
   unraid: {id: 'plugin.dashledge.unraid', title: 'Unraid'},
+  // The plugin keeps the bundled widget's settings (location, units, show) by the same IDs
+  // and values, so placements need no carry.
+  weather: {id: 'plugin.dashledge.weather', title: 'Weather'},
 };
 
 // The bundled Proxmox widget kept SSH destinations for its GPU guests, and the bundled

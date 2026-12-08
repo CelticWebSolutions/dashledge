@@ -203,3 +203,26 @@ test('Unraid placements and connections move to the plugin with their address, s
   assert.equal(waitingHandoff(config, 'plugin.dashledge.unraid').from, 'unraid');
   assert.equal(handOff(config), false);
 });
+
+test('Weather placements keep their location, units, Show and colours on the plugin', () => {
+  const config = {
+    pages: [{id: 'p', name: 'Desk', preset: 'Two', slots: [
+      {id: 'w1', kind: 'weather', source: '', volume: '', packageSettings: {location: 'Portland, OR', units: 'celsius', show: 'week'}, colors: {accent: '#4af'}},
+      {id: 'w2', kind: 'weather', source: '', volume: '', packageSettings: {location: '41.88, -87.63', units: 'fahrenheit', show: 'auto'}}]}],
+    sources: [], plugins: [], removedWidgets: ['parallels'],
+  };
+  assert.equal(handOff(config), true);
+  assert.deepEqual(config.pages[0].slots, [
+    {id: 'w1', kind: 'plugin.dashledge.weather', source: '', volume: '', packageSettings: {location: 'Portland, OR', units: 'celsius', show: 'week'}, colors: {accent: '#4af'}},
+    {id: 'w2', kind: 'plugin.dashledge.weather', source: '', volume: '', packageSettings: {location: '41.88, -87.63', units: 'fahrenheit', show: 'auto'}}]);
+  assert.deepEqual(config.handoffs, {'plugin.dashledge.weather': {from: 'weather', title: 'Weather'}});
+  assert.deepEqual(config.removedWidgets, ['parallels']);
+  assert.equal(handOff(config), false);
+});
+
+test('a hidden bundled Weather only loses its hidden flag', () => {
+  const config = {pages: [], sources: [], plugins: [], removedWidgets: ['weather', 'parallels']};
+  assert.equal(handOff(config), true);
+  assert.deepEqual(config.removedWidgets, ['parallels']);
+  assert.equal(config.handoffs, undefined);
+});

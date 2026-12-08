@@ -63,7 +63,7 @@ Every widget with its own view is a **package**: a folder with a `widget.json` m
 - ComfyUI's GPU load, which it read over SSH;
 - oMLX's chip and core counts, which it read with `system_profiler`.
 
-Proxmox has moved to `plugin.dashledge.proxmox`. Its GPU load over SSH is dropped; pair a Host Helper on the GPU machine with ComfyUI or System instead. Its hand-off's `carry` turns each GPU guest it kept into GPU load over SSH on the ComfyUI connection at the same host, unless that connection already has one. AI Plan Monitor, Parallels and Reminders read this Mac, so they stay bundled.
+Proxmox has moved to `plugin.dashledge.proxmox`. Its GPU load over SSH is dropped; pair a Host Helper on the GPU machine with ComfyUI or System instead. Its hand-off's `carry` turns each GPU guest it kept into GPU load over SSH on the ComfyUI connection at the same host, unless that connection already has one. Weather has moved to `plugin.dashledge.weather`, which reads Open-Meteo through a connector. Its settings keep the bundled IDs and values, so its hand-off needs no `carry`, and it had no connection or credential to move. AI Plan Monitor, Parallels and Reminders read this Mac, so they stay bundled.
 
 Unraid has moved to `plugin.dashledge.unraid`. It reads the same Unraid Management Agent at the same address with the same bearer token, so its hand-off needs no `carry`, and the credential moves with the connection.
 

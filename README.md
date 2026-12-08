@@ -69,7 +69,7 @@ Each screenshot is one page at the EDGE’s native 2560 × 720. Open [dashledge.
 
 <img src="docs/screenshots/desk.jpg" width="100%" alt="A week calendar with the next meeting and a Join meeting button, beside an inbox of recent messages">
 
-**Weather.** Conditions over a live sky, a 24-hour curve with the chance of rain, and a 7-day forecast.
+**Weather.** Conditions over a live sky, a 24-hour curve with the chance of rain, and a 7-day forecast, from the Plugin Directory.
 
 <img src="docs/screenshots/weather.jpg" width="100%" alt="Weather page with current temperature, a 24-hour temperature curve and a 7-day forecast">
 
@@ -242,7 +242,7 @@ The page selector marks pages with tiles that need a fix. In Settings, the **Ove
 | Slack Workspace | Read mentions, direct messages, favorite channels, and thread replies in one full-screen view. Ten individual Slack widgets are also available for split layouts. |
 | Reminders | See open Apple Reminders across your lists, by list or by due date, with overdue ones in red. Tap a ring to check one off and **+** to add one with the touch keyboard. Choose which lists each placement shows in its card on the **Edge** tab; with one list chosen, new reminders go straight to it. macOS asks once for Reminders access. Dashledge can also say reminders out loud when they’re due (see [Settings at a glance](#settings-at-a-glance) → Voice). |
 | Mac Shortcuts | Pin shortcuts from your Mac, choose each button’s color and icon, and arrange them in a different order on each page. Tap to run a shortcut and see when it finishes. |
-| Weather | See the temperature and conditions over a live sky (rain, snow, stars or lightning to match), today’s range, a 24-hour temperature curve with the chance of rain, a 7-day forecast, and sunrise, wind, humidity and UV, from Open-Meteo (no account or key). The full Edge shows it all; smaller placements choose what fits, or what you pick under **Show**. Type each placement’s city in its settings, such as Chicago or Paris, France, and choose °F or °C. |
+| Weather | See the temperature and conditions over a live sky (rain, snow, stars or lightning to match), today’s range, a 24-hour temperature curve with the chance of rain, a 7-day forecast, and sunrise, wind, humidity and UV, from Open-Meteo (no account or key). The full Edge shows it all; smaller placements choose what fits, or what you pick under **Show**. Type each placement’s city in its settings, such as Chicago or Paris, France, and choose °F or °C. Install it from the Plugin Directory; it replaces the built-in widget and keeps each placement’s location, units and **Show**. |
 | Market Watch | Follow real-time IEX trades for US stocks and ETFs. Use **Edit list** to add or remove US tickers per placement. Stock and ETF logos load automatically from LogoAPI.sh, with ticker initials for missing artwork. Pre-market and after-hours trades carry a session label, and after-hours movement is measured from the last observed regular-session IEX price. Connect an Alpaca paper or live account in **Settings → Connections** using its API key ID and secret. |
 | Everyday tools | Add local and world clocks, a focus timer, a scratchpad, or a widget backed by your own JSON endpoint. |
 
