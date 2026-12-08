@@ -11,7 +11,7 @@ Every widget with its own view is a **package**: a folder with a `widget.json` m
 | Path | Role |
 | --- | --- |
 | `widgets/packages/<kind>/` | Bundled packages: `widget.json`, `view/`, `collector/`, optional `DESIGN.md` |
-| `widgets/packages/_shared/` | Code shared by bundled collectors (`context.mjs`, `gpu-sampler.mjs`) |
+| `widgets/packages/_shared/` | Code shared by bundled collectors (`context.mjs`) |
 | `<app_data>/packages/<id>/` | Installed third-party packages (view and connector only) |
 | `<app_data>/packages-unpacked.json` | Folders loaded with **Load unpacked package**, served in place until Studio's **Remove** drops them |
 | `widgets/README.md` | The walkthrough for widget authors outside the project, linked from the main README |
@@ -63,7 +63,13 @@ Every widget with its own view is a **package**: a folder with a `widget.json` m
 - ComfyUI's GPU load, which it read over SSH;
 - oMLX's chip and core counts, which it read with `system_profiler`.
 
-Proxmox has moved to `plugin.dashledge.proxmox`. Its GPU load over SSH is dropped; pair a Host Helper on the GPU machine with ComfyUI or System instead. Its hand-off's `carry` turns each GPU guest it kept into GPU load over SSH on the ComfyUI connection at the same host, unless that connection already has one. AI Plan Monitor, Parallels and Reminders read this Mac, so they stay bundled.
+Proxmox has moved to `plugin.dashledge.proxmox`. Its GPU load over SSH is dropped; pair a Host Helper on the GPU machine with ComfyUI or System instead. Its hand-off's `carry` turns each GPU guest it kept into GPU load over SSH on the ComfyUI connection at the same host, unless that connection already has one. Weather has moved to `plugin.dashledge.weather`, which reads Open-Meteo through a connector. Its settings keep the bundled IDs and values, so its hand-off needs no `carry`, and it had no connection or credential to move. oMLX has moved to `plugin.dashledge.omlx`, whose connector takes the bundled widget's Load and Unload, and its `model` command and `omlx.modelAction` mailbox are gone. The chip, CPU and GPU cores and GPU load come from a Host Helper paired on the server's Mac, for any server rather than only one at `localhost`; its hand-off has no `carry`, since the bundled widget kept no SSH or machine setting. AI Plan Monitor, Parallels and Reminders read this Mac, so they stay bundled.
+
+Unraid has moved to `plugin.dashledge.unraid`. It reads the same Unraid Management Agent at the same address with the same bearer token, so its hand-off needs no `carry`, and the credential moves with the connection.
+
+Emby has moved to `plugin.dashledge.emby`. Its address and API key are kept as they were (`emby-token`, `path`), and it had no placement settings, so its hand-off has no `carry`.
+
+ComfyUI has moved to `plugin.dashledge.comfyui`, which reads GPU load from paired Host Helper connections. Its hand-off's `carry` folds in Proxmox's guests first, so the two run in either order, then drops each connection's GPU load over SSH (`gpuSsh`) and returns a note naming those machines. A carry's note is kept on the hand-off and shown wherever it waits for its plugin: the section, Settings' overview and the Plugin Directory's card. The saved connections become the plugin's `comfyui` type. With it went the shared `gpu-sampler.mjs` and the `gpuGuests` setting Dashledge handed collectors. AI Plan Monitor, Parallels and Reminders read this Mac, so they stay bundled.
 
 The validator refuses a collector in an installed or unpacked package. A view on its own (no data) is allowed too, bundled or installed: a bundled view-only package (Reminders) opens a feed with no collector process, and gets its data through bridge capabilities.
 
@@ -204,7 +210,7 @@ Settings and colors are left out of the dashboard's page signature, so changing 
 6. **Credentials stay in Rust.** Collectors get them on stdin, connectors never see them, and views never do. That holds for sign-in sessions too. Every plugin request goes through `package_connector::exchange`, which adds the credential only on the connection's own origin and scrubs echoes of it. Don't add a second request path for a new capability. Both connection clients (`connections::http` and `service_client`) send `connections::USER_AGENT`, `Dashledge/<version>`: CrowdSec's Local API refuses a sign-in without a `name/version` agent, and reqwest sends none by default. Vault keys are `kind|endpoint(address)`. Request URLs come from `connections::resolve`, which applies the manifest's address mode. Test and the widget must always use the same base, and a connector's `dashledge.connection.address` is that resolved base.
 7. **Bundled collectors share code through `_shared/`.** Don't import across packages (`../../proxmox/...`).
 8. **Bump the package `version` in `widget.json` when you change a package,** and update any test that pins it.
-9. **Design rules can be widget-specific.** A package's `DESIGN.md` (for example `widgets/packages/omlx/DESIGN.md`) applies to that widget only. Promote a rule to AGENTS.md's shared principles only when the user agrees.
+9. **Design rules can be widget-specific.** A package's `DESIGN.md` (for example `widgets/packages/parallels/DESIGN.md`) applies to that widget only. Promote a rule to AGENTS.md's shared principles only when the user agrees.
 10. **Gate on the real exit status.** Run `npm test` and check its exit code before committing; don't chain a commit after a `grep` of the output.
 
 ## Recipes

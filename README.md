@@ -69,7 +69,7 @@ Each screenshot is one page at the EDGE’s native 2560 × 720. Open [dashledge.
 
 <img src="docs/screenshots/desk.jpg" width="100%" alt="A week calendar with the next meeting and a Join meeting button, beside an inbox of recent messages">
 
-**Weather.** Conditions over a live sky, a 24-hour curve with the chance of rain, and a 7-day forecast.
+**Weather.** Conditions over a live sky, a 24-hour curve with the chance of rain, and a 7-day forecast, from the Plugin Directory.
 
 <img src="docs/screenshots/weather.jpg" width="100%" alt="Weather page with current temperature, a 24-hour temperature curve and a 7-day forecast">
 
@@ -80,14 +80,14 @@ Each screenshot is one page at the EDGE’s native 2560 × 720. Open [dashledge.
   </tr>
   <tr>
     <td><img src="docs/screenshots/plans.jpg" alt="AI Plan Monitor dials for a Claude and a Codex account"><br><b>AI Plan Monitor.</b> Claude and Codex allowances, resets and pace.</td>
-    <td><img src="docs/screenshots/omlx.jpg" alt="oMLX live decode speed, unified memory split and resident models"><br><b>oMLX.</b> Decode speed, memory by model and cache hits.</td>
+    <td><img src="docs/screenshots/omlx.jpg" alt="oMLX live decode speed, unified memory split and resident models"><br><b>oMLX.</b> Decode speed, memory by model and cache hits, from the Plugin Directory.</td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/proxmox.jpg" alt="Proxmox cluster with running VMs, cluster load and node utilization"><br><b>Proxmox.</b> Nodes, VMs and cluster load, from the Plugin Directory.</td>
-    <td><img src="docs/screenshots/unraid.jpg" alt="Unraid array, performance graphs, disk health and Docker containers"><br><b>Unraid.</b> Array health, I/O and containers.</td>
+    <td><img src="docs/screenshots/unraid.jpg" alt="Unraid array, performance graphs, disk health and Docker containers"><br><b>Unraid.</b> Array health, I/O and containers, from the Plugin Directory.</td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/comfy.jpg" alt="ComfyUI render monitor with two workers rendering"><br><b>ComfyUI.</b> Render queues and GPU load per worker.</td>
+    <td><img src="docs/screenshots/comfy.jpg" alt="ComfyUI render monitor with two workers rendering"><br><b>ComfyUI.</b> Render queues, live previews and GPU load, from the Plugin Directory.</td>
     <td align="center"><a href="https://dashledge.com"><b>Tap through the live demo →</b></a><br><sub>Spotify, Emby and more are on the site.</sub></td>
   </tr>
 </table>
@@ -231,7 +231,7 @@ The page selector marks pages with tiles that need a fix. In Settings, the **Ove
 | Apple Music | Browse playlists by cover, search your library, and see what follows the current song in album or playlist order. Choose AirPlay speakers, adjust EQ, rate a track, or read lyrics saved with it. |
 | Spotify | Browse playlists and recent plays, search for songs, add to the queue, switch playback devices, and watch a live audio spectrum. |
 | Apple Photos | Show your library, selected albums, or your iCloud Shared Photo Library on supported Macs. Choose Editorial montage, Instant prints, Filmstrip, Panorama gallery, or Daydream, where several photos drift and zoom across the screen. Set the speed and direction or tap to pause. |
-| Emby | See active streams, artwork, and bitrates, and control playback. |
+| Emby | See who's watching, with posters and how each stream plays, the server's tasks and what was recently added. Install it from the Plugin Directory; it replaces the built-in widget and keeps your placements and connection. |
 | Run-DMD | Turn the screen into a pinball dot-matrix clock with selectable animation groups and clips. |
 
 ### Desk & productivity
@@ -242,7 +242,7 @@ The page selector marks pages with tiles that need a fix. In Settings, the **Ove
 | Slack Workspace | Read mentions, direct messages, favorite channels, and thread replies in one full-screen view. Ten individual Slack widgets are also available for split layouts. |
 | Reminders | See open Apple Reminders across your lists, by list or by due date, with overdue ones in red. Tap a ring to check one off and **+** to add one with the touch keyboard. Choose which lists each placement shows in its card on the **Edge** tab; with one list chosen, new reminders go straight to it. macOS asks once for Reminders access. Dashledge can also say reminders out loud when they’re due (see [Settings at a glance](#settings-at-a-glance) → Voice). |
 | Mac Shortcuts | Pin shortcuts from your Mac, choose each button’s color and icon, and arrange them in a different order on each page. Tap to run a shortcut and see when it finishes. |
-| Weather | See the temperature and conditions over a live sky (rain, snow, stars or lightning to match), today’s range, a 24-hour temperature curve with the chance of rain, a 7-day forecast, and sunrise, wind, humidity and UV, from Open-Meteo (no account or key). The full Edge shows it all; smaller placements choose what fits, or what you pick under **Show**. Type each placement’s city in its settings, such as Chicago or Paris, France, and choose °F or °C. |
+| Weather | See the temperature and conditions over a live sky (rain, snow, stars or lightning to match), today’s range, a 24-hour temperature curve with the chance of rain, a 7-day forecast, and sunrise, wind, humidity and UV, from Open-Meteo (no account or key). The full Edge shows it all; smaller placements choose what fits, or what you pick under **Show**. Type each placement’s city in its settings, such as Chicago or Paris, France, and choose °F or °C. Install it from the Plugin Directory; it replaces the built-in widget and keeps each placement’s location, units and **Show**. |
 | Market Watch | Follow real-time IEX trades for US stocks and ETFs. Use **Edit list** to add or remove US tickers per placement. Stock and ETF logos load automatically from LogoAPI.sh, with ticker initials for missing artwork. Pre-market and after-hours trades carry a session label, and after-hours movement is measured from the last observed regular-session IEX price. Connect an Alpaca paper or live account in **Settings → Connections** using its API key ID and secret. |
 | Everyday tools | Add local and world clocks, a focus timer, a scratchpad, or a widget backed by your own JSON endpoint. |
 
@@ -257,14 +257,14 @@ The page selector marks pages with tiles that need a fix. In Settings, the **Ove
 | Widget | What you can see or do |
 | --- | --- |
 | AI Plan Monitor | See the tightest Claude or Codex allowance on a dial, when it resets, and whether your current pace runs it out before then. Each account shows its plan (Max, Pro, Plus…), its other windows, a reached limit and any banked Codex resets. An account without a reading says why, such as which profile to sign in to, and a reading that couldn’t be refreshed shows its age. The Edge shows readings only. Choose the accounts each placement shows, and name them, in its card on the **Edge** tab; one chosen account fills the tile. The list shows each account’s status and offers **Check now**. Sign in to Claude Code or Codex on your Mac. Dashledge bundles Anthropic’s Claude Agent and TypeScript SDKs and OpenAI’s Codex SDK to read subscription windows without sending prompts. It also discovers named profiles in `~/.claude-NAME` and `~/.codex-NAME` with their provider settings file. Provider artwork from LobeHub ships inside the app. |
-| oMLX | Watch live decode speed with request markers, memory split by loaded model, cache hits, and a week of usage. Load, unload and compare models by how they fit in memory. |
-| ComfyUI | Follow render queues and worker activity, and preview generated images. GPU load comes from the Crystools node, this Mac, or SSH to the ComfyUI host (NVIDIA, AMD, Intel, Apple or Windows counters), whichever answers first. A GPU guest saved on the old Proxmox widget becomes that worker’s SSH setting. |
+| oMLX | Watch live decode speed with request markers, memory split by loaded model, cache hits, and a week of usage. Load, unload and compare models by how they fit in memory. Install it from the Plugin Directory; it replaces the built-in widget and keeps your placements and connections. Pair Host Helper on a server’s Mac to see its chip, cores and GPU load. |
+| ComfyUI | Follow render queues and worker activity, live sampler previews and the latest image. GPU load comes from Dashledge Host Helper paired on the ComfyUI machine, or the Crystools node. Install it from the Plugin Directory; it replaces the built-in widget and keeps your placements and connections. GPU load over SSH doesn’t carry over: Dashledge names the machines to pair Host Helper on. |
 
 ### Servers & storage
 
 | Widget | What you can see or do |
 | --- | --- |
-| Unraid | Check array health, storage activity, and containers. |
+| Unraid | Check array health, storage activity, and containers. Install it from the Plugin Directory; it replaces the built-in widget and keeps your placements and connection. |
 | Proxmox | Monitor cluster nodes, virtual machines and containers, and cluster load. Install it from the Plugin Directory; it replaces the built-in widget and keeps your placements and connection. |
 
 ## Connect a service

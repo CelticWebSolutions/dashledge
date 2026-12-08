@@ -12,14 +12,14 @@ function layout() {
   recordPackage(config, status);
   recordPackage(config, {...status, id: 'plugin.view', title: 'View only', sources: undefined});
   const page = makePage('Home', 'Four');
-  page.slots = [{...slot('plugin.status')}, {...slot('plugin.view')}, slot(), {...slot('emby'), source: ''}];
+  page.slots = [{...slot('plugin.status')}, {...slot('plugin.view')}, slot(), {...slot('plans'), source: ''}];
   config.pages = [page];
   return {config, page};
 }
 
 test('the Edge page picker counts the tiles that need a fix', () => {
   const {config, page} = layout();
-  const bundled = s => s.kind === 'emby' && !s.source;
+  const bundled = s => s.kind === 'plans' && !s.source;
   assert.equal(slotsNeedingFix(config, page, bundled), 2, 'a package and a bundled widget without connections');
   assert.equal(slotsNeedingFix(config, page), 1, 'bundled widgets count only when the caller says so');
 

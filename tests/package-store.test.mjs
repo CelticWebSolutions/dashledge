@@ -60,7 +60,7 @@ test('a package installed on disk but missing from the layout is recorded again'
   assert.equal(syncInstalled(config, [{...info, id: 'plugin.lost', version: '1.0.0'}]), 1);
   assert.equal(config.plugins.find(p => p.id === 'plugin.lost').version, '1.0.0', 'it shows in the widget library again');
   assert.equal(syncInstalled(config, [{...info, id: 'plugin.lost', version: '1.0.0'}]), 0, 'once');
-  assert.equal(syncInstalled(config, [{...info, id: 'emby', origin: 'bundled'}]), 0, 'bundled widgets have their own catalog');
+  assert.equal(syncInstalled(config, [{...info, id: 'plans', origin: 'bundled'}]), 0, 'bundled widgets have their own catalog');
   config.plugins.push({apiVersion: 1, id: 'plugin.old', title: 'Old', feed: 'json'});
   assert.equal(syncInstalled(config, [{...info, id: 'plugin.old'}]), 0, 'a version 1 entry is never replaced behind the user’s back');
 });

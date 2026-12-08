@@ -211,7 +211,7 @@
       openSelector();
       return;
     }
-    // Dispatch the release even if the finger moved outside its iframe (e.g. Emby wall).
+    // Dispatch the release even if the finger moved outside its iframe (e.g. a poster wall).
     pointer('pointerup',point.doc === g.point.doc ? point : g.point);
     if (g.axis || !point.target?.isConnected || point.doc !== g.point.doc) return;
     const released=point.target.closest("button,a,label,summary,[role=button],input,textarea");

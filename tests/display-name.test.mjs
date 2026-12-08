@@ -3,6 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {displayName, connectionLabel, hostOf} from '../ui/display-name.js';
 import {widgetSources} from '../ui/original-widgets.js';
+import {registerPackages} from '../ui/packages.js';
+// A stand-in bundled widget that takes several connections, like the ones since handed to plugins.
+registerPackages([{id: 'fixture', title: 'Fixture', origin: 'bundled', tier: 'collector', sources: {min: 1, max: 20, auth: 'bearer'}}]);
 
 test('a typed name wins, then the server’s own name, then the host', () => {
   const automatic = {name: '', address: 'http://tower.local:8043/api/v1/'};
@@ -16,10 +19,10 @@ test('a typed name wins, then the server’s own name, then the host', () => {
 
 test('collectors get a usable label for automatic connections', () => {
   const sources = [
-    {id: 'o1', kind: 'omlx', name: '', address: 'http://studio.local:8000'},
-    {id: 'o2', kind: 'omlx', name: 'Laptop', address: 'http://laptop.local:8000'},
+    {id: 'o1', kind: 'fixture', name: '', address: 'http://studio.local:8000'},
+    {id: 'o2', kind: 'fixture', name: 'Laptop', address: 'http://laptop.local:8000'},
   ];
-  assert.deepEqual(widgetSources('omlx', 'o1', sources).map(s => s.name), ['studio.local', 'Laptop']);
+  assert.deepEqual(widgetSources('fixture', 'o1', sources).map(s => s.name), ['studio.local', 'Laptop']);
 });
 
 test('an SNMP device is named by its host until it reports sysName', async () => {

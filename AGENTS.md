@@ -82,7 +82,7 @@ Every plugin this project builds is **first-party**: Dashledge's own, built in [
 ### Package layout and the host
 
 - Bundled widgets live in `widgets/packages/<kind>/` with `widget.json`, `view/`, and a Node `collector/`. Shared collector code lives in `widgets/packages/_shared/`. Installed packages are extracted to `<app_data>/packages/<id>/` and may not declare a collector.
-- A package may carry its own design rules in `DESIGN.md` (for example `widgets/packages/omlx/DESIGN.md`). They apply only to that widget; follow them when changing it.
+- A package may carry its own design rules in `DESIGN.md` (for example `widgets/packages/parallels/DESIGN.md`). They apply only to that widget; follow them when changing it.
 - To add or change a bundled widget, edit its package. Its title, category, icon, connection count, auth header, address label, Test routes, collector outputs and commands, display-name field, and native viewport come from the manifest. Don’t add per-kind cases to `widget_host.rs`, `connections.rs`, `model.js`, `widget-catalog.js`, `dashboard.js` or `editor.js`.
 - Package views run in `sandbox="allow-scripts"` frames with an opaque origin. Never give a view same-origin access or reach into its document from the dashboard. Everything a view needs passes through the message bridge: `ui/package-bridge.js` on the host and `ui/package-sdk.js` in the frame. The bridge refuses commands and capabilities that the manifest doesn’t declare. Serve view files with the explicit `tauri://localhost` CSP from `widget_host.rs`; `'self'` blocks scripts in an opaque-origin frame.
 - Views name a server with `Dashledge.displayName()`: the connection name the user typed, else what the server reports at `displayName.serverField`, else the address’s host. Never hardcode a server or host name in a view or collector.
@@ -107,7 +107,7 @@ These rules come from security reviews of Dashledge. A plugin is untrusted code:
 - **Every bridge message is checked twice:** `event.source` must be a registered frame, and the manifest must declare the permission.
 - **A view changes only its own page.** Anything that changes what the Edge or the Mac shows needs the frame on screen (`onScreen`): turning pages, opening the page selector or a sheet, focusing the window, speaking. Anything that interrupts the user also needs a user action in that frame (`touchedRecently` or `focused`). A view has at most one sheet open at a time.
 - **Every new message type or capability gets a test that it is refused when it should be** (`bridge-tests`).
-- **HTML goes in as text or built nodes** (`html-sink`). Markup from a server, a package or the user is parsed into an inert `<template>` and rebuilt from an allowlist, as `renderRelease` in `widgets/packages/emby/view/widget.js` does.
+- **HTML goes in as text or built nodes** (`html-sink`). Markup from a server, a package or the user is parsed into an inert `<template>` and rebuilt from an allowlist, as `renderRelease` in the Emby plugin's `plugins/emby/view/view.js` (dashledge-official-plugins) does.
 - **Views have no network** (`view-network`). They use `data`, `actions`, `images`, `stream` or a connector command, so Rust adds the credential.
 - **Package text never passes for Dashledge's own.** A sheet or prompt that shows a package's title or text also shows its tier: Dashledge, Community or Unverified.
 

@@ -6,7 +6,7 @@ use tauri::Manager;
 
 /// (retired bundled kind, the first-party plugin that replaced it). Keep in step with
 /// `handoffs` in `ui/upgrade-handoff.js`; `tests/upgrade-handoff.test.mjs` checks they agree.
-pub(crate) const HANDOFFS: &[(&str, &str)] = &[("proxmox", "plugin.dashledge.proxmox")];
+pub(crate) const HANDOFFS: &[(&str, &str)] = &[("proxmox", "plugin.dashledge.proxmox"), ("unraid", "plugin.dashledge.unraid"), ("weather", "plugin.dashledge.weather"), ("emby", "plugin.dashledge.emby"), ("omlx", "plugin.dashledge.omlx"), ("comfy", "plugin.dashledge.comfyui")];
 
 /// Refuses any pair the table doesn't list, and any target that isn't the copy the Plugin
 /// Directory installed: a package from a file or an unpacked folder with the same ID never
@@ -65,6 +65,63 @@ mod tests {
         assert!(to(Some(("installed", "1.0.1")), None).is_err());
         // Nothing else of the old kind's, and no other bundled widget, may move yet.
         assert!(allowed(HANDOFFS, "proxmox", "plugin.dashledge.emby", Some(("installed", "1.0.0")), Some("1.0.0")).is_err());
+        assert!(allowed(HANDOFFS, "emby", "plugin.dashledge.proxmox", Some(("installed", "1.0.1")), Some("1.0.1")).is_err());
         assert!(allowed(HANDOFFS, "comfy", "plugin.dashledge.proxmox", Some(("installed", "1.0.1")), Some("1.0.1")).is_err());
+    }
+
+    #[test]
+    fn the_shipped_table_hands_unraid_only_to_the_plugin_directory_copy() {
+        let to = |here, recorded| allowed(HANDOFFS, "unraid", "plugin.dashledge.unraid", here, recorded);
+        assert!(to(Some(("installed", "1.0.0")), Some("1.0.0")).is_ok());
+        assert!(to(Some(("unpacked", "1.0.0")), Some("1.0.0")).is_err());
+        assert!(to(Some(("installed", "1.0.0")), None).is_err());
+        assert!(allowed(HANDOFFS, "unraid", "plugin.dashledge.proxmox", Some(("installed", "1.0.1")), Some("1.0.1")).is_err());
+        assert!(allowed(HANDOFFS, "proxmox", "plugin.dashledge.unraid", Some(("installed", "1.0.0")), Some("1.0.0")).is_err());
+    }
+
+    #[test]
+    fn the_shipped_table_hands_weather_only_to_its_plugin() {
+        // Weather has no credential to move, but its pair must still be listed for the JS table.
+        assert!(allowed(HANDOFFS, "weather", "plugin.dashledge.weather", Some(("installed", "1.0.0")), Some("1.0.0")).is_ok());
+        assert!(allowed(HANDOFFS, "weather", "plugin.dashledge.weather", Some(("unpacked", "1.0.0")), Some("1.0.0")).is_err());
+        assert!(allowed(HANDOFFS, "weather", "plugin.dashledge.weather-example", Some(("installed", "1.0.0")), Some("1.0.0")).is_err());
+    }
+
+    #[test]
+    fn the_shipped_table_hands_emby_only_to_the_plugin_directory_copy() {
+        let to = |here, recorded| allowed(HANDOFFS, "emby", "plugin.dashledge.emby", here, recorded);
+        assert!(to(Some(("installed", "1.0.0")), Some("1.0.0")).is_ok());
+        assert!(to(Some(("unpacked", "1.0.0")), Some("1.0.0")).is_err());
+        assert!(to(Some(("installed", "1.0.0")), None).is_err());
+    }
+
+    #[test]
+    fn the_shipped_table_hands_omlx_only_to_the_plugin_directory_copy() {
+        let to = |here, recorded| allowed(HANDOFFS, "omlx", "plugin.dashledge.omlx", here, recorded);
+        assert!(to(Some(("installed", "1.0.0")), Some("1.0.0")).is_ok());
+        assert!(to(Some(("unpacked", "1.0.0")), Some("1.0.0")).is_err());
+        assert!(to(Some(("installed", "1.0.0")), None).is_err());
+        assert!(allowed(HANDOFFS, "omlx", "plugin.dashledge.proxmox", Some(("installed", "1.0.1")), Some("1.0.1")).is_err());
+    }
+
+    #[test]
+    fn the_shipped_table_hands_comfy_only_to_the_plugin_directory_copy() {
+        let to = |here, recorded| allowed(HANDOFFS, "comfy", "plugin.dashledge.comfyui", here, recorded);
+        assert!(to(Some(("installed", "1.0.1")), Some("1.0.1")).is_ok());
+        assert!(to(Some(("unpacked", "1.0.1")), Some("1.0.1")).is_err());
+        assert!(to(Some(("installed", "1.0.1")), None).is_err());
+        assert!(allowed(HANDOFFS, "comfy", "plugin.dashledge.omlx", Some(("installed", "1.0.0")), Some("1.0.0")).is_err());
+    }
+
+    #[test]
+    fn a_comfy_credential_is_found_under_the_same_address_the_plugin_reads() {
+        // The bundled ComfyUI kept its token under `comfy|endpoint(address)`; the plugin's
+        // connector reads `plugin.dashledge.comfyui|endpoint_for(plugin, address)`. Both
+        // are HTTP, so the address part matches, with or without a proxy prefix or a slash.
+        for address in ["http://worker.local:8188", "http://worker.local:8188/", "https://proxy.local/comfy/", "http://192.168.1.12:8188"] {
+            let bundled = crate::connections::endpoint(address).unwrap();
+            let plugin = crate::connections::endpoint_for("plugin.dashledge.comfyui", address).unwrap();
+            assert_eq!(bundled, plugin, "{address}");
+        }
     }
 }

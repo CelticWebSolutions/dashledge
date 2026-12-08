@@ -150,7 +150,7 @@ function renderTile(t){
   const moved=waitingHandoff(config,kind);
   if(moved){
     const note=el('div','package-disabled');
-    note.append(el('strong','',moved.title+' moved to the Plugin Directory'),el('p','','Dashledge’s '+moved.title+' widget is now a plugin. Install it to bring back this section and its connection.'));
+    note.append(el('strong','',moved.title+' moved to the Plugin Directory'),el('p','','Dashledge’s '+moved.title+' widget is now a plugin. Install it to bring back this section and its connection.'+(moved.note?' '+moved.note:'')));
     note.append(button('Install '+moved.title,()=>openSettingsAt({tab:'Marketplace',widget:kind}).catch(e=>{note.querySelector('p').textContent=String(e)})));
     box.replaceChildren(note);return;
   }

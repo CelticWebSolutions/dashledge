@@ -751,7 +751,7 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../widgets/packages");
         let listed = read_root(&root, Origin::Bundled);
         let ids: Vec<_> = listed.iter().map(|p| p.manifest.id.as_str()).collect();
-        assert_eq!(ids, ["comfy", "emby", "omlx", "parallels", "plans", "reminders", "unraid", "weather"]);
+        assert_eq!(ids, ["parallels", "plans", "reminders"]);
         for package in &listed {
             let dir = root.join(&package.manifest.id);
             // Reminders is view-only: it reads EventKit through the bridge, with no collector.
@@ -762,8 +762,12 @@ mod tests {
             }
             assert!(package.icon_data.is_some(), "{} icon", package.manifest.id);
         }
-        assert!(is_bundled("emby") && !is_bundled("plugin.emby") && !is_bundled("markets"));
-        assert!(is_bundled("weather"));
+        // Reminders lists only macOS, so other systems bundle nothing now.
+        assert_eq!(is_bundled("reminders"), cfg!(target_os = "macos"));
+        assert!(!is_bundled("plugin.reminders") && !is_bundled("markets"));
+        for retired in ["comfy", "emby", "omlx", "proxmox", "unraid", "weather"] {
+            assert!(!is_bundled(retired), "{retired} is a plugin now");
+        }
         // Widgets that need the Mac itself list only macOS, so other systems leave them out.
         // AI Plan Monitor's SDKs are prepared only by the Mac's build so far.
         for id in ["reminders", "parallels", "plans"] {

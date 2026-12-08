@@ -148,7 +148,6 @@ test('an Edge that isn’t connected is listed; every route leads somewhere', ()
   const config = initial();
   const rows = needsYou(config, options(config, {display: {enabled: true, connected: false}}));
   assert.equal(rows[0].id, 'display');
-  assert.ok(rows.some(row => row.id === 'widget:emby'), 'the default layout places Emby without a connection, as its tile shows');
   for (const row of rows) if (row.action.route) assert.ok(settingsTarget(config, row.action.route), row.id + ' leads somewhere');
 });
 
@@ -171,6 +170,7 @@ test('a saved main or only display says Dashledge won’t fill it, not that it�
 
 test('the Pages card counts pages, widgets and tiles that need a fix', () => {
   const config = quiet();
-  config.pages.push(makePage('Media', 'Two', ['emby']));
-  assert.deepEqual(overviewCounts(config, bundledNeedsSource(config)), {pages: 2, widgets: 4, fixes: 1});
+  config.pages.push(makePage('Media', 'Two', ['unwired']));
+  // A tile counts as a fix when the check says it needs a connection.
+  assert.deepEqual(overviewCounts(config, s => s.kind === 'unwired'), {pages: 2, widgets: 4, fixes: 1});
 });

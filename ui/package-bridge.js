@@ -22,7 +22,7 @@ const readField = (data, path) => path.split('.').reduce((v, k) => v != null && 
 export function packageState(entry) {
   const prefs = general();
   return {
-    // The oMLX view keys its model actions by this ID; the host formats the same one.
+    // A stable ID for this placement's frame.
     instanceID: 'omlx-dashboard@' + entry.viewer,
     touchMode: false,
     // The name the user gave the connection ('' means automatic), what the server
@@ -576,9 +576,7 @@ export async function handleMessage(entry, message) {
           const refusal = touchCommandRefusal(entry);
           if (refusal) return reply(undefined, refusal);
         }
-        if (message.name === 'model' && entry.commands.includes('model'))
-          return reply(await invoke('widget_model_action', {id: entry.feed, viewer: entry.viewer, command: message.args}));
-        // Any other collector command the manifest declares; the host checks it again.
+        // A collector command the manifest declares; the host checks it again.
         if (entry.commands.includes(message.name))
           return reply(await invoke('widget_command', {id: entry.feed, viewer: entry.viewer, name: message.name, args: message.args ?? null}));
         // A declarative action: the host checks it against the manifest again.

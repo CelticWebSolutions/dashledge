@@ -45,7 +45,7 @@ export function needsYou(config, {stateOf, titleOf = kind => kind, bundledNeedsS
     const where = placed(kind);
     items.push({id: 'handoff:' + kind, kind, why: 'Widget', title: handoff.title + ' moved to the Plugin Directory',
       detail: (where.length ? series(where.map(spot)) + (where.length === 1 ? ' waits' : ' wait') + ' for it. ' : '')
-        + 'Install it to keep its connection.',
+        + 'Install it to keep its connection.' + (handoff.note ? ' ' + handoff.note : ''),
       action: {label: 'Install…', route: {tab: 'Marketplace', widget: kind}}});
     listed.add(kind);
   }
