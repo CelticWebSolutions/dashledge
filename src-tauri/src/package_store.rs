@@ -762,7 +762,9 @@ mod tests {
             }
             assert!(package.icon_data.is_some(), "{} icon", package.manifest.id);
         }
-        assert!(is_bundled("reminders") && !is_bundled("plugin.reminders") && !is_bundled("markets"));
+        // Reminders lists only macOS, so other systems bundle nothing now.
+        assert_eq!(is_bundled("reminders"), cfg!(target_os = "macos"));
+        assert!(!is_bundled("plugin.reminders") && !is_bundled("markets"));
         for retired in ["comfy", "emby", "omlx", "proxmox", "unraid", "weather"] {
             assert!(!is_bundled(retired), "{retired} is a plugin now");
         }
