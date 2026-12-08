@@ -14,14 +14,13 @@ test('upgrade adds missing full-screen dashboards once and honors later edits', 
   assert.equal(addOriginalPages(layout),false);assert.deepEqual(layout,edited);
 });
 
-test('a fresh layout gets no AI Plan Monitor page; the other bundled widgets keep theirs',()=>{
+test('a fresh layout gets no AI Plan Monitor page',()=>{
   assert.ok(originalKinds.includes('plans'));
   assert.ok(pagelessKinds.has('plans'),'plans/widget.json says page: false');
   const layout=initial();
   addOriginalPages(layout);
   const solo=kind=>layout.pages.filter(p=>p.slots.length===1&&p.slots[0].kind===kind).length;
   assert.equal(solo('plans'),0);
-  for(const kind of ['comfy'])assert.equal(solo(kind),1,kind);
 });
 
 test('a layout that already has an AI Plan Monitor page keeps it',()=>{
@@ -31,21 +30,8 @@ test('a layout that already has an AI Plan Monitor page keeps it',()=>{
   assert.equal(layout.pages.filter(p=>p.slots.length===1&&p.slots[0].kind==='plans').length,1);
 });
 
-test('the worker wall and server selector start with the assigned endpoint',()=>{
-  const sources=['a','b','c','duplicate'].map(id=>({kind:'comfy',id,name:id,address:'http://'+(id==='duplicate'?'a':id)+'/'}));
-  const names=(kind,ids)=>widgetSources(kind,'b',ids).map(s=>s.name);
-  assert.deepEqual(names('comfy',sources),['b','a']);
-  assert.deepEqual(widgetSources('comfy','removed',sources),[]);
-});
-
-test('a ComfyUI connection’s SSH telemetry reaches its collector', () => {
-  const sources = [
-    {id: 'c1', kind: 'comfy', name: 'Worker', address: 'http://worker.local:8188', gpuSsh: {target: 'me@worker.local'}},
-    {id: 'c2', kind: 'comfy', name: 'Plain', address: 'http://plain.local:8188'},
-  ];
-  const [worker, plain] = widgetSources('comfy', 'c1', sources);
-  assert.deepEqual(worker.gpuGuests, {ssh: {target: 'me@worker.local'}});
-  assert.equal(plain.gpuGuests, undefined);
+test('a bundled widget without connections gets no sources',()=>{
+  assert.deepEqual(widgetSources('reminders','a',[{id:'a',kind:'reminders',name:'a',address:'http://a/'}]),[]);
 });
 
 test('an installed package gets its chosen connection first, then its others, one per address', () => {

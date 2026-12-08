@@ -75,9 +75,3 @@ test('Settings, the Edge, Run-DMD and the player name the computer by system', a
   assert.match(await source('ui/audio-player.js'), /'This file’s format didn’t play on ' \+ thisComputerLower \+ '\.'/);
 });
 
-test('bundled setup steps read right on every system', async () => {
-  const steps = async kind => JSON.parse(await source('widgets/packages/' + kind + '/widget.json')).sources.setup.steps.join(' ');
-  const comfy = await steps('comfy');
-  assert.match(comfy, /start it with --listen so Dashledge can reach it\./);
-  assert.doesNotMatch(comfy, /this Mac/);
-});

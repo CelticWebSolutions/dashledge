@@ -149,20 +149,26 @@ test('the Plugin Directory lists a waiting replacement under Needs your attentio
   assert.deepEqual(marketplaceGroups(view, '', id => id === PLUGIN).attention, []);
 });
 
+// A layout from before 0.45.0: Proxmox GPU guests, ComfyUI workers, one with its own SSH.
+const lab = () => ({
+  pages: [{id: 'p', name: 'Lab', preset: 'Two', slots: [
+    {id: 's', kind: 'proxmox', source: 'x', volume: ''}, {id: 't', kind: 'comfy', source: 'c1', volume: ''}]}],
+  sources: [
+    {id: 'x', kind: 'proxmox', name: 'PVE', address: 'https://pve.local:8006',
+      gpuGuests: {101: 'root@worker.local', 102: {target: 'me@gpu.local', identityFile: '~/.ssh/lab'}, 103: 'root@spare.local'}},
+    {id: 'c1', kind: 'comfy', name: 'Worker', address: 'http://Worker.local:8188'},
+    {id: 'c2', kind: 'comfy', name: 'GPU', address: 'http://gpu.local:8188'},
+    {id: 'c3', kind: 'comfy', name: 'Own', address: 'http://spare.local:8188', gpuSsh: {target: 'mine@spare.local'}},
+    {id: 'c4', kind: 'comfy', name: 'Other', address: 'http://other.local:8188'},
+  ],
+  widgetDefaults: {comfy: 'c2'},
+  plugins: [],
+});
+
 test('Proxmox GPU guests become GPU load over SSH on the ComfyUI connection on the same host', () => {
-  const config = {
-    pages: [{id: 'p', name: 'Lab', preset: 'One', slots: [{id: 's', kind: 'proxmox', source: 'x', volume: ''}]}],
-    sources: [
-      {id: 'x', kind: 'proxmox', name: 'PVE', address: 'https://pve.local:8006',
-        gpuGuests: {101: 'root@worker.local', 102: {target: 'me@gpu.local', identityFile: '~/.ssh/lab'}, 103: 'root@spare.local'}},
-      {id: 'c1', kind: 'comfy', name: 'Worker', address: 'http://Worker.local:8188'},
-      {id: 'c2', kind: 'comfy', name: 'GPU', address: 'http://gpu.local:8188'},
-      {id: 'c3', kind: 'comfy', name: 'Own', address: 'http://spare.local:8188', gpuSsh: {target: 'mine@spare.local'}},
-      {id: 'c4', kind: 'comfy', name: 'Other', address: 'http://other.local:8188'},
-    ],
-    plugins: [],
-  };
-  assert.equal(handOff(config), true);
+  // Proxmox's hand-off alone, as 0.45.0 shipped it.
+  const config = lab();
+  assert.equal(handOff(config, {proxmox: handoffs.proxmox}), true);
   assert.deepEqual(config.sources.map(s => [s.id, s.kind, s.gpuSsh ?? null]), [
     ['x', 'plugin.dashledge.proxmox', null],
     ['c1', 'comfy', {target: 'root@worker.local'}],
@@ -173,7 +179,62 @@ test('Proxmox GPU guests become GPU load over SSH on the ComfyUI connection on t
   assert.equal('gpuGuests' in config.sources[0], false, 'the mappings go with the bundled widget');
   assert.deepEqual(config.handoffs, {'plugin.dashledge.proxmox': {from: 'proxmox', title: 'Proxmox'}});
   // A second load changes nothing.
-  assert.equal(handOff(config), false);
+  assert.equal(handOff(config, {proxmox: handoffs.proxmox}), false);
+});
+
+// What upgrading from before 0.45.0 straight to this release leaves.
+const MOVED = [
+  ['x', 'plugin.dashledge.proxmox', undefined, undefined],
+  ['c1', 'plugin.dashledge.comfyui', 'comfyui', undefined],
+  ['c2', 'plugin.dashledge.comfyui', 'comfyui', undefined],
+  ['c3', 'plugin.dashledge.comfyui', 'comfyui', undefined],
+  ['c4', 'plugin.dashledge.comfyui', 'comfyui', undefined],
+];
+const NOTE = 'GPU load over SSH doesn’t move to the plugin. Pair Dashledge Host Helper on worker.local, gpu.local and spare.local for GPU load.';
+
+test('ComfyUI moves to its plugin; GPU load over SSH, its own or a Proxmox guest’s, becomes a note to pair Host Helper', () => {
+  const config = lab();
+  assert.equal(handOff(config), true);
+  assert.deepEqual(config.sources.map(s => [s.id, s.kind, s.type, s.gpuSsh]), MOVED);
+  assert.equal('gpuGuests' in config.sources[0], false);
+  assert.deepEqual(config.pages[0].slots.map(s => [s.id, s.kind, s.source]),
+    [['s', 'plugin.dashledge.proxmox', 'x'], ['t', 'plugin.dashledge.comfyui', 'c1']]);
+  assert.deepEqual(config.widgetDefaults, {'plugin.dashledge.comfyui': 'c2'});
+  assert.deepEqual(config.handoffs, {
+    'plugin.dashledge.proxmox': {from: 'proxmox', title: 'Proxmox'},
+    'plugin.dashledge.comfyui': {from: 'comfy', title: 'ComfyUI', note: NOTE},
+  });
+  assert.equal(waitingHandoff(config, 'plugin.dashledge.comfyui').note, NOTE);
+  assert.equal(handOff(config), false, 'a second load changes nothing');
+});
+
+test('the two hand-offs agree whichever runs first', () => {
+  const config = lab();
+  handOff(config, {comfy: handoffs.comfy, proxmox: handoffs.proxmox});
+  assert.deepEqual(config.sources.map(s => [s.id, s.kind, s.type, s.gpuSsh]), MOVED);
+  assert.equal(config.handoffs['plugin.dashledge.comfyui'].note, NOTE);
+});
+
+test('a layout already on 0.45.0 keeps the guests Proxmox gave ComfyUI as the note', () => {
+  const config = lab();
+  handOff(config, {proxmox: handoffs.proxmox});
+  handOff(config);
+  assert.deepEqual(config.sources.map(s => [s.id, s.kind, s.type, s.gpuSsh]), MOVED);
+  assert.equal(config.handoffs['plugin.dashledge.comfyui'].note, NOTE);
+});
+
+test('ComfyUI without GPU load over SSH moves with no note, and a typed connection keeps its type', () => {
+  const config = {pages: [], plugins: [], sources: [
+    {id: 'c', kind: 'comfy', name: '', address: 'http://worker.local:8188'},
+    {id: 'd', kind: 'comfy', name: '', address: 'http://other.local:8188', type: 'comfyui'}]};
+  assert.equal(handOff(config), true);
+  assert.deepEqual(config.sources.map(s => [s.kind, s.type]), [['plugin.dashledge.comfyui', 'comfyui'], ['plugin.dashledge.comfyui', 'comfyui']]);
+  assert.deepEqual(config.handoffs, {'plugin.dashledge.comfyui': {from: 'comfy', title: 'ComfyUI'}});
+});
+
+test('the note shows wherever the hand-off waits', () => {
+  for (const [file, use] of [['dashboard.js', /moved\.note/], ['overview.js', /handoff\.note/], ['marketplace.js', /moved\.note/]])
+    assert.match(readFileSync(new URL('../ui/' + file, import.meta.url), 'utf8'), use, file);
 });
 
 test('Unraid placements and connections move to the plugin with their address, so the credential follows', () => {
@@ -256,24 +317,22 @@ test('oMLX placements, servers and default wait for plugin.dashledge.omlx, as th
   const config = {
     pages: [{id: 'p', name: 'Studio', preset: 'Two', slots: [
       {id: 's1', kind: 'omlx', source: 'o2', volume: '', colors: {accent: '#a0efcb'}},
-      {id: 's2', kind: 'comfy', source: 'c1', volume: ''}]}],
+      {id: 's2', kind: 'reminders', source: '', volume: ''}]}],
     sources: [
       {id: 'o1', kind: 'omlx', name: 'Studio Mac', address: 'http://localhost:8000'},
       {id: 'o2', kind: 'omlx', name: '', address: 'https://proxy.local/omlx'},
-      {id: 'c1', kind: 'comfy', name: 'Worker', address: 'http://worker.local:8188'},
     ],
     widgetDefaults: {omlx: 'o1'},
     plugins: [],
   };
   assert.equal(handOff(config), true);
   assert.deepEqual(config.pages[0].slots[0], {id: 's1', kind: 'plugin.dashledge.omlx', source: 'o2', volume: '', colors: {accent: '#a0efcb'}});
-  assert.equal(config.pages[0].slots[1].kind, 'comfy');
+  assert.equal(config.pages[0].slots[1].kind, 'reminders');
   // Addresses stay as typed, so each credential's key, kind|endpoint(address), moves as is.
   // No `type`: a connection without one is the plugin's first type, an oMLX server.
   assert.deepEqual(config.sources, [
     {id: 'o1', kind: 'plugin.dashledge.omlx', name: 'Studio Mac', address: 'http://localhost:8000'},
     {id: 'o2', kind: 'plugin.dashledge.omlx', name: '', address: 'https://proxy.local/omlx'},
-    {id: 'c1', kind: 'comfy', name: 'Worker', address: 'http://worker.local:8188'},
   ]);
   assert.deepEqual(config.widgetDefaults, {'plugin.dashledge.omlx': 'o1'});
   assert.equal(config.handoffs['plugin.dashledge.omlx'].from, 'omlx');

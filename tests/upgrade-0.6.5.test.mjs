@@ -3,11 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {addOriginalPages, titles} from '../ui/model.js';
 import {installed, widgetInfo, connectionsFor, defaultSource} from '../ui/widget-catalog.js';
-import {widgetSources} from '../ui/original-widgets.js';
-import {handOff, waitingHandoff} from '../ui/upgrade-handoff.js';
+import {handOff, handoffs, waitingHandoff} from '../ui/upgrade-handoff.js';
 
 // A layout saved by Dashledge 0.6.5, before bundled widgets were packages. Loading it
-// runs the hand-offs, as every load does: Proxmox, Unraid, Emby and oMLX have since become plugins.
+// runs the hand-offs, as every load does: Proxmox, Unraid, Emby, oMLX and ComfyUI have since become plugins.
 const saved = () => ({
   version: 1, originalDashboards: true,
   pages: [
@@ -38,7 +37,7 @@ test('every 0.6.5 placement still resolves to a bundled widget, or waits for its
   const config = loaded();
   for (const page of config.pages) for (const slot of page.slots) {
     const waiting = waitingHandoff(config, slot.kind);
-    if (waiting) { assert.equal('plugin.dashledge.' + waiting.from, slot.kind); continue; }
+    if (waiting) { assert.equal(handoffs[waiting.from].id, slot.kind); continue; }
     assert.ok(installed(config, slot.kind), slot.kind + ' is installed');
     const info = widgetInfo(config, slot.kind);
     assert.equal(info.title, titles[slot.kind]);
@@ -52,8 +51,11 @@ test('saved connections and defaults still apply', () => {
   // oMLX's connections and default wait for its plugin, in order.
   assert.deepEqual(config.sources.filter(s => s.kind === 'plugin.dashledge.omlx').map(s => s.id), ['o1', 'o2']);
   assert.equal(config.widgetDefaults['plugin.dashledge.omlx'], 'o2');
-  assert.deepEqual(widgetSources('comfy', 'c1', config.sources).map(s => s.name), ['Worker', 'Worker 2']);
-  assert.deepEqual(widgetSources('comfy', 'c1', config.sources)[0].gpuGuests, {ssh: {target: 'root@worker.local'}});
+  // ComfyUI's connections wait for its plugin; the Proxmox guest on its worker could only
+  // become GPU load over SSH, which the plugin doesn't read, so it's named for Host Helper.
+  assert.deepEqual(config.sources.filter(s => s.kind === 'plugin.dashledge.comfyui').map(s => [s.id, s.type, s.gpuSsh]),
+    [['c1', 'comfyui', undefined], ['c2', 'comfyui', undefined]]);
+  assert.match(waitingHandoff(config, 'plugin.dashledge.comfyui').note, /Pair Dashledge Host Helper on worker\.local/);
   assert.deepEqual(config.sources.find(s => s.id === 'u1'), {id: 'u1', kind: 'plugin.dashledge.unraid', name: 'Tower', address: 'http://tower.local:8043/api/v1/'});
 });
 

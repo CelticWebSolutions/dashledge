@@ -19,7 +19,6 @@ const paths={
  power:'M10 2 5 11h4l-1 7 7-11h-5z',
  clock:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M10 6v4l3 2',
  spotify:'M16 6c-4-2-8-2-12 0 M15 10c-4-2-7-2-10-1 M14 14c-3-1.5-5-1.5-8-1',
- comfy:'M3 3h4v4H3z M13 13h4v4h-4z M13 3h4v4h-4z M7 5h6 M5 7v8h8',
  notes:'M4 3h12v11l-3 3H4z M7 7h6 M7 10h6',
  shelf:'M3 4h6v5H3z M12 4h5v5h-5z M3 12h6v5H3z M12 12h5v5h-5z',
  plus:'M10 4v12 M4 10h12', find:'M13 8a5 5 0 1 1-10 0 5 5 0 0 1 10 0 M12 12l5 5',

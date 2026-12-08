@@ -148,7 +148,6 @@ test('an Edge that isn’t connected is listed; every route leads somewhere', ()
   const config = initial();
   const rows = needsYou(config, options(config, {display: {enabled: true, connected: false}}));
   assert.equal(rows[0].id, 'display');
-  assert.ok(rows.some(row => row.id === 'widget:comfy'), 'the default layout places ComfyUI without a connection, as its tile shows');
   for (const row of rows) if (row.action.route) assert.ok(settingsTarget(config, row.action.route), row.id + ' leads somewhere');
 });
 
