@@ -24,6 +24,9 @@ elif [[ -f "$contents/Resources/rundmd-default.imgc" ]]; then
 fi
 cp src-tauri/icons/icon.icns "$contents/Resources/Dashledge.icns"
 cp LICENSE "$contents/Resources/Edge-Starter-LICENSE.txt"
+# ditto merges into a bundle left from an earlier build: clear the widgets first, so a
+# package removed from the repository doesn't ship.
+rm -rf "$contents/Resources/widgets"
 ditto widgets "$contents/Resources/widgets"
 ditto src-tauri/runtime "$contents/Resources/runtime"
 codesign --verify --strict "$contents/Resources/runtime/node"
