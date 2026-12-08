@@ -1,7 +1,7 @@
 // Real input for a web page on the Edge (web_view.rs). On the Mac, Dashledge holds the Edge's
 // touches, so a tap over a page is replayed here as a mouse click, and a drag a double tap
-// handed to the page as a trackpad scroll: the page gets trusted events from WebKit itself,
-// and a map or a table moves as it does under two fingers on a trackpad.
+// handed to the page as a trackpad scroll over a table or a list, or a mouse drag over a map
+// or a chart: the page gets trusted events from WebKit itself.
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 

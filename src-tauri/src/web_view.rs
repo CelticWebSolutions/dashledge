@@ -230,40 +230,105 @@ pub fn tap_steps(input: &Input) -> Option<Vec<(i32, f64, f64)>> {
     point_ok(&[x, y]).then(|| [0, 1, 3].into_iter().map(|kind| (kind, x, y)).collect())
 }
 
-/// A drag a double tap handed to the page, as the Mac plays it: a trackpad scroll that stays
-/// where the finger first touched, as two fingers on a trackpad do, so a map pans and a table
-/// scrolls the way they do there.
+/// How the Mac plays a drag a double tap handed to the page. The page says which, at the
+/// drag's start (`grab_script`): an area that scrolls inside the page's own scroll (a table,
+/// a list) is `Scroll`, a trackpad scroll that stays where the finger first touched, as two
+/// fingers on a trackpad do. Anything else (a map, a chart, a slider) is `Mouse`, a held
+/// mouse button that follows the finger, so a map pans rather than zooms.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct WheelDrag {
+pub enum DragMode {
+    Scroll,
+    Mouse,
+}
+
+/// A handed-over drag in progress. `mode` is `None` until the page has answered.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageDrag {
     pub at: (f64, f64),
     pub last: (f64, f64),
     pub began: bool,
+    pub mode: Option<DragMode>,
 }
 
-/// The trackpad scroll step for one step of a drag: (x, y, dx, dy, phase), with phase 1 to
-/// begin, 2 to continue and 4 to end, as CGScrollPhase numbers them. `None` sends nothing.
-pub fn wheel_step(drag: &mut Option<WheelDrag>, phase: DragPhase, x: f64, y: f64) -> Option<(f64, f64, f64, f64, i32)> {
+/// One native event for a drag: a trackpad scroll step (x, y, dx, dy, phase, with phase 1 to
+/// begin, 2 to continue and 4 to end, as CGScrollPhase numbers them), or a mouse step (kind,
+/// x, y, as `tap_steps`, with 2 for a drag).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DragStep {
+    Wheel(f64, f64, f64, f64, i32),
+    Mouse(i32, f64, f64),
+}
+
+/// The page's answer to `grab_script`.
+pub fn drag_mode_of(answer: Option<&str>) -> DragMode {
+    match answer.and_then(|json| serde_json::from_str::<String>(json).ok()).as_deref() {
+        Some("scroll") => DragMode::Scroll,
+        _ => DragMode::Mouse,
+    }
+}
+
+/// A drag starts at `x`, `y`; it waits for the page to say how it plays. `false` for a point
+/// out of range.
+pub fn drag_begin(drag: &mut Option<PageDrag>, x: f64, y: f64) -> bool {
     if !point_ok(&[x, y]) {
-        return None;
+        *drag = None;
+        return false;
+    }
+    *drag = Some(PageDrag { at: (x, y), last: (x, y), began: false, mode: None });
+    true
+}
+
+/// The page answered for the drag that started at `at`. A mouse drag presses there, and
+/// catches up with the finger if it has already moved. Nothing if that drag is over.
+pub fn drag_mode(drag: &mut Option<PageDrag>, at: (f64, f64), mode: DragMode) -> Vec<DragStep> {
+    let Some(d) = drag.as_mut().filter(|d| d.at == at && d.mode.is_none()) else { return vec![] };
+    d.mode = Some(mode);
+    if mode == DragMode::Scroll {
+        d.last = d.at;
+        return vec![];
+    }
+    let mut steps = vec![DragStep::Mouse(0, at.0, at.1), DragStep::Mouse(1, at.0, at.1)];
+    if d.last != d.at {
+        steps.push(DragStep::Mouse(2, d.last.0, d.last.1));
+    }
+    steps
+}
+
+/// The native events for one move or the end of a drag.
+pub fn drag_step(drag: &mut Option<PageDrag>, phase: DragPhase, x: f64, y: f64) -> Vec<DragStep> {
+    if !point_ok(&[x, y]) {
+        return vec![];
     }
     match phase {
         DragPhase::Start => {
-            *drag = Some(WheelDrag { at: (x, y), last: (x, y), began: false });
-            None
+            drag_begin(drag, x, y);
+            vec![]
         }
         DragPhase::Move => {
-            let d = drag.as_mut()?;
+            let Some(d) = drag.as_mut() else { return vec![] };
             let (dx, dy) = (x - d.last.0, y - d.last.1);
             d.last = (x, y);
-            let phase = if d.began { 2 } else { 1 };
-            d.began = true;
-            Some((d.at.0, d.at.1, dx, dy, phase))
+            match d.mode {
+                None => vec![],
+                Some(DragMode::Mouse) => vec![DragStep::Mouse(2, x, y)],
+                Some(DragMode::Scroll) => {
+                    let phase = if d.began { 2 } else { 1 };
+                    d.began = true;
+                    vec![DragStep::Wheel(d.at.0, d.at.1, dx, dy, phase)]
+                }
+            }
         }
-        DragPhase::End => {
-            let d = drag.take()?;
-            d.began.then_some((d.at.0, d.at.1, 0.0, 0.0, 4))
-        }
+        DragPhase::End => match drag.take() {
+            Some(PageDrag { mode: Some(DragMode::Mouse), .. }) => vec![DragStep::Mouse(3, x, y)],
+            Some(PageDrag { mode: Some(DragMode::Scroll), began: true, at, .. }) => vec![DragStep::Wheel(at.0, at.1, 0.0, 0.0, 4)],
+            _ => vec![],
+        },
     }
+}
+
+/// The script that asks the page how a drag starting at `x`, `y` plays (`DragMode`).
+pub fn grab_script(x: f64, y: f64, zoom: f64) -> Option<String> {
+    point_ok(&[x, y]).then(|| kit_call(&serde_json::json!({"kind": "grab", "x": x, "y": y, "zoom": zoom})))
 }
 
 /// The title of a sign-in window: the page's host, or the address if it has none.
@@ -469,26 +534,56 @@ mod native {
 
     #[cfg(target_os = "macos")]
     thread_local! {
-        /// The drag in progress on each page, as a trackpad scroll (`wheel_step`).
-        static DRAGS: RefCell<HashMap<String, Option<WheelDrag>>> = RefCell::new(HashMap::new());
+        /// The handed-over drag in progress on each page (`drag_step`).
+        static DRAGS: RefCell<HashMap<String, Option<PageDrag>>> = RefCell::new(HashMap::new());
     }
 
-    /// Play one step of a handed-over drag as a trackpad scroll (`web_view.m`). Runs on the
-    /// main thread.
     #[cfg(target_os = "macos")]
-    pub fn wheel(id: &str, phase: DragPhase, x: f64, y: f64) -> Result<(), String> {
-        use wry::WebViewExtMacOS;
-        let step = DRAGS.with(|drags| {
+    fn with_drag<T>(id: &str, f: impl FnOnce(&mut Option<PageDrag>) -> T) -> T {
+        DRAGS.with(|drags| {
             let mut drags = drags.borrow_mut();
             drags.retain(|key, _| LIVE.with(|live| live.borrow().contains_key(key)) || key == id);
-            wheel_step(drags.entry(id.to_string()).or_default(), phase, x, y)
-        });
-        let Some((x, y, dx, dy, phase)) = step else { return Ok(()) };
+            f(drags.entry(id.to_string()).or_default())
+        })
+    }
+
+    /// Play a drag's native events on the page's WKWebView (`web_view.m`). Main thread.
+    #[cfg(target_os = "macos")]
+    fn play(id: &str, steps: Vec<DragStep>) -> Result<(), String> {
+        use wry::WebViewExtMacOS;
+        if steps.is_empty() {
+            return Ok(());
+        }
         with_view(id, |v| {
             let view = v.view.webview();
             let ptr = objc2::rc::Retained::as_ptr(&view) as *mut std::ffi::c_void;
-            unsafe { ew_page_wheel(ptr, x, y, dx, dy, phase) };
+            for step in steps {
+                match step {
+                    DragStep::Wheel(x, y, dx, dy, phase) => unsafe { ew_page_wheel(ptr, x, y, dx, dy, phase) },
+                    DragStep::Mouse(kind, x, y) => unsafe { ew_page_mouse(ptr, kind, x, y) },
+                }
+            }
         })
+    }
+
+    /// A handed-over drag starts; it waits for the page to say how it plays. Main thread.
+    #[cfg(target_os = "macos")]
+    pub fn drag_begin(id: &str, x: f64, y: f64) -> bool {
+        with_drag(id, |d| super::drag_begin(d, x, y))
+    }
+
+    /// The page answered for the drag that started at `at`. Main thread.
+    #[cfg(target_os = "macos")]
+    pub fn drag_mode(id: &str, at: (f64, f64), mode: DragMode) -> Result<(), String> {
+        let steps = with_drag(id, |d| super::drag_mode(d, at, mode));
+        play(id, steps)
+    }
+
+    /// One move or the end of a handed-over drag. Main thread.
+    #[cfg(target_os = "macos")]
+    pub fn drag(id: &str, phase: DragPhase, x: f64, y: f64) -> Result<(), String> {
+        let steps = with_drag(id, |d| drag_step(d, phase, x, y));
+        play(id, steps)
     }
 
     /// Replay a tap as the mouse makes it (`web_view.m`), so the page gets trusted events from
@@ -750,11 +845,22 @@ pub async fn web_view_input(app: tauri::AppHandle, window: tauri::Window, feed: 
             native::control(&app, id, input).await?;
             return Ok(None);
         }
-        // On the Mac a tap is a real click and a handed-over drag a real trackpad scroll. A tap
-        // then asks which field it focused, once WebKit has delivered the click.
+        // On the Mac a tap is a real click, and a handed-over drag a real trackpad scroll or
+        // mouse drag, as the page says at its start (`DragMode`). A tap then asks which field
+        // it focused, once WebKit has delivered the click.
         #[cfg(target_os = "macos")]
         if let Input::Drag { phase, x, y } = input {
-            native::on_main(&app, move || native::wheel(&id, phase, x, y)).await??;
+            if phase != DragPhase::Start {
+                native::on_main(&app, move || native::drag(&id, phase, x, y)).await??;
+                return Ok(None);
+            }
+            let bid = id.clone();
+            if !native::on_main(&app, move || native::drag_begin(&bid, x, y)).await? {
+                return Ok(None);
+            }
+            let answer = native::ask(&app, id.clone(), move |v| grab_script(x, y, v.zoom)).await?;
+            let mode = drag_mode_of(answer.as_ref().map(|(json, _)| json.as_str()));
+            native::on_main(&app, move || native::drag_mode(&id, (x, y), mode)).await??;
             return Ok(None);
         }
         #[cfg(target_os = "macos")]
@@ -928,19 +1034,51 @@ mod tests {
     }
 
     #[test]
-    fn a_handed_over_drag_on_the_mac_is_a_trackpad_scroll_where_it_began() {
+    fn a_handed_over_drag_over_a_scrolling_area_is_a_trackpad_scroll_where_it_began() {
+        use DragStep::Wheel;
         let mut drag = None;
-        assert_eq!(wheel_step(&mut drag, DragPhase::Start, 100.0, 200.0), None);
-        assert_eq!(wheel_step(&mut drag, DragPhase::Move, 104.0, 190.0), Some((100.0, 200.0, 4.0, -10.0, 1)));
-        assert_eq!(wheel_step(&mut drag, DragPhase::Move, 110.0, 185.0), Some((100.0, 200.0, 6.0, -5.0, 2)));
-        assert_eq!(wheel_step(&mut drag, DragPhase::End, 110.0, 185.0), Some((100.0, 200.0, 0.0, 0.0, 4)));
+        assert!(drag_begin(&mut drag, 100.0, 200.0));
+        assert_eq!(drag_mode(&mut drag, (100.0, 200.0), DragMode::Scroll), vec![]);
+        assert_eq!(drag_step(&mut drag, DragPhase::Move, 104.0, 190.0), vec![Wheel(100.0, 200.0, 4.0, -10.0, 1)]);
+        assert_eq!(drag_step(&mut drag, DragPhase::Move, 110.0, 185.0), vec![Wheel(100.0, 200.0, 6.0, -5.0, 2)]);
+        assert_eq!(drag_step(&mut drag, DragPhase::End, 110.0, 185.0), vec![Wheel(100.0, 200.0, 0.0, 0.0, 4)]);
         assert_eq!(drag, None);
-        // A move or an end without a start sends nothing; a drag that never moved ends quietly.
-        assert_eq!(wheel_step(&mut drag, DragPhase::Move, 1.0, 1.0), None);
-        assert_eq!(wheel_step(&mut drag, DragPhase::End, 1.0, 1.0), None);
-        wheel_step(&mut drag, DragPhase::Start, 5.0, 5.0);
-        assert_eq!(wheel_step(&mut drag, DragPhase::End, 5.0, 5.0), None);
-        assert_eq!(wheel_step(&mut drag, DragPhase::Start, f64::INFINITY, 5.0), None);
+        // A move or an end without a start sends nothing; a scroll that never moved ends quietly.
+        assert_eq!(drag_step(&mut drag, DragPhase::Move, 1.0, 1.0), vec![]);
+        assert_eq!(drag_step(&mut drag, DragPhase::End, 1.0, 1.0), vec![]);
+        drag_begin(&mut drag, 5.0, 5.0);
+        drag_mode(&mut drag, (5.0, 5.0), DragMode::Scroll);
+        assert_eq!(drag_step(&mut drag, DragPhase::End, 5.0, 5.0), vec![]);
+        assert!(!drag_begin(&mut drag, f64::INFINITY, 5.0));
+    }
+
+    #[test]
+    fn a_handed_over_drag_over_a_map_is_a_held_mouse_button_that_follows_the_finger() {
+        use DragStep::Mouse;
+        let mut drag = None;
+        drag_begin(&mut drag, 50.0, 60.0);
+        // Moves before the page answers only move the finger; the press catches up with it.
+        assert_eq!(drag_step(&mut drag, DragPhase::Move, 58.0, 64.0), vec![]);
+        assert_eq!(drag_mode(&mut drag, (50.0, 60.0), DragMode::Mouse), vec![Mouse(0, 50.0, 60.0), Mouse(1, 50.0, 60.0), Mouse(2, 58.0, 64.0)]);
+        assert_eq!(drag_step(&mut drag, DragPhase::Move, 70.0, 80.0), vec![Mouse(2, 70.0, 80.0)]);
+        assert_eq!(drag_step(&mut drag, DragPhase::End, 72.0, 81.0), vec![Mouse(3, 72.0, 81.0)]);
+        // An answer for a drag that has ended, or for an older one, does nothing.
+        assert_eq!(drag_mode(&mut drag, (50.0, 60.0), DragMode::Mouse), vec![]);
+        drag_begin(&mut drag, 1.0, 1.0);
+        assert_eq!(drag_mode(&mut drag, (50.0, 60.0), DragMode::Mouse), vec![]);
+        // A drag that ends before the page answers never presses.
+        assert_eq!(drag_step(&mut drag, DragPhase::End, 1.0, 1.0), vec![]);
+        assert_eq!(drag_mode(&mut drag, (1.0, 1.0), DragMode::Mouse), vec![]);
+    }
+
+    #[test]
+    fn the_page_says_how_a_drag_plays_and_a_mouse_drag_is_the_fallback() {
+        assert_eq!(drag_mode_of(Some("\"scroll\"")), DragMode::Scroll);
+        assert_eq!(drag_mode_of(Some("\"drag\"")), DragMode::Mouse);
+        assert_eq!(drag_mode_of(Some("null")), DragMode::Mouse);
+        assert_eq!(drag_mode_of(None), DragMode::Mouse);
+        assert!(grab_script(1.0, 2.0, 1.0).unwrap().contains("\"kind\":\"grab\""));
+        assert_eq!(grab_script(f64::NAN, 2.0, 1.0), None);
     }
 
     #[test]

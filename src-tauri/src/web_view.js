@@ -114,6 +114,27 @@
     if (doc !== document) (document.scrollingElement || document.documentElement).scrollBy({left: dx, top: dy, behavior: 'instant'});
     return true;
   }
+  // On the Mac, how a drag a double tap handed to the page plays: 'scroll' over an area that
+  // scrolls inside the page's own scroll (a table, a list), so it moves as under two fingers
+  // on a trackpad; 'drag' over anything else (a map, a chart, a slider), so it moves as under
+  // a held mouse button.
+  if (op.kind === 'grab') {
+    const p = at();
+    if (!p.el) return 'drag';
+    const doc = p.el.ownerDocument, root = doc.scrollingElement || doc.documentElement;
+    const overflows = n => n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1;
+    const scrolls = n => {
+      const s = n.ownerDocument.defaultView.getComputedStyle(n);
+      return (/(auto|scroll|overlay)/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1) ||
+        (/(auto|scroll|overlay)/.test(s.overflowX) && n.scrollWidth > n.clientWidth + 1);
+    };
+    let count = root && overflows(root) ? 1 : 0;
+    for (let n = p.el, i = 0; n && n.nodeType === 1 && i < 256; i++) {
+      if (n !== root && scrolls(n)) count++;
+      n = n.parentElement || (n.getRootNode && n.getRootNode().host) || null;
+    }
+    return count >= 2 ? 'scroll' : 'drag';
+  }
   if (op.kind === 'drag') {
     const p = at();
     // Which element the drag started on, kept between replays of the same drag.
