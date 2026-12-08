@@ -187,16 +187,15 @@ test('Unraid placements and connections move to the plugin with their address, s
   const config = {
     pages: [{id: 'p', name: 'Servers', preset: 'Two', slots: [
       {id: 's1', kind: 'unraid', source: 'u1', volume: ''},
-      {id: 's2', kind: 'omlx', source: 'o1', volume: ''}]}],
+      {id: 's2', kind: 'reminders', source: '', volume: ''}]}],
     sources: [
       {id: 'u1', kind: 'unraid', name: 'Tower', address: 'http://tower.local:8043/api/v1/'},
-      {id: 'o1', kind: 'omlx', name: 'Studio', address: 'http://localhost:8000'},
     ],
     widgetDefaults: {unraid: 'u1'},
     plugins: [],
   };
   assert.equal(handOff(config), true);
-  assert.deepEqual(config.pages[0].slots.map(s => [s.kind, s.source]), [['plugin.dashledge.unraid', 'u1'], ['omlx', 'o1']]);
+  assert.deepEqual(config.pages[0].slots.map(s => [s.kind, s.source]), [['plugin.dashledge.unraid', 'u1'], ['reminders', '']]);
   assert.deepEqual(config.sources[0], {id: 'u1', kind: 'plugin.dashledge.unraid', name: 'Tower', address: 'http://tower.local:8043/api/v1/'});
   assert.deepEqual(config.widgetDefaults, {'plugin.dashledge.unraid': 'u1'});
   assert.deepEqual(config.handoffs, {'plugin.dashledge.unraid': {from: 'unraid', title: 'Unraid'}});
@@ -250,5 +249,34 @@ test('Emby placements and connections move to its plugin, address and credential
   assert.deepEqual(await finishHandoffs(config, async (method, args) => { calls.push([method, args]); return true; }),
     {finished: ['plugin.dashledge.emby'], error: null});
   assert.deepEqual(calls, [['handoff_credential', {from: 'emby', to: 'plugin.dashledge.emby', address: 'http://media.local:8096/emby/'}]]);
+  assert.equal(handOff(config), false);
+});
+
+test('oMLX placements, servers and default wait for plugin.dashledge.omlx, as they were', () => {
+  const config = {
+    pages: [{id: 'p', name: 'Studio', preset: 'Two', slots: [
+      {id: 's1', kind: 'omlx', source: 'o2', volume: '', colors: {accent: '#a0efcb'}},
+      {id: 's2', kind: 'comfy', source: 'c1', volume: ''}]}],
+    sources: [
+      {id: 'o1', kind: 'omlx', name: 'Studio Mac', address: 'http://localhost:8000'},
+      {id: 'o2', kind: 'omlx', name: '', address: 'https://proxy.local/omlx'},
+      {id: 'c1', kind: 'comfy', name: 'Worker', address: 'http://worker.local:8188'},
+    ],
+    widgetDefaults: {omlx: 'o1'},
+    plugins: [],
+  };
+  assert.equal(handOff(config), true);
+  assert.deepEqual(config.pages[0].slots[0], {id: 's1', kind: 'plugin.dashledge.omlx', source: 'o2', volume: '', colors: {accent: '#a0efcb'}});
+  assert.equal(config.pages[0].slots[1].kind, 'comfy');
+  // Addresses stay as typed, so each credential's key, kind|endpoint(address), moves as is.
+  // No `type`: a connection without one is the plugin's first type, an oMLX server.
+  assert.deepEqual(config.sources, [
+    {id: 'o1', kind: 'plugin.dashledge.omlx', name: 'Studio Mac', address: 'http://localhost:8000'},
+    {id: 'o2', kind: 'plugin.dashledge.omlx', name: '', address: 'https://proxy.local/omlx'},
+    {id: 'c1', kind: 'comfy', name: 'Worker', address: 'http://worker.local:8188'},
+  ]);
+  assert.deepEqual(config.widgetDefaults, {'plugin.dashledge.omlx': 'o1'});
+  assert.equal(config.handoffs['plugin.dashledge.omlx'].from, 'omlx');
+  assert.equal(waitingHandoff(config, 'plugin.dashledge.omlx').title, 'oMLX');
   assert.equal(handOff(config), false);
 });

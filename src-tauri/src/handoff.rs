@@ -6,7 +6,7 @@ use tauri::Manager;
 
 /// (retired bundled kind, the first-party plugin that replaced it). Keep in step with
 /// `handoffs` in `ui/upgrade-handoff.js`; `tests/upgrade-handoff.test.mjs` checks they agree.
-pub(crate) const HANDOFFS: &[(&str, &str)] = &[("proxmox", "plugin.dashledge.proxmox"), ("unraid", "plugin.dashledge.unraid"), ("weather", "plugin.dashledge.weather"), ("emby", "plugin.dashledge.emby")];
+pub(crate) const HANDOFFS: &[(&str, &str)] = &[("proxmox", "plugin.dashledge.proxmox"), ("unraid", "plugin.dashledge.unraid"), ("weather", "plugin.dashledge.weather"), ("emby", "plugin.dashledge.emby"), ("omlx", "plugin.dashledge.omlx")];
 
 /// Refuses any pair the table doesn't list, and any target that isn't the copy the Plugin
 /// Directory installed: a package from a file or an unpacked folder with the same ID never
@@ -93,5 +93,14 @@ mod tests {
         assert!(to(Some(("installed", "1.0.0")), Some("1.0.0")).is_ok());
         assert!(to(Some(("unpacked", "1.0.0")), Some("1.0.0")).is_err());
         assert!(to(Some(("installed", "1.0.0")), None).is_err());
+    }
+
+    #[test]
+    fn the_shipped_table_hands_omlx_only_to_the_plugin_directory_copy() {
+        let to = |here, recorded| allowed(HANDOFFS, "omlx", "plugin.dashledge.omlx", here, recorded);
+        assert!(to(Some(("installed", "1.0.0")), Some("1.0.0")).is_ok());
+        assert!(to(Some(("unpacked", "1.0.0")), Some("1.0.0")).is_err());
+        assert!(to(Some(("installed", "1.0.0")), None).is_err());
+        assert!(allowed(HANDOFFS, "omlx", "plugin.dashledge.proxmox", Some(("installed", "1.0.1")), Some("1.0.1")).is_err());
     }
 }

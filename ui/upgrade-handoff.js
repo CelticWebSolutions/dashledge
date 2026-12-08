@@ -16,6 +16,8 @@ export const handoffs = {
   // and values, so placements need no carry.
   weather: {id: 'plugin.dashledge.weather', title: 'Weather'},
   emby: {id: 'plugin.dashledge.emby', title: 'Emby'},
+  // oMLX kept nothing the plugin can't read: its connections are the plugin's oMLX servers.
+  omlx: {id: 'plugin.dashledge.omlx', title: 'oMLX'},
 };
 
 // The bundled Proxmox widget kept SSH destinations for its GPU guests, and the bundled

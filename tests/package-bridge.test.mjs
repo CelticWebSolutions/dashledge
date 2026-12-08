@@ -63,13 +63,13 @@ test('messages from windows that are not registered package frames are ignored',
 
 test('only commands the manifest declares reach the host', async () => {
   const declared = fakeFrame(), plain = fakeFrame();
-  const entry = {frame: declared.frame, viewer: 'v2', feed: 'f2', commands: ['model']};
-  await handleMessage(entry, {type: 'command', id: 7, name: 'model', args: {action: 'load', model: 'm'}});
-  assert.deepEqual(calls.at(-1), ['widget_model_action', {id: 'f2', viewer: 'v2', command: {action: 'load', model: 'm'}}]);
+  const entry = {frame: declared.frame, viewer: 'v2', feed: 'f2', commands: ['refresh']};
+  await handleMessage(entry, {type: 'command', id: 7, name: 'refresh', args: {fast: true}});
+  assert.deepEqual(calls.at(-1), ['widget_command', {id: 'f2', viewer: 'v2', name: 'refresh', args: {fast: true}}]);
   assert.deepEqual(declared.posted.at(-1)[0], {dashledge: 1, type: 'reply', id: 7, value: 'done', error: undefined});
   const before = calls.length;
-  await handleMessage({frame: plain.frame, viewer: 'v3', feed: 'f3', commands: []}, {type: 'command', id: 8, name: 'model', args: {}});
-  await handleMessage({frame: plain.frame, viewer: 'v3', feed: 'f3', commands: ['model']}, {type: 'command', id: 9, name: 'set_secret', args: {}});
+  await handleMessage({frame: plain.frame, viewer: 'v3', feed: 'f3', commands: []}, {type: 'command', id: 8, name: 'refresh', args: {}});
+  await handleMessage({frame: plain.frame, viewer: 'v3', feed: 'f3', commands: ['refresh']}, {type: 'command', id: 9, name: 'set_secret', args: {}});
   assert.equal(calls.length, before);
   assert.deepEqual(plain.posted.map(([m]) => m.error), ['Unknown widget command', 'Unknown widget command']);
 });

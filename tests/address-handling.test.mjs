@@ -1,41 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {mkdtemp, rm} from 'node:fs/promises';
-import {join} from 'node:path';
-import {tmpdir} from 'node:os';
-import {route} from '../widgets/packages/omlx/collector/address.mjs';
-import {modelControls} from '../widgets/packages/omlx/collector/model-control.mjs';
-
-// Dashledge hands collectors the base it resolved for Test (connections::resolve):
-// the saved address with its path kept as a directory.
-test('oMLX requests stay under a reverse-proxy prefix', async () => {
-  const server = {base: 'https://proxy.local/omlx/', name: 'Studio', key: ''};
-  assert.equal(route(server, '/api/status'), 'https://proxy.local/omlx/api/status');
-  assert.equal(route(server, '/v1/models/status'), 'https://proxy.local/omlx/v1/models/status');
-  assert.equal(route({base: 'http://localhost:8000/'}, '/api/status'), 'http://localhost:8000/api/status');
-});
-
-test('oMLX model actions go to the prefixed server', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'dashledge-address-'));
-  try {
-    const address = 'https://proxy.local/omlx/', viewer = 'omlx-dashboard@fixture';
-    const tap = {id: 'a'.repeat(32), at: Date.now(), action: 'load', address, model: 'qwen'};
-    const calls = [];
-    const controls = await modelControls({state: join(dir, 'claims.json'),
-      preferences: () => ({widgetStorage: {[viewer]: {'omlx.modelAction': JSON.stringify(tap)}}}),
-      fetchApi: async url => { calls.push(url); return {status: 202, ok: true}; }});
-    await controls.consume([{base: address}], [{address, canControl: true, models: [{id: 'qwen', loaded: false, controllable: true}]}]);
-    assert.deepEqual(calls, ['https://proxy.local/omlx/admin/api/models/qwen/load']);
-  } finally { await rm(dir, {recursive: true, force: true}); }
-});
-
-test('oMLX resolves addresses with its path, like Test', async () => {
-  for (const kind of ['omlx']) {
-    const manifest = JSON.parse(await readFile(new URL(`../widgets/packages/${kind}/widget.json`, import.meta.url), 'utf8'));
-    assert.equal(manifest.sources.address, 'path', kind);
-  }
-});
 
 test('SNMP addresses save as snmp://host:port, the same as Rust reads them', async () => {
   const {snmpAddress, typedSnmpAddress, snmpFields} = await import('../ui/snmp-address.js');

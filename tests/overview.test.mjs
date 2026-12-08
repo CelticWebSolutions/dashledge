@@ -171,6 +171,7 @@ test('a saved main or only display says Dashledge wonâ€™t fill it, not that itâ€
 
 test('the Pages card counts pages, widgets and tiles that need a fix', () => {
   const config = quiet();
-  config.pages.push(makePage('Media', 'Two', ['omlx']));
-  assert.deepEqual(overviewCounts(config, bundledNeedsSource(config)), {pages: 2, widgets: 4, fixes: 1});
+  config.pages.push(makePage('Media', 'Two', ['unwired']));
+  // A tile counts as a fix when the check says it needs a connection.
+  assert.deepEqual(overviewCounts(config, s => s.kind === 'unwired'), {pages: 2, widgets: 4, fixes: 1});
 });

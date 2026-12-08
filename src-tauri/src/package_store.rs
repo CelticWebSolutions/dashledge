@@ -751,7 +751,7 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../widgets/packages");
         let listed = read_root(&root, Origin::Bundled);
         let ids: Vec<_> = listed.iter().map(|p| p.manifest.id.as_str()).collect();
-        assert_eq!(ids, ["comfy", "omlx", "parallels", "plans", "reminders"]);
+        assert_eq!(ids, ["comfy", "parallels", "plans", "reminders"]);
         for package in &listed {
             let dir = root.join(&package.manifest.id);
             // Reminders is view-only: it reads EventKit through the bridge, with no collector.

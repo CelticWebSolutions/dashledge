@@ -80,7 +80,7 @@ Each screenshot is one page at the EDGE’s native 2560 × 720. Open [dashledge.
   </tr>
   <tr>
     <td><img src="docs/screenshots/plans.jpg" alt="AI Plan Monitor dials for a Claude and a Codex account"><br><b>AI Plan Monitor.</b> Claude and Codex allowances, resets and pace.</td>
-    <td><img src="docs/screenshots/omlx.jpg" alt="oMLX live decode speed, unified memory split and resident models"><br><b>oMLX.</b> Decode speed, memory by model and cache hits.</td>
+    <td><img src="docs/screenshots/omlx.jpg" alt="oMLX live decode speed, unified memory split and resident models"><br><b>oMLX.</b> Decode speed, memory by model and cache hits, from the Plugin Directory.</td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/proxmox.jpg" alt="Proxmox cluster with running VMs, cluster load and node utilization"><br><b>Proxmox.</b> Nodes, VMs and cluster load, from the Plugin Directory.</td>
@@ -257,7 +257,7 @@ The page selector marks pages with tiles that need a fix. In Settings, the **Ove
 | Widget | What you can see or do |
 | --- | --- |
 | AI Plan Monitor | See the tightest Claude or Codex allowance on a dial, when it resets, and whether your current pace runs it out before then. Each account shows its plan (Max, Pro, Plus…), its other windows, a reached limit and any banked Codex resets. An account without a reading says why, such as which profile to sign in to, and a reading that couldn’t be refreshed shows its age. The Edge shows readings only. Choose the accounts each placement shows, and name them, in its card on the **Edge** tab; one chosen account fills the tile. The list shows each account’s status and offers **Check now**. Sign in to Claude Code or Codex on your Mac. Dashledge bundles Anthropic’s Claude Agent and TypeScript SDKs and OpenAI’s Codex SDK to read subscription windows without sending prompts. It also discovers named profiles in `~/.claude-NAME` and `~/.codex-NAME` with their provider settings file. Provider artwork from LobeHub ships inside the app. |
-| oMLX | Watch live decode speed with request markers, memory split by loaded model, cache hits, and a week of usage. Load, unload and compare models by how they fit in memory. |
+| oMLX | Watch live decode speed with request markers, memory split by loaded model, cache hits, and a week of usage. Load, unload and compare models by how they fit in memory. Install it from the Plugin Directory; it replaces the built-in widget and keeps your placements and connections. Pair Host Helper on a server’s Mac to see its chip, cores and GPU load. |
 | ComfyUI | Follow render queues and worker activity, and preview generated images. GPU load comes from the Crystools node, this Mac, or SSH to the ComfyUI host (NVIDIA, AMD, Intel, Apple or Windows counters), whichever answers first. A GPU guest saved on the old Proxmox widget becomes that worker’s SSH setting. |
 
 ### Servers & storage

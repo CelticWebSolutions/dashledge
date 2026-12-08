@@ -603,7 +603,6 @@ pub fn run() {
             widget_host::widget_open,
             widget_host::widget_ping,
             widget_host::widget_close,
-            widget_host::widget_model_action,
             focus_window,
             open_touch_setup,
             touch_status,
